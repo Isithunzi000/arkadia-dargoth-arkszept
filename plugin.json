@@ -1,0 +1,11 @@
+{
+  "name": "secret_whisper",
+  "entryPoint": "index.ts",
+  "metadata": {
+    "name": "secret_whisper",
+    "version": "1.0.4",
+    "author": "Plugin Editor",
+    "description": "Created with Plugin Editor"
+  },
+  "folders": []
+}
