@@ -3,7 +3,7 @@
   "entryPoint": "index.ts",
   "metadata": {
     "name": "secret_whisper",
-    "version": "1.0.4",
+    "version": "1.1.0",
     "author": "Plugin Editor",
     "description": "Created with Plugin Editor"
   },

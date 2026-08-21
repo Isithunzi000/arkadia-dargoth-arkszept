@@ -4,8 +4,8 @@ import PluginApi, { PluginInfo, AnsiAwareBuffer } from "plugin-api";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "1.0.4";
-const PLUGIN_BUILD_DATE = "14-06-2026";
+const PLUGIN_VERSION = "1.1.0";
+const PLUGIN_BUILD_DATE = "21-08-2026";
 
 const TAG = "secret_whisper";
 const POPUP_ID = "secret_whisper";
@@ -21,6 +21,7 @@ const CHUNK_SIZE = 1800;
 const MAX_PARTS = 1023;
 const REASSEMBLY_TIMEOUT_MS = 30000;
 const WIPE_ACK_TIMEOUT_MS = 15000;
+const WIPE_LOG_MAX = 20;
 const CONTROL_ECHO_TTL_MS = 10000;
 const SEND_ECHO_TIMEOUT_MS = 5000;
 const SCROLL_BOTTOM_THRESHOLD_PX = 48;
@@ -93,6 +94,18 @@ type PendingWipe = {
     timer: number;
 };
 
+type WipeLogEntry = {
+    reqId: string;
+    contactName: string;
+    sentAt: number;
+};
+
+type PendingAck = {
+    contactName: string;
+    reqId: Uint8Array;
+    receivedAt: number;
+};
+
 type InlineMode = null | "add" | "confirmDelete" | "confirmWipe";
 
 // onRender exists on the runtime line object but is not part of the published
@@ -110,6 +123,10 @@ type UiRefs = {
     contactInlineHost: HTMLElement;
     keyInput: HTMLInputElement;
     keyToggleBtn: HTMLButtonElement;
+    ackPrompt: HTMLElement;
+    ackPromptText: HTMLElement;
+    ackOkBtn: HTMLButtonElement;
+    ackCancelBtn: HTMLButtonElement;
     history: HTMLElement;
     newBelow: HTMLElement;
     newBelowCount: HTMLElement;
@@ -140,6 +157,10 @@ let aliasId: string | null = null;
 const contacts = new Map<string, Contact>();
 const reassembly = new Map<string, ReassemblyBuffer>();
 const pendingWipes = new Map<string, PendingWipe>();
+// rejestr wyslanych zadan wipe (tylko RAM) - dopasowanie spoznionych ACK
+const wipeLog = new Map<string, WipeLogEntry>();
+// oczekujace potwierdzenie zdalnego wipe - wysylka WYLACZNIE po swiadomym kliku
+let pendingAck: PendingAck | null = null;
 const pendingSends = new Map<string, PendingSend>();
 const inflightMsgIds = new Set<string>();
 const controlEchoMsgIds = new Map<string, number>();
@@ -494,13 +515,16 @@ function handleInner(contact: Contact, inner: Uint8Array): boolean {
         if (inner.length < 5) return false;
         const reqId = inner.slice(1, 5);
         contact.history = [];
+        const tsWipe = formatTs(Date.now());
         appendHistory(contact, {
             ts: Date.now(),
             dir: "info",
             kind: "info",
-            text: "Historia wyczyszczona na zadanie rozmowcy",
+            text: "Historia wyczyszczona na zadanie rozmowcy (" + tsWipe + ")",
         });
-        void sendAck(contact, reqId);
+        // potwierdzenie NIE leci automatycznie - swiadomy klik gracza (pkt 2 Zasad Arkadii)
+        pendingAck = { contactName: contact.name, reqId: reqId, receivedAt: Date.now() };
+        renderAckPrompt();
         return true;
     }
 
@@ -509,10 +533,11 @@ function handleInner(contact: Contact, inner: Uint8Array): boolean {
         const reqId = inner.slice(1, 5);
         const key = toHex(reqId);
         const pending = pendingWipes.get(key);
+        const tsStr = formatTs(Date.now());
         if (pending && pending.contactName === contact.name) {
             window.clearTimeout(pending.timer);
             pendingWipes.delete(key);
-            const tsStr = formatTs(Date.now());
+            wipeLog.delete(key);
             if (activeContactName === contact.name) {
                 setStatus("Potwierdzono: rozmowca wyczyscil historie (" + tsStr + ")", "success");
             }
@@ -522,6 +547,29 @@ function handleInner(contact: Contact, inner: Uint8Array): boolean {
                 kind: "success",
                 text: "Rozmowca potwierdzil wyczyszczenie historii (" + tsStr + ")",
             });
+        } else {
+            // spoznione ACK (klik po timeout) - dopasowanie z rejestru wipeLog
+            const logEntry = wipeLog.get(key);
+            if (logEntry && logEntry.contactName === contact.name) {
+                wipeLog.delete(key);
+                if (activeContactName === contact.name) {
+                    setStatus("Potwierdzenie dotarlo po czasie (" + tsStr + ")", "success");
+                }
+                appendHistory(contact, {
+                    ts: Date.now(),
+                    dir: "info",
+                    kind: "success",
+                    text: "Rozmowca potwierdzil wyczyszczenie historii (po czasie, " + tsStr + ")",
+                });
+            } else {
+                // ACK bez dopasowania (np. restart tej sesji albo duplikat kliku)
+                appendHistory(contact, {
+                    ts: Date.now(),
+                    dir: "info",
+                    kind: "info",
+                    text: "Otrzymano opoznione potwierdzenie wyczyszczenia historii (" + tsStr + ")",
+                });
+            }
         }
         return true;
     }
@@ -769,7 +817,9 @@ const STYLE_CSS =
     ".sw-add-btns{display:flex;gap:0.4rem;}" +
     ".sw-c-error{color:var(--popup-danger);}" +
     ".sw-c-success{color:var(--popup-success);}" +
-    ".sw-c-info{color:var(--popup-accent);}";
+    ".sw-c-info{color:var(--popup-accent);}" +
+    ".sw-ackprompt{display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap;border:1px solid var(--popup-input-focus-border);border-radius:0.25rem;padding:0.4rem 0.5rem;background-color:var(--popup-accent-bg);}" +
+    ".sw-ackprompt-text{font-size:12px;color:var(--popup-accent);overflow-wrap:anywhere;}";
 
 function injectStyle(): void {
     try {
@@ -999,6 +1049,41 @@ function renderActiveKey(): void {
     ui.keyToggleBtn.textContent = "pokaz";
 }
 
+// ---------- POTWIERDZENIE ZDALNEGO WIPE (swiadome - pkt 2 Zasad Arkadii) ----------
+function renderAckPrompt(): void {
+    if (!ui) return;
+    if (!pendingAck) {
+        ui.ackPrompt.style.display = "none";
+        return;
+    }
+    ui.ackPromptText.textContent =
+        "Historia wyczyszczona na zadanie: " + pendingAck.contactName + ". Wyslac potwierdzenie?";
+    ui.ackOkBtn.disabled = false;
+    ui.ackCancelBtn.disabled = false;
+    ui.ackPrompt.style.display = "flex";
+}
+
+async function confirmAck(): Promise<void> {
+    if (!pendingAck) return;
+    const pa = pendingAck;
+    pendingAck = null;
+    if (ui) {
+        ui.ackOkBtn.disabled = true;
+        ui.ackCancelBtn.disabled = true;
+    }
+    renderAckPrompt();
+    const c = contacts.get(pa.contactName);
+    if (!c || !c.aesKey) return;
+    await sendAck(c, pa.reqId);
+    setStatus("Wyslano potwierdzenie wyczyszczenia", "success");
+}
+
+function cancelAck(): void {
+    if (!pendingAck) return;
+    pendingAck = null;
+    renderAckPrompt();
+}
+
 function renderAll(): void {
     if (!ui) return;
     renderContactsSelect();
@@ -1006,6 +1091,7 @@ function renderAll(): void {
     renderActiveKey();
     renderUnreadLead();
     renderNewBelow();
+    renderAckPrompt();
     ui.enterCheck.checked = enterSends;
     updateControlsEnabled();
     if (contacts.size === 0) {
@@ -1328,11 +1414,11 @@ async function runWipe(): Promise<void> {
                     ts: Date.now(),
                     dir: "info",
                     kind: "error",
-                    text: "Brak potwierdzenia wyczyszczenia (rozmowca offline lub bez klucza)",
+                    text: "Brak potwierdzenia wyczyszczenia (rozmowca nie kliknal, offline lub bez klucza)",
                 });
             }
             if (activeContactName === p.contactName) {
-                setStatus("Brak potwierdzenia (rozmowca offline lub bez klucza)", "error");
+                setStatus("Brak potwierdzenia (rozmowca nie kliknal, offline lub bez klucza)", "error");
             }
         }
     }, WIPE_ACK_TIMEOUT_MS);
@@ -1346,6 +1432,14 @@ async function runWipe(): Promise<void> {
     try {
         const inner = buildReqInner(INNER_WIPE, reqId);
         const r = await sendEncrypted(apiRef, c.dative, inner, c.aesKey, true);
+        if (r.ok) {
+            wipeLog.set(key, { reqId: key, contactName: c.name, sentAt: Date.now() });
+            while (wipeLog.size > WIPE_LOG_MAX) {
+                const oldest = wipeLog.keys().next();
+                if (oldest.done) break;
+                wipeLog.delete(oldest.value);
+            }
+        }
         if (!r.ok) {
             window.clearTimeout(timer);
             pendingWipes.delete(key);
@@ -1480,6 +1574,18 @@ function buildContent(): HTMLElement {
     keyRow.appendChild(keyInput);
     keyRow.appendChild(keyToggleBtn);
 
+    // Row 2b: potwierdzenie zdalnego wyczyszczenia (swiadoma akcja gracza)
+    const ackPrompt = document.createElement("div");
+    ackPrompt.className = "sw-ackprompt";
+    ackPrompt.style.display = "none";
+    const ackPromptText = document.createElement("span");
+    ackPromptText.className = "sw-ackprompt-text sw-grow";
+    const ackOkBtn = makeButton("sw-btn", "Wyslij potwierdzenie");
+    const ackCancelBtn = makeButton("sw-btn", "Anuluj");
+    ackPrompt.appendChild(ackPromptText);
+    ackPrompt.appendChild(ackOkBtn);
+    ackPrompt.appendChild(ackCancelBtn);
+
     // Row 3: history
     const history = document.createElement("div");
     history.className = "sw-history";
@@ -1545,6 +1651,7 @@ function buildContent(): HTMLElement {
     root.appendChild(contactRow);
     root.appendChild(contactInlineHost);
     root.appendChild(keyRow);
+    root.appendChild(ackPrompt);
     root.appendChild(history);
     root.appendChild(textarea);
     root.appendChild(sendRow);
@@ -1561,6 +1668,10 @@ function buildContent(): HTMLElement {
         contactInlineHost: contactInlineHost,
         keyInput: keyInput,
         keyToggleBtn: keyToggleBtn,
+        ackPrompt: ackPrompt,
+        ackPromptText: ackPromptText,
+        ackOkBtn: ackOkBtn,
+        ackCancelBtn: ackCancelBtn,
         history: history,
         newBelow: newBelow,
         newBelowCount: newBelowCount,
@@ -1596,6 +1707,14 @@ function buildContent(): HTMLElement {
             ui.keyInput.type = "password";
             ui.keyToggleBtn.textContent = "pokaz";
         }
+    });
+
+    ackOkBtn.addEventListener("click", () => {
+        void confirmAck();
+    });
+
+    ackCancelBtn.addEventListener("click", () => {
+        cancelAck();
     });
 
     keyInput.addEventListener("change", () => {
@@ -1774,6 +1893,7 @@ export async function destroy(): Promise<void> {
         }
     }
     pendingWipes.clear();
+    wipeLog.clear();
 
     for (const p of pendingSends.values()) {
         try {
@@ -1797,6 +1917,7 @@ export async function destroy(): Promise<void> {
     contacts.clear();
     activeContactName = null;
     ui = null;
+    pendingAck = null;
     inlineMode = null;
     deriving = false;
     apiRef = null;
