@@ -4,8 +4,8 @@
   "metadata": {
     "name": "secret_whisper",
     "version": "1.1.0",
-    "author": "Plugin Editor",
-    "description": "Created with Plugin Editor"
+    "author": "Isithunzi000",
+    "description": "Szyfrowane E2E szepty (AES-GCM) dla klienta Dargoth - wymaga wspolnego klucza ustalanego poza Arkadia"
   },
   "folders": []
 }
