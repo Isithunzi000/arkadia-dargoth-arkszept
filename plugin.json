@@ -3,7 +3,7 @@
   "entryPoint": "index.ts",
   "metadata": {
     "name": "secret_whisper",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "author": "Isithunzi000",
     "description": "Szyfrowane E2E szepty (AES-GCM) dla klienta Dargoth - wymaga wspolnego klucza ustalanego poza Arkadia"
   },

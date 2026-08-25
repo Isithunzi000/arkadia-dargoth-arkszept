@@ -4,8 +4,8 @@ import PluginApi, { PluginInfo, AnsiAwareBuffer } from "plugin-api";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "1.1.0";
-const PLUGIN_BUILD_DATE = "21-08-2026";
+const PLUGIN_VERSION = "1.1.1";
+const PLUGIN_BUILD_DATE = "25-08-2026";
 
 const TAG = "secret_whisper";
 const POPUP_ID = "secret_whisper";
@@ -19,7 +19,7 @@ const NAME_RE = /^[A-Za-z]+$/;
 const PBKDF2_ITERATIONS = 600000;
 const CHUNK_SIZE = 1800;
 const MAX_PARTS = 1023;
-const REASSEMBLY_TIMEOUT_MS = 30000;
+const REASSEMBLY_TIMEOUT_MS = 120000;
 const WIPE_ACK_TIMEOUT_MS = 15000;
 const WIPE_LOG_MAX = 20;
 const CONTROL_ECHO_TTL_MS = 10000;
@@ -267,7 +267,7 @@ function randAlpha(n: number): string {
     return s;
 }
 
-function allocMsgId(): string {
+function allocMsgId(): string | null {
     let id = randAlpha(3);
     let guard = 0;
     while (
@@ -276,6 +276,9 @@ function allocMsgId(): string {
     ) {
         id = randAlpha(3);
         guard++;
+    }
+    if (inflightMsgIds.has(id) || controlEchoMsgIds.has(id) || pendingSends.has(id)) {
+        return null;
     }
     inflightMsgIds.add(id);
     return id;
@@ -394,6 +397,7 @@ async function sendEncrypted(
     if (partCount > MAX_PARTS) return { ok: false, reason: "Wiadomosc za dluga" };
 
     const msgId = allocMsgId();
+    if (!msgId) return { ok: false, reason: "Za duzo wiadomosci w locie - sprobuj za chwile" };
     if (isControl) registerControlEcho(msgId);
     try {
         for (let i = 1; i <= partCount; i++) {
