@@ -17,7 +17,7 @@ ręcznie w każdej sesji.
 3. **Upload** → wskaż pobrany `secret_whisper.zip`.
 4. Zrestartuj klienta (albo przeloguj) — plugin ładuje się automatycznie.
 5. Weryfikacja: konsola przeglądarki powinna pokazać
-   `[PluginManager] Plugin loaded: secret_whisper v1.1.0`.
+   `[PluginManager] Plugin loaded: secret_whisper v1.1.2`.
 
 ## ⚠️ Aktualizacja — NAJPIERW USUŃ STARĄ WERSJĘ
 

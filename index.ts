@@ -4,8 +4,8 @@ import PluginApi, { PluginInfo, AnsiAwareBuffer } from "plugin-api";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "1.1.1";
-const PLUGIN_BUILD_DATE = "25-08-2026";
+const PLUGIN_VERSION = "1.1.2";
+const PLUGIN_BUILD_DATE = "07-09-2026";
 
 const TAG = "secret_whisper";
 const POPUP_ID = "secret_whisper";
@@ -1836,7 +1836,7 @@ export async function init(api: PluginApi): Promise<PluginInfo> {
     return {
         name: "secret_whisper",
         version: PLUGIN_VERSION,
-        author: "AI",
+        author: "Isithunzi000",
         description:
             "Szyfrowane szepty end-to-end (AES-256-GCM) miedzy dwoma graczami; okno z kontaktami, kluczem sesyjnym i historia.",
     };
