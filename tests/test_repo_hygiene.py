@@ -39,6 +39,12 @@ class TestRepoHygiene(unittest.TestCase):
         self.assertIn("*.pyc", lines)
         self.assertIn("dist/", lines)
 
+    def test_ci_workflow_runs_unittest(self):
+        wf = ROOT / ".github" / "workflows" / "tests.yml"
+        self.assertTrue(wf.is_file(), "brak .github/workflows/tests.yml")
+        body = wf.read_text(encoding="utf-8")
+        self.assertIn("unittest discover", body)
+
 
 if __name__ == "__main__":
     unittest.main()
