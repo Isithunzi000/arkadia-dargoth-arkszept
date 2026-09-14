@@ -19,6 +19,7 @@ import {
     noticeEcho,
     noticeIncoming,
     pushCapped,
+    whisperCommand,
 } from "./wire.js";
 
 // ---------------------------------------------------------------------------
@@ -68,6 +69,7 @@ type HistoryEntry = {
     text: string;
     status?: SendStatus;
     kind?: StatusKind;
+    plain?: boolean;
 };
 
 type Contact = {
@@ -79,6 +81,10 @@ type Contact = {
     history: HistoryEntry[];
     unseenCount: number;
     scrollTop: number;
+    // RAM-only (celowo NIE serializowane): restart klienta = z powrotem ON.
+    // Wylacza TYLKO szyfrowanie wychodzace; odbior zaszyfrowanych i WIPE
+    // dzialaja niezaleznie od tego checkboxa.
+    encryptOut: boolean;
 };
 
 type PendingSend = {
@@ -111,6 +117,7 @@ type UiRefs = {
     newBelow: HTMLElement;
     newBelowCount: HTMLElement;
     textarea: HTMLTextAreaElement;
+    encryptCheck: HTMLInputElement;
     enterCheck: HTMLInputElement;
     sendBtn: HTMLButtonElement;
     clearBtn: HTMLButtonElement;
@@ -338,8 +345,10 @@ async function sendEncrypted(
     try {
         for (let i = 1; i <= partCount; i++) {
             const frag = b32.slice((i - 1) * CHUNK_SIZE, i * CHUNK_SIZE);
-            const cmd =
-                "szepnij " + targetDative + " " + MARKER + msgId + enc2(i) + enc2(partCount) + frag;
+            const cmd = whisperCommand(
+                targetDative,
+                MARKER + msgId + enc2(i) + enc2(partCount) + frag
+            );
             await api.command.send(cmd, false);
         }
     } catch (err) {
@@ -475,7 +484,20 @@ function handleIncoming(line: AnsiAwareBuffer, matches: RegExpMatchArray): AnsiA
     try {
         if (!apiRef) return line;
         const hdr = matchSecretHeader(matches && matches[2] ? matches[2] : "");
-        if (hdr.kind === "none") return line;
+        if (hdr.kind === "none") {
+            // jawny szept od kontaktu z wylaczonym szyfrowaniem: linia zostaje
+            // w grze, a tresc lustrzana do popupu (rozmowa w jednym miejscu)
+            const sender = trimEdges(matches && matches[1] ? matches[1] : "");
+            const plain = findContactCi(sender);
+            if (plain && !plain.encryptOut) {
+                appendHistory(plain, {
+                    ts: Date.now(),
+                    dir: "in",
+                    text: matches && matches[2] ? matches[2] : "",
+                });
+            }
+            return line;
+        }
         // marker, ale zdeformowany - szyfrogram nigdy na ekran ani do logow
         if (hdr.kind !== "ok") return null;
 
@@ -551,6 +573,7 @@ function newContact(name: string, dative: string): Contact {
         history: [],
         unseenCount: 0,
         scrollTop: -1,
+        encryptOut: true,
     };
 }
 
@@ -666,6 +689,8 @@ const STYLE_CSS =
     ".sw-status{font-size:12px;text-align:right;overflow-wrap:anywhere;}" +
     ".sw-footer{text-align:right;margin-top:0.4rem;color:var(--popup-text-dim);font-size:11px;opacity:0.7;}" +
     ".sw-check{display:inline-flex;align-items:center;gap:0.4rem;font-size:12px;color:var(--popup-text-subtle);cursor:pointer;}" +
+    ".sw-encrypt{display:inline-flex;align-items:center;gap:0.4rem;font-size:12px;font-weight:500;color:var(--popup-accent);cursor:pointer;border:1px solid var(--popup-input-focus-border);border-radius:0.25rem;padding:0.3rem 0.6rem;background-color:var(--popup-control-bg);}" +
+    ".sw-encrypt:has(input:not(:checked)){color:var(--popup-warning);border-color:var(--popup-warning);}" +
     ".sw-inline{display:flex;align-items:center;gap:0.4rem;margin-top:0.1rem;flex-wrap:wrap;}" +
     ".sw-inline-text{font-size:12px;color:var(--popup-text-subtle);overflow-wrap:anywhere;}" +
     ".sw-add{display:flex;flex-direction:column;gap:0.4rem;margin-top:0.1rem;}" +
@@ -735,13 +760,17 @@ function updateControlsEnabled(): void {
     const hasContact = activeContactName !== null && contacts.has(activeContactName);
     const c = hasContact ? contacts.get(activeContactName as string) || null : null;
     const hasKey = !!(c && c.aesKey);
+    // przy wylaczonym szyfrowaniu wysylka idzie jawnie - klucz nie jest wymagany
+    const encOn = c ? c.encryptOut : true;
+    const canSend = hasContact && !deriving && (hasKey || !encOn);
     ui.keyInput.disabled = !hasContact || deriving;
     ui.keyToggleBtn.disabled = !hasContact;
-    ui.sendBtn.disabled = !hasContact || !hasKey || deriving;
-    ui.textarea.disabled = !hasContact || !hasKey || deriving;
+    ui.sendBtn.disabled = !canSend;
+    ui.textarea.disabled = !canSend;
     ui.clearBtn.disabled = !hasContact || !hasKey || deriving;
     ui.delBtn.disabled = !hasContact;
     ui.addBtn.disabled = deriving;
+    ui.encryptCheck.disabled = !hasContact || deriving;
 }
 
 // ---------------------------------------------------------------------------
@@ -787,6 +816,12 @@ function renderHistory(): void {
                     const mark = document.createElement("span");
                     mark.className = "sw-msg-mark sw-c-error";
                     mark.textContent = "(niedostarczono)";
+                    meta.appendChild(mark);
+                }
+                if (e.plain) {
+                    const mark = document.createElement("span");
+                    mark.className = "sw-msg-mark sw-c-info";
+                    mark.textContent = "(jawnie)";
                     meta.appendChild(mark);
                 }
             } else if (e.dir === "in") {
@@ -905,11 +940,20 @@ function renderActiveKey(): void {
     ui.keyToggleBtn.textContent = "pokaz";
 }
 
+// Stan checkboxa "Szyfruj szepty" zawsze z aktywnego kontaktu (RAM-only,
+// domyslnie ON) - przy braku kontaktu pokazuje domyslne ON.
+function renderEncryptToggle(): void {
+    if (!ui) return;
+    const c = activeContactName !== null ? contacts.get(activeContactName) || null : null;
+    ui.encryptCheck.checked = c ? c.encryptOut : true;
+}
+
 function renderAll(): void {
     if (!ui) return;
     renderContactsSelect();
     renderHistory();
     renderActiveKey();
+    renderEncryptToggle();
     renderUnreadLead();
     renderNewBelow();
     ui.enterCheck.checked = enterSends;
@@ -948,6 +992,7 @@ function switchTo(name: string): void {
     renderContactsSelect();
     renderHistory();
     renderActiveKey();
+    renderEncryptToggle();
     applyScrollForActive();
     renderUnreadLead();
     renderNewBelow();
@@ -1248,12 +1293,38 @@ async function sendText(): Promise<void> {
     if (!apiRef || !ui || activeContactName === null) return;
     const c = contacts.get(activeContactName);
     if (!c) return;
+    const m = ui.textarea.value.replace(/\s+$/, "");
+    if (m === "") return;
+
+    if (!c.encryptOut) {
+        // checkbox OFF: jawny szept przez gre (bez tunelu, bez markera);
+        // klucz nie jest wymagany, statusu dostarczenia nie sledzimy
+        try {
+            await apiRef.command.send(whisperCommand(c.dative, m), false);
+        } catch (err) {
+            console.error("secret_whisper plain send error:", err);
+            setStatus("Blad wysylki", "error");
+            return;
+        }
+        pushCapped(c.history, { ts: Date.now(), dir: "out", text: m, plain: true }, HISTORY_CAP);
+        c.unseenCount = 0;
+        if (isWindowOpen() && ui) {
+            renderHistory();
+            scrollHistoryToBottom();
+            c.scrollTop = ui.history.scrollTop;
+            renderUnreadLead();
+            renderNewBelow();
+            renderContactsSelect();
+            ui.textarea.value = "";
+        }
+        setStatus("", "info");
+        return;
+    }
+
     if (!c.aesKey) {
         setStatus("Wpisz klucz", "error");
         return;
     }
-    const m = ui.textarea.value.replace(/\s+$/, "");
-    if (m === "") return;
 
     const inner = buildTextInner(m);
     let result: { ok: boolean; reason?: string; msgId?: string };
@@ -1270,7 +1341,7 @@ async function sendText(): Promise<void> {
     }
 
     const entry: HistoryEntry = { ts: Date.now(), dir: "out", text: m, status: "pending" };
-    c.history.push(entry);
+    pushCapped(c.history, entry, HISTORY_CAP);
     if (result.msgId) {
         const msgId = result.msgId;
         const contactName = c.name;
@@ -1389,6 +1460,20 @@ function buildContent(): HTMLElement {
     const sendRow = document.createElement("div");
     sendRow.className = "sw-row-spread";
 
+    const sendLeft = document.createElement("div");
+    sendLeft.className = "sw-row";
+
+    const encryptLabel = document.createElement("label");
+    encryptLabel.className = "sw-encrypt";
+    encryptLabel.title = "Wylacza tylko szyfrowanie wychodzace; ustawienie chwilowe (po restarcie klienta zawsze wlaczone)";
+    const encryptCheck = document.createElement("input");
+    encryptCheck.type = "checkbox";
+    encryptCheck.checked = true;
+    const encryptText = document.createElement("span");
+    encryptText.textContent = "Szyfruj szepty";
+    encryptLabel.appendChild(encryptCheck);
+    encryptLabel.appendChild(encryptText);
+
     const enterLabel = document.createElement("label");
     enterLabel.className = "sw-check";
     const enterCheck = document.createElement("input");
@@ -1398,9 +1483,12 @@ function buildContent(): HTMLElement {
     enterLabel.appendChild(enterCheck);
     enterLabel.appendChild(enterText);
 
+    sendLeft.appendChild(encryptLabel);
+    sendLeft.appendChild(enterLabel);
+
     const sendBtn = makeButton("sw-btn", "Wyslij");
 
-    sendRow.appendChild(enterLabel);
+    sendRow.appendChild(sendLeft);
     sendRow.appendChild(sendBtn);
 
     // Row 6: bottom bar
@@ -1446,6 +1534,7 @@ function buildContent(): HTMLElement {
         newBelow: newBelow,
         newBelowCount: newBelowCount,
         textarea: textarea,
+        encryptCheck: encryptCheck,
         enterCheck: enterCheck,
         sendBtn: sendBtn,
         clearBtn: clearBtn,
@@ -1517,6 +1606,20 @@ function buildContent(): HTMLElement {
             ev.preventDefault();
             void sendText();
         }
+    });
+
+    encryptCheck.addEventListener("change", () => {
+        if (!ui || activeContactName === null) return;
+        const c = contacts.get(activeContactName);
+        if (!c) return;
+        c.encryptOut = ui.encryptCheck.checked;
+        setStatus(
+            c.encryptOut
+                ? "Szyfrowanie szeptow wlaczone"
+                : "Szyfrowanie wylaczone - szepty wychodza jawnie",
+            c.encryptOut ? "success" : "info"
+        );
+        updateControlsEnabled();
     });
 
     enterCheck.addEventListener("change", () => {

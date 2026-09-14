@@ -5,6 +5,7 @@ odebrana wiadomosc. Z kodu musi zniknac cala maszyneria ACK.
 
 Uruchomienie z repo root: python3 -m unittest discover -s tests -t . -v
 """
+import re
 import unittest
 from pathlib import Path
 
@@ -58,3 +59,39 @@ class TestSecretNotices(unittest.TestCase):
         # DOM po renderze to martwy kod - ma zniknac
         for bad in WAVE4_BANNED_TS:
             self.assertNotIn(bad, self.ts, f"index.ts nadal zawiera {bad}")
+
+
+class TestEncryptToggle(unittest.TestCase):
+    """Fala 5: checkbox 'Szyfruj szepty' per kontakt. RAM-only, zawsze
+    domyslnie ON; wylacza TYLKO wychodzace szyfrowanie (WIPE zawsze
+    szyfrowany); jawne szepty od takiego kontaktu lustrzane do popupu."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+        cls.wire = (ROOT / "wire.js").read_text(encoding="utf-8")
+
+    def test_flag_default_on(self):
+        m = re.search(r"function newContact[\s\S]*?\n\}\n", self.ts)
+        self.assertIsNotNone(m)
+        self.assertIn("encryptOut: true", m.group(0))
+
+    def test_flag_not_serialized(self):
+        # RAM-only: restart klienta = checkbox z powrotem ON
+        self.assertNotIn("encryptOut: c.", self.ts)
+
+    def test_checkbox_ui(self):
+        self.assertIn("Szyfruj szepty", self.ts)
+        self.assertIn("encryptCheck", self.ts)
+
+    def test_whisper_command_helper(self):
+        self.assertIn("whisperCommand", self.wire)
+        self.assertIn("whisperCommand", self.ts)
+
+    def test_wipe_always_encrypted(self):
+        m = re.search(r"async function runWipe[\s\S]*?\n\}\n", self.ts)
+        self.assertIsNotNone(m)
+        self.assertNotIn("encryptOut", m.group(0))
+
+    def test_plaintext_mirror(self):
+        self.assertIn("findContactCi(sender)", self.ts)

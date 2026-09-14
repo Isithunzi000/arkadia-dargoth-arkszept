@@ -387,3 +387,14 @@ export class TtlSet {
         return this.entries.size;
     }
 }
+
+/**
+ * Komenda szeptu klienta gry. Uzywana zarowno dla szyfrogramu (payload
+ * z markerem) jak i dla jawnego szeptu (checkbox "Szyfruj szepty" OFF).
+ * @param {string} dative celownik odbiorcy
+ * @param {string} payload tresc (jawna albo szyfrogram z markerem)
+ * @returns {string}
+ */
+export function whisperCommand(dative, payload) {
+    return "szepnij " + String(dative) + " " + String(payload);
+}

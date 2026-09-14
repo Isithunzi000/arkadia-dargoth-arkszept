@@ -296,3 +296,12 @@ test("TtlSet: clear() gasi wszystko", async () => {
     fireAll();
     assert.equal(s.has("ABC"), false, "martwe timery nie wskrzeszaja wpisow");
 });
+
+// --- Fala 5: checkbox "Szyfruj szepty" - jawna komenda szeptu ---
+
+test("whisperCommand: format komendy szeptu", async () => {
+    const { whisperCommand } = await import("../wire.js");
+    assert.equal(whisperCommand("Adamowi", "czesc"), "szepnij Adamowi czesc");
+    assert.equal(whisperCommand("Ewie", "123ABCXYZ"), "szepnij Ewie 123ABCXYZ");
+    assert.equal(whisperCommand("Adamowi", "dwa wyrazy"), "szepnij Adamowi dwa wyrazy");
+});
