@@ -1,6 +1,7 @@
 import PluginApi, { PluginInfo, AnsiAwareBuffer } from "plugin-api";
 import {
     ALPHA,
+    HISTORY_CAP,
     INNER_TEXT,
     INNER_WIPE,
     INNER_ACK,
@@ -9,10 +10,12 @@ import {
     Reassembler,
     base32Decode,
     base32Encode,
+    bufferKey,
     buildReqInner,
     buildTextInner,
     enc2,
     matchSecretHeader,
+    pushCapped,
 } from "./wire.js";
 
 // ---------------------------------------------------------------------------
@@ -542,7 +545,9 @@ function handleIncoming(line: AnsiAwareBuffer, matches: RegExpMatchArray): AnsiA
             }
         }
 
-        ingestFragment(hdr.msgId, hdr.partIdx, hdr.partCount, hdr.fragment, rec);
+        // klucz per nadawca: dwoje rozmowcow z tym samym msgId nie miesza buforow
+        const sender = trimEdges(matches && matches[1] ? matches[1] : "");
+        ingestFragment(bufferKey(sender, hdr.msgId), hdr.partIdx, hdr.partCount, hdr.fragment, rec);
         return line;
     } catch (err) {
         console.error("secret_whisper incoming error:", err);
@@ -897,7 +902,8 @@ function scrollHistoryToBottom(): void {
 }
 
 function appendHistory(contact: Contact, entry: HistoryEntry): void {
-    contact.history.push(entry);
+    // cap RAM: po przekroczeniu HISTORY_CAP najstarsze wpisy znikaja z popupu
+    pushCapped(contact.history, entry, HISTORY_CAP);
     const open = isWindowOpen();
     const isActive = activeContactName !== null && contact.name === activeContactName;
 

@@ -219,3 +219,34 @@ export class Reassembler {
         return this.buffers.size;
     }
 }
+
+/** Maksymalna liczba wpisow historii per kontakt (RAM-only). */
+export const HISTORY_CAP = 500;
+
+/**
+ * Klucz bufora reassembly: nadawca + msgId. Dwoje rozmowcow z tym samym
+ * losowym msgId nigdy nie wymiesza fragmentow jednej wiadomosci.
+ * @param {string} sender
+ * @param {string} msgId
+ * @returns {string}
+ */
+export function bufferKey(sender, msgId) {
+    return String(sender) + ":" + String(msgId);
+}
+
+/**
+ * Push z capem: po przekroczeniu cap odrzuca najstarsze wpisy.
+ * @param {any[]} arr
+ * @param {any} entry
+ * @param {number} cap
+ * @returns {number} liczba odrzuconych najstarszych wpisow
+ */
+export function pushCapped(arr, entry, cap) {
+    arr.push(entry);
+    let dropped = 0;
+    while (arr.length > cap) {
+        arr.shift();
+        dropped += 1;
+    }
+    return dropped;
+}

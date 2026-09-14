@@ -158,3 +158,33 @@ test("Reassembler: zlozenie czysci timer; clear() gasi wszystko", () => {
     fireAll();
     assert.equal(calls.timedOut.length, 0, "po clear() timeout juz nie strzela");
 });
+
+// --- Fala 2: kluczowanie per nadawca + cap historii ---
+
+test("bufferKey: nadawca izoluje bufory przy tym samym msgId", async () => {
+    const { bufferKey } = await import("../wire.js");
+    const k1 = bufferKey("Adam", "ABC");
+    const k2 = bufferKey("Ewa", "ABC");
+    assert.notEqual(k1, k2, "kolizja: dwoje nadawcow, jeden msgId");
+    assert.equal(bufferKey("Adam", "ABC"), k1, "deterministyczny");
+    // izolacja w praktyce: dwoje nadawcow, ten sam msgId, ta sama liczba czesci
+    const { r, calls } = makeReassembler();
+    r.ingest(k1, 1, 2, "A1", null);
+    r.ingest(k2, 1, 2, "E1", null);
+    r.ingest(k1, 2, 2, "A2", null);
+    r.ingest(k2, 2, 2, "E2", null);
+    const fulls = calls.completed.map((c) => c.full).sort();
+    assert.deepEqual(fulls, ["A1A2", "E1E2"], "bufory nie moga sie mieszac");
+});
+
+test("pushCapped: cap historii odrzuca najstarsze", async () => {
+    const { pushCapped, HISTORY_CAP } = await import("../wire.js");
+    assert.equal(HISTORY_CAP, 500);
+    const arr = [];
+    for (let i = 0; i < 500; i++) assert.equal(pushCapped(arr, i, HISTORY_CAP), 0);
+    assert.equal(arr.length, 500);
+    assert.equal(pushCapped(arr, 500, HISTORY_CAP), 1, "jeden odrzucony");
+    assert.equal(arr.length, 500);
+    assert.equal(arr[0], 1, "najstarszy (0) wypadl");
+    assert.equal(arr[arr.length - 1], 500);
+});
