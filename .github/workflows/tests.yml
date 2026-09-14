@@ -21,3 +21,10 @@ jobs:
 
       - name: Run unittest suite
         run: python3 -m unittest discover -s tests -t . -v
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Run wire logic tests (node:test)
+        run: node --test tests/wire.test.mjs

@@ -1,0 +1,160 @@
+// Testy logiki drutu secret_whisper (node:test, zero deps).
+// wire.js to czyste funkcje/maszyna stanu - bez DOM, bez plugin-api.
+// Uruchomienie z repo root: node --test tests/wire.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+    ALPHA,
+    INNER_TEXT,
+    INNER_WIPE,
+    MARKER,
+    MAX_PARTS,
+    Reassembler,
+    base32Decode,
+    base32Encode,
+    buildReqInner,
+    buildTextInner,
+    dec2,
+    enc2,
+    matchSecretHeader,
+    stripNonAlpha,
+} from "../wire.js";
+
+test("base32 round-trip: losowe bajty 0..255, rozne dlugosci", () => {
+    for (let len = 0; len <= 64; len++) {
+        const bytes = new Uint8Array(len);
+        for (let i = 0; i < len; i++) bytes[i] = (i * 37 + len * 11) & 0xff;
+        const enc = base32Encode(bytes);
+        assert.match(enc, /^[A-Z2-7]*$/, "alfabet base32 bez paddingu");
+        assert.deepEqual([...base32Decode(enc)], [...bytes], `round-trip len=${len}`);
+    }
+});
+
+test("base32Decode toleruje male litery i smieci", () => {
+    const bytes = new Uint8Array([1, 2, 3, 4, 5]);
+    const enc = base32Encode(bytes).toLowerCase();
+    assert.deepEqual([...base32Decode("  " + enc + "!!")], [...bytes]);
+});
+
+test("enc2/dec2 granice zakresu", () => {
+    for (const n of [0, 1, 31, 32, 500, MAX_PARTS]) {
+        assert.equal(dec2(enc2(n)), n, `round-trip ${n}`);
+    }
+    assert.equal(dec2("!!"), -1);
+    assert.equal(dec2("1A"), -1);
+    assert.equal(enc2(0), ALPHA[0] + ALPHA[0]);
+});
+
+test("stripNonAlpha: upper + tylko A-Z2-7", () => {
+    assert.equal(stripNonAlpha("ab c!2-7xyz"), "ABC27XYZ");
+});
+
+test("matchSecretHeader: poprawna linia fragmentu", () => {
+    const frag = "ABCXYZ";
+    const line = `  ${MARKER}qWe${enc2(3)}${enc2(7)}${frag.toLowerCase()} `;
+    const h = matchSecretHeader(line);
+    assert.equal(h.kind, "ok");
+    assert.equal(h.msgId, "QWE");
+    assert.equal(h.partIdx, 3);
+    assert.equal(h.partCount, 7);
+    assert.equal(h.fragment, frag);
+});
+
+test("matchSecretHeader: linie bez markera i zdeformowane", () => {
+    assert.equal(matchSecretHeader("zwykly szept").kind, "none");
+    assert.equal(matchSecretHeader("").kind, "none");
+    // marker ale za krotko
+    assert.equal(matchSecretHeader(MARKER + "AB").kind, "invalid");
+    // partIdx poza partCount
+    assert.equal(matchSecretHeader(MARKER + "ABC" + enc2(5) + enc2(2) + "XX").kind, "invalid");
+    // partCount 0 i ponad MAX_PARTS
+    assert.equal(matchSecretHeader(MARKER + "ABC" + enc2(1) + enc2(0) + "XX").kind, "invalid");
+    assert.equal(matchSecretHeader(MARKER + "ABC" + enc2(1) + enc2(MAX_PARTS + 1) + "XX").kind, "invalid");
+});
+
+test("buildTextInner: bajt typu + utf8", () => {
+    const inner = buildTextInner("hej zażółć");
+    assert.equal(inner[0], INNER_TEXT);
+    assert.equal(new TextDecoder().decode(inner.slice(1)), "hej zażółć");
+});
+
+test("buildReqInner: 5 bajtow, typ + reqId", () => {
+    const reqId = new Uint8Array([9, 8, 7, 6]);
+    const inner = buildReqInner(INNER_WIPE, reqId);
+    assert.equal(inner.length, 5);
+    assert.equal(inner[0], INNER_WIPE);
+    assert.deepEqual([...inner.slice(1)], [9, 8, 7, 6]);
+});
+
+function makeReassembler(overrides = {}) {
+    const calls = { completed: [], timedOut: [], cleared: 0 };
+    let timerId = 0;
+    const timers = new Map();
+    const r = new Reassembler({
+        timeoutMs: 1000,
+        setTimeoutFn: (cb) => { timerId += 1; timers.set(timerId, cb); return timerId; },
+        clearTimeoutFn: (id) => { calls.cleared += 1; timers.delete(id); },
+        onComplete: (key, full, metas) => calls.completed.push({ key, full, metas }),
+        onTimeout: (key, parts, metas) => calls.timedOut.push({ key, parts, metas }),
+        ...overrides,
+    });
+    return { r, calls, fireAll: () => { for (const cb of [...timers.values()]) cb(); timers.clear(); } };
+}
+
+test("Reassembler: sklada fragmenty nie po kolei", () => {
+    const { r, calls } = makeReassembler();
+    r.ingest("AAA", 2, 3, "DRUGA", "m2");
+    r.ingest("AAA", 1, 3, "PIERWSZA", "m1");
+    assert.equal(calls.completed.length, 0);
+    r.ingest("AAA", 3, 3, "TRZECIA", "m3");
+    assert.equal(calls.completed.length, 1);
+    assert.equal(calls.completed[0].full, "PIERWSZADRUGATRZECIA");
+    assert.deepEqual(calls.completed[0].metas, ["m1", "m2", "m3"]);
+});
+
+test("Reassembler: duplikat fragmentu ignorowany (pierwszy wygrywa)", () => {
+    const { r, calls } = makeReassembler();
+    r.ingest("AAA", 1, 2, "ORYGINAL", "m1");
+    r.ingest("AAA", 1, 2, "PODMIANKA", "mx");
+    r.ingest("AAA", 2, 2, "KONIEC", "m2");
+    assert.equal(calls.completed[0].full, "ORYGINALKONIEC");
+});
+
+test("Reassembler: niespojny partCount ignorowany", () => {
+    const { r, calls } = makeReassembler();
+    r.ingest("AAA", 1, 2, "JEDEN", "m1");
+    r.ingest("AAA", 2, 5, "ZLYCOUNT", "mx");
+    r.ingest("AAA", 2, 2, "DWA", "m2");
+    assert.equal(calls.completed[0].full, "JEDENDWA");
+});
+
+test("Reassembler: fragment poza zakresem ignorowany", () => {
+    const { r, calls } = makeReassembler();
+    r.ingest("AAA", 0, 1, "ZERO", "m0");
+    r.ingest("AAA", 2, 1, "POZA", "m2");
+    r.ingest("AAA", 1, 1, "OK", "m1");
+    assert.equal(calls.completed[0].full, "OK");
+});
+
+test("Reassembler: timeout zwraca zachowane fragmenty i czysci bufor", () => {
+    const { r, calls, fireAll } = makeReassembler();
+    r.ingest("AAA", 1, 3, "CZESC", "m1");
+    fireAll();
+    assert.equal(calls.timedOut.length, 1);
+    assert.equal(calls.timedOut[0].key, "AAA");
+    assert.equal(calls.timedOut[0].parts.get(1), "CZESC");
+    // po timeout bufor pusty - nowy fragment zaczyna nowy bufor
+    r.ingest("AAA", 1, 1, "NOWY", "m9");
+    assert.equal(calls.completed.length, 1);
+    assert.equal(calls.completed[0].full, "NOWY");
+});
+
+test("Reassembler: zlozenie czysci timer; clear() gasi wszystko", () => {
+    const { r, calls, fireAll } = makeReassembler();
+    r.ingest("AAA", 1, 1, "X", "m1");
+    assert.ok(calls.cleared >= 1, "timer skasowany po zlozeniu");
+    r.ingest("BBB", 1, 2, "Y", "m2");
+    r.clear();
+    fireAll();
+    assert.equal(calls.timedOut.length, 0, "po clear() timeout juz nie strzela");
+});

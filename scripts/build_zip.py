@@ -17,7 +17,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FILES = ["index.ts", "plugin.json"]  # stala kolejnosc, alfabetyczna
+FILES = ["index.ts", "plugin.json", "wire.js"]  # stala kolejnosc, alfabetyczna
 FIXED_DATE = (2026, 8, 21, 12, 0, 0)
 OUT_DIR = ROOT / "dist"
 OUT_FILE = OUT_DIR / "secret_whisper.zip"

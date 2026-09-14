@@ -1,4 +1,19 @@
 import PluginApi, { PluginInfo, AnsiAwareBuffer } from "plugin-api";
+import {
+    ALPHA,
+    INNER_TEXT,
+    INNER_WIPE,
+    INNER_ACK,
+    MARKER,
+    MAX_PARTS,
+    Reassembler,
+    base32Decode,
+    base32Encode,
+    buildReqInner,
+    buildTextInner,
+    enc2,
+    matchSecretHeader,
+} from "./wire.js";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -11,14 +26,10 @@ const TAG = "secret_whisper";
 const POPUP_ID = "secret_whisper";
 const STYLE_ID = "secret_whisper_style";
 
-const MARKER = "123ABC";
-const ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-const NON_ALPHA_RE = /[^A-Z2-7]/g;
 const NAME_RE = /^[A-Za-z]+$/;
 
 const PBKDF2_ITERATIONS = 600000;
 const CHUNK_SIZE = 1800;
-const MAX_PARTS = 1023;
 const REASSEMBLY_TIMEOUT_MS = 120000;
 const WIPE_ACK_TIMEOUT_MS = 15000;
 const WIPE_LOG_MAX = 20;
@@ -37,9 +48,7 @@ const ALIAS_REGEX = /^\/secret$/i;
 const INCOMING_RE = /^(.+?) szepcze do ciebie: (.+)$/;
 const ECHO_RE = /^Szepczesz do (.+?): (.+)$/;
 
-const INNER_TEXT = 0x00;
-const INNER_WIPE = 0x01;
-const INNER_ACK = 0x02;
+
 
 // ---------------------------------------------------------------------------
 // Types
@@ -79,13 +88,7 @@ type LineRecord = {
     hide: boolean;
 };
 
-type ReassemblyBuffer = {
-    partCount: number;
-    parts: Map<number, string>;
-    recs: Map<number, LineRecord>;
-    startedAt: number;
-    timer: number;
-};
+
 
 type PendingWipe = {
     reqId: string;
@@ -155,7 +158,19 @@ let menuHandle: MenuHandle = null;
 let aliasId: string | null = null;
 
 const contacts = new Map<string, Contact>();
-const reassembly = new Map<string, ReassemblyBuffer>();
+// skladanie fragmentow - czysta maszyna stanu z wire.js; onComplete dopiety nizej
+// (deklaracje funkcji sa hoistowane, wywolanie i tak jest async)
+const reassembly = new Reassembler({
+    timeoutMs: REASSEMBLY_TIMEOUT_MS,
+    setTimeoutFn: (cb: () => void, ms: number) => window.setTimeout(cb, ms),
+    clearTimeoutFn: (id: number) => window.clearTimeout(id),
+    onComplete: (_key: string, full: string, recs: LineRecord[]) => {
+        void decodeAndDispatch(full, recs);
+    },
+    onTimeout: () => {
+        // placeholder - fala 4: re-print zachowanych fragmentow
+    },
+});
 const pendingWipes = new Map<string, PendingWipe>();
 // rejestr wyslanych zadan wipe (tylko RAM) - dopasowanie spoznionych ACK
 const wipeLog = new Map<string, WipeLogEntry>();
@@ -207,57 +222,6 @@ function toHex(bytes: Uint8Array): string {
         s += h.length === 1 ? "0" + h : h;
     }
     return s;
-}
-
-function base32Encode(bytes: Uint8Array): string {
-    let bits = 0;
-    let value = 0;
-    let out = "";
-    for (let i = 0; i < bytes.length; i++) {
-        value = (value << 8) | bytes[i];
-        bits += 8;
-        while (bits >= 5) {
-            out += ALPHA[(value >>> (bits - 5)) & 31];
-            bits -= 5;
-        }
-    }
-    if (bits > 0) {
-        out += ALPHA[(value << (5 - bits)) & 31];
-    }
-    return out;
-}
-
-function base32Decode(s: string): Uint8Array {
-    const clean = s.toUpperCase().replace(NON_ALPHA_RE, "");
-    let bits = 0;
-    let value = 0;
-    const out: number[] = [];
-    for (let i = 0; i < clean.length; i++) {
-        const idx = ALPHA.indexOf(clean[i]);
-        if (idx < 0) continue;
-        value = (value << 5) | idx;
-        bits += 5;
-        if (bits >= 8) {
-            out.push((value >>> (bits - 8)) & 0xff);
-            bits -= 8;
-        }
-    }
-    return new Uint8Array(out);
-}
-
-function enc2(n: number): string {
-    return ALPHA[(n >> 5) & 31] + ALPHA[n & 31];
-}
-
-function dec2(s: string): number {
-    const a = ALPHA.indexOf(s[0]);
-    const b = ALPHA.indexOf(s[1]);
-    if (a < 0 || b < 0) return -1;
-    return a * 32 + b;
-}
-
-function stripNonAlpha(s: string): string {
-    return s.toUpperCase().replace(NON_ALPHA_RE, "");
 }
 
 function randAlpha(n: number): string {
@@ -349,21 +313,6 @@ async function decryptBlob(aesKey: CryptoKey, blob: Uint8Array): Promise<Uint8Ar
     return new Uint8Array(ptBuf);
 }
 
-function buildTextInner(text: string): Uint8Array {
-    const body = new TextEncoder().encode(text);
-    const inner = new Uint8Array(1 + body.length);
-    inner[0] = INNER_TEXT;
-    inner.set(body, 1);
-    return inner;
-}
-
-function buildReqInner(type: number, reqId: Uint8Array): Uint8Array {
-    const inner = new Uint8Array(5);
-    inner[0] = type;
-    inner.set(reqId, 1);
-    return inner;
-}
-
 // ---------------------------------------------------------------------------
 // Sending
 // ---------------------------------------------------------------------------
@@ -441,42 +390,7 @@ function ingestFragment(
     fragment: string,
     rec: LineRecord
 ): void {
-    let buf = reassembly.get(msgId);
-    if (!buf) {
-        buf = {
-            partCount: partCount,
-            parts: new Map(),
-            recs: new Map(),
-            startedAt: Date.now(),
-            timer: window.setTimeout(() => {
-                reassembly.delete(msgId);
-            }, REASSEMBLY_TIMEOUT_MS),
-        };
-        reassembly.set(msgId, buf);
-    }
-    if (partCount !== buf.partCount) return;
-    if (partIdx < 1 || partIdx > buf.partCount) return;
-    if (buf.parts.has(partIdx)) return;
-
-    buf.parts.set(partIdx, fragment);
-    buf.recs.set(partIdx, rec);
-
-    if (buf.parts.size === buf.partCount) {
-        window.clearTimeout(buf.timer);
-        reassembly.delete(msgId);
-        let full = "";
-        for (let i = 1; i <= buf.partCount; i++) {
-            const p = buf.parts.get(i);
-            if (p === undefined) return;
-            full += p;
-        }
-        const recs: LineRecord[] = [];
-        for (let i = 1; i <= buf.partCount; i++) {
-            const r = buf.recs.get(i);
-            if (r) recs.push(r);
-        }
-        void decodeAndDispatch(full, recs);
-    }
+    reassembly.ingest(msgId, partIdx, partCount, fragment, rec);
 }
 
 async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void> {
@@ -609,20 +523,11 @@ function colorWhole(line: AnsiAwareBuffer): AnsiAwareBuffer {
 function handleIncoming(line: AnsiAwareBuffer, matches: RegExpMatchArray): AnsiAwareBuffer | null {
     try {
         if (!apiRef) return line;
-        const tRaw = trimEdges(matches && matches[2] ? matches[2] : "");
-        const tUpper = tRaw.toUpperCase();
-        if (tUpper.indexOf(MARKER) !== 0) return line;
+        const hdr = matchSecretHeader(matches && matches[2] ? matches[2] : "");
+        if (hdr.kind === "none") return line;
 
         colorWhole(line);
-        if (tUpper.length < 13) return line;
-
-        const msgId = tUpper.slice(6, 9);
-        const partIdx = dec2(tUpper.slice(9, 11));
-        const partCount = dec2(tUpper.slice(11, 13));
-        const fragment = stripNonAlpha(tUpper.slice(13));
-
-        if (partCount < 1 || partCount > MAX_PARTS) return line;
-        if (partIdx < 1 || partIdx > partCount) return line;
+        if (hdr.kind !== "ok") return line;
 
         const rec: LineRecord = { element: null, hide: false };
         const renderable = line as unknown as RenderableLine;
@@ -637,7 +542,7 @@ function handleIncoming(line: AnsiAwareBuffer, matches: RegExpMatchArray): AnsiA
             }
         }
 
-        ingestFragment(msgId, partIdx, partCount, fragment, rec);
+        ingestFragment(hdr.msgId, hdr.partIdx, hdr.partCount, hdr.fragment, rec);
         return line;
     } catch (err) {
         console.error("secret_whisper incoming error:", err);
@@ -1880,14 +1785,11 @@ export async function destroy(): Promise<void> {
 
     removeStyle();
 
-    for (const buf of reassembly.values()) {
-        try {
-            window.clearTimeout(buf.timer);
-        } catch {
-            // ignore
-        }
+    try {
+        reassembly.clear();
+    } catch {
+        // ignore
     }
-    reassembly.clear();
 
     for (const p of pendingWipes.values()) {
         try {
