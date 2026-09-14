@@ -964,25 +964,45 @@ function renderAll(): void {
 }
 
 // The content node is not laid out yet when buildContent runs, so scrollHeight
-// reads as 0. Apply the initial scroll position after layout (before paint).
+// reads as 0 and a single rAF can still fire before async layout (fonts etc).
+// Otwarcie okna = zawsze dol historii; scroll ponawiany, az scrollHeight sie
+// ustabilizuje (layout skonczony), z twardym limitem prob.
+const OPEN_SCROLL_RETRIES = 6;
+
 function scheduleInitialScroll(): void {
     const current = ui;
+    let attempts = 0;
+    let lastHeight = -1;
+    const schedule = () => {
+        try {
+            if (typeof requestAnimationFrame === "function") {
+                requestAnimationFrame(run);
+            } else {
+                window.setTimeout(run, 0);
+            }
+        } catch {
+            window.setTimeout(run, 0);
+        }
+    };
     const run = () => {
         if (!ui || ui !== current) return;
-        applyScrollForActive();
+        attempts += 1;
+        scrollHistoryToBottom();
+        const c = activeContactName !== null ? contacts.get(activeContactName) || null : null;
+        if (c) {
+            c.scrollTop = ui.history.scrollTop;
+            if (atBottom(ui.history)) c.unseenCount = 0;
+        }
         renderUnreadLead();
         renderNewBelow();
         renderContactsSelect();
-    };
-    try {
-        if (typeof requestAnimationFrame === "function") {
-            requestAnimationFrame(run);
-        } else {
-            window.setTimeout(run, 0);
+        const h = ui.history.scrollHeight;
+        if (attempts < OPEN_SCROLL_RETRIES && h !== lastHeight) {
+            lastHeight = h;
+            schedule();
         }
-    } catch {
-        window.setTimeout(run, 0);
-    }
+    };
+    schedule();
 }
 
 function switchTo(name: string): void {
