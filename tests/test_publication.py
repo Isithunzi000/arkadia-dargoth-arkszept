@@ -40,3 +40,22 @@ class TestPublicationReady(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestReleaseVersion(unittest.TestCase):
+    """Fala 7: release v1.2.0 - wersja spojna w kodzie i metadanych
+    (footer popupu, PluginInfo.version i plugin.json to jedno zrodlo)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+        cls.pj = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))
+
+    def test_version_identical_in_both(self):
+        m = re.search(r'PLUGIN_VERSION = "([^"]+)"', self.ts)
+        self.assertIsNotNone(m)
+        self.assertEqual(m.group(1), self.pj["metadata"]["version"],
+                         "PLUGIN_VERSION != plugin.json metadata.version")
+
+    def test_version_is_release(self):
+        self.assertEqual(self.pj["metadata"]["version"], "1.2.0")
