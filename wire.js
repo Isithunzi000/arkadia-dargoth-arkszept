@@ -317,3 +317,73 @@ export class EchoTracker {
         this.pending.clear();
     }
 }
+
+/**
+ * Notka na ekran po stronie odbiorcy (zamiast linii szyfrogramu).
+ * Swiadomie bez slowa "zaszyfrowana" - output.print laduje w logach sesji.
+ * @param {string} sender imie nadawcy z regexa gry
+ * @returns {string}
+ */
+export function noticeIncoming(sender) {
+    return String(sender) + " szepcze do Ciebie tajemnicza wiadomosc";
+}
+
+/**
+ * Notka na ekran po stronie nadawcy (zamiast ech szyfrogramu).
+ * @param {string} dative celownik z regexa gry ("Szepczesz do X:")
+ * @returns {string}
+ */
+export function noticeEcho(dative) {
+    return "Szepczesz do " + String(dative) + " tajemnicza wiadomosc";
+}
+
+/**
+ * Zbior identyfikatorow z TTL: wpis wygasa po ttlMs. Czysta maszyna stanu
+ * (timery wstrzykiwane). Do tlumienia powtornych ech fragmentow jednej
+ * wiadomosci - notka drukowana tylko za pierwszym echem.
+ */
+export class TtlSet {
+    /**
+     * @param {{ttlMs: number,
+     *          setTimeoutFn: (cb: () => void, ms: number) => any,
+     *          clearTimeoutFn: (id: any) => void}} opts
+     */
+    constructor(opts) {
+        this.ttlMs = opts.ttlMs;
+        this.setTimeoutFn = opts.setTimeoutFn;
+        this.clearTimeoutFn = opts.clearTimeoutFn;
+        /** @type {Map<string, any>} */
+        this.entries = new Map();
+    }
+
+    /**
+     * Dodaje id; ponowne dodanie odswieza TTL (stary timer gaszony).
+     * @param {string} id
+     */
+    add(id) {
+        const existing = this.entries.get(id);
+        if (existing !== undefined) this.clearTimeoutFn(existing);
+        const timer = this.setTimeoutFn(() => {
+            this.entries.delete(id);
+        }, this.ttlMs);
+        this.entries.set(id, timer);
+    }
+
+    /** @param {string} id @returns {boolean} */
+    has(id) {
+        return this.entries.has(id);
+    }
+
+    /** Gasi wszystkie timery i czysci zbior. */
+    clear() {
+        for (const t of this.entries.values()) {
+            this.clearTimeoutFn(t);
+        }
+        this.entries.clear();
+    }
+
+    /** @returns {number} liczba aktywnych wpisow */
+    get size() {
+        return this.entries.size;
+    }
+}

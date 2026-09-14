@@ -26,3 +26,35 @@ class TestNoAckProtocol(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+NOTICE_IN = "szepcze do Ciebie tajemnicza wiadomosc"
+NOTICE_OUT = "Szepczesz do "
+NOTICE_TAIL = "tajemnicza wiadomosc"
+WAVE4_BANNED_TS = ["hideLineElement", "requestHideLine", "onRender",
+                   "RenderableLine", "zaszyfrowana wiadomosc"]
+
+
+class TestSecretNotices(unittest.TestCase):
+    """Fala 4: szyfrogram znika z ekranu i logow (return null w triggerze),
+    w zamian notka 'tajemnicza wiadomosc' - bez slowa 'zaszyfrowana',
+    bo output.print laduje w logach sesji."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+        cls.wire = (ROOT / "wire.js").read_text(encoding="utf-8")
+
+    def test_notice_strings_in_wire(self):
+        self.assertIn(NOTICE_IN, self.wire)
+        self.assertIn(NOTICE_OUT, self.wire)
+        self.assertIn(NOTICE_TAIL, self.wire)
+
+    def test_index_uses_notices(self):
+        self.assertIn("noticeIncoming", self.ts)
+        self.assertIn("noticeEcho", self.ts)
+
+    def test_hide_machinery_gone(self):
+        # linie szyfrogramu sa odrzucane w triggerze (null), wiec chowanie
+        # DOM po renderze to martwy kod - ma zniknac
+        for bad in WAVE4_BANNED_TS:
+            self.assertNotIn(bad, self.ts, f"index.ts nadal zawiera {bad}")

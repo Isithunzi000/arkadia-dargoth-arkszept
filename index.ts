@@ -8,6 +8,7 @@ import {
     MARKER,
     MAX_PARTS,
     Reassembler,
+    TtlSet,
     base32Decode,
     base32Encode,
     bufferKey,
@@ -15,6 +16,8 @@ import {
     buildTextInner,
     enc2,
     matchSecretHeader,
+    noticeEcho,
+    noticeIncoming,
     pushCapped,
 } from "./wire.js";
 
@@ -35,6 +38,7 @@ const PBKDF2_ITERATIONS = 600000;
 const CHUNK_SIZE = 1800;
 const REASSEMBLY_TIMEOUT_MS = 120000;
 const SEND_ECHO_TIMEOUT_MS = 5000;
+const ECHO_NOTICE_TTL_MS = 30000;
 const SCROLL_BOTTOM_THRESHOLD_PX = 48;
 
 const ORANGE_HEX = "#e08a3c";
@@ -83,20 +87,16 @@ type PendingSend = {
     timer: number;
 };
 
+// Rekord jednej linii szyfrogramu: nadawca z regexa gry + oryginalny tekst
+// linii (do re-print, gdy wiadomosc nie rozszyfruje sie lub nie dojdzie cala).
 type LineRecord = {
-    element: HTMLElement | null;
-    hide: boolean;
+    sender: string;
+    originalText: string;
 };
 
 
 
 type InlineMode = null | "add" | "confirmDelete" | "confirmWipe";
-
-// onRender exists on the runtime line object but is not part of the published
-// plugin-api type; accessed defensively so its absence is harmless.
-interface RenderableLine {
-    onRender?: (cb: (container: HTMLElement) => void) => unknown;
-}
 
 type UiRefs = {
     root: HTMLElement;
@@ -144,8 +144,13 @@ const reassembly = new Reassembler({
     onComplete: (_key: string, full: string, recs: LineRecord[]) => {
         void decodeAndDispatch(full, recs);
     },
-    onTimeout: () => {
-        // placeholder - fala 4: re-print zachowanych fragmentow
+    onTimeout: (_key: string, _parts: Map<number, string>, metas: Map<number, LineRecord>) => {
+        // wiadomosc nigdy nie doszla w calosci - oddajemy zachowane linie
+        // na ekran (w kolejnosci fragmentow), zeby szept nie przepadl bez sladu
+        const recs = Array.from(metas.keys())
+            .sort((a, b) => a - b)
+            .map((k) => metas.get(k) as LineRecord);
+        reprintLines(recs);
     },
 });
 const pendingSends = new Map<string, PendingSend>();
@@ -162,6 +167,13 @@ const controlEcho = new EchoTracker({
     onTimeout: () => {
         setStatus("Wyslano zadanie wyczyszczenia (brak potwierdzenia z serwera)", "info");
     },
+});
+// echa fragmentow jednej wiadomosci: notka "Szepczesz do X..." tylko za
+// pierwszym echem, pozostale echa tego msgId znikaja cicho (RAM-only, TTL)
+const noticedEchoes = new TtlSet({
+    ttlMs: ECHO_NOTICE_TTL_MS,
+    setTimeoutFn: (cb: () => void, ms: number) => window.setTimeout(cb, ms),
+    clearTimeoutFn: (id: number) => window.clearTimeout(id),
 });
 
 let activeContactName: string | null = null;
@@ -343,41 +355,54 @@ async function sendEncrypted(
 // Receiving / reassembly
 // ---------------------------------------------------------------------------
 
-function hideLineElement(container: HTMLElement): void {
+// Jedyna droga druku na ekran gry: pomaranczowo, przez output.print.
+// Uwaga: output.print trafia do logow sesji - dlatego notki nie zawieraja
+// slowa "zaszyfrowana" ani zadnej tresci szyfrogramu.
+function printGame(text: string): void {
+    if (!apiRef) return;
     try {
-        const wrapper = container.closest(".output_msg") as HTMLElement | null;
-        const target = wrapper || container;
-        target.style.display = "none";
+        apiRef.output.print(
+            new apiRef.AnsiAwareBuffer(text, apiRef.colors.fromHex(ORANGE_HEX))
+        );
     } catch {
         // ignore
     }
 }
 
-function requestHideLine(rec: LineRecord): void {
-    rec.hide = true;
-    if (rec.element) hideLineElement(rec.element);
+// Re-print oryginalnych linii szyfrogramu (awaria deszyfrowania albo
+// niekompletna wiadomosc) - linie byly odrzucone w triggerze, wiec bez
+// re-print szept przepadlby bez sladu.
+function reprintLines(recs: LineRecord[]): void {
+    for (const rec of recs) printGame(rec.originalText);
 }
 
 function ingestFragment(
-    msgId: string,
+    key: string,
     partIdx: number,
     partCount: number,
     fragment: string,
     rec: LineRecord
 ): void {
-    reassembly.ingest(msgId, partIdx, partCount, fragment, rec);
+    reassembly.ingest(key, partIdx, partCount, fragment, rec);
 }
 
 async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void> {
-    if (!hasSubtle()) return;
+    if (!hasSubtle()) {
+        reprintLines(recs);
+        return;
+    }
     let blob: Uint8Array;
     try {
         blob = base32Decode(b32);
     } catch (err) {
         console.error("secret_whisper decode error:", err);
+        reprintLines(recs);
         return;
     }
-    if (blob.length < 12 + 16) return;
+    if (blob.length < 12 + 16) {
+        reprintLines(recs);
+        return;
+    }
     for (const contact of contacts.values()) {
         if (!contact.aesKey) continue;
         let inner: Uint8Array;
@@ -386,14 +411,21 @@ async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void>
         } catch {
             continue;
         }
-        const wasControl = handleInner(contact, inner);
-        if (wasControl) {
-            for (const rec of recs) requestHideLine(rec);
+        const isText = handleInner(contact, inner);
+        if (isText) {
+            // notka zamiast szyfrogramu; nadawca z regexa gry (rekord linii)
+            const sender = recs.length > 0 ? recs[0].sender : contact.name;
+            printGame(noticeIncoming(sender));
         }
         return;
     }
+    // zaden klucz kontaktu nie pasowal - linie wracaja na ekran
+    reprintLines(recs);
 }
 
+// Zwraca true tylko dla ramki TEXT (sygnal: wydrukuj notke na ekranie).
+// Ramki kontrolne i nieznane znikaja bez sladu - linie szyfrogramu zostaly
+// juz odrzucone w triggerze (nigdy nie trafia na ekran ani do logow).
 function handleInner(contact: Contact, inner: Uint8Array): boolean {
     if (inner.length < 1) return false;
     const type = inner[0];
@@ -401,7 +433,7 @@ function handleInner(contact: Contact, inner: Uint8Array): boolean {
     if (type === INNER_TEXT) {
         const text = new TextDecoder().decode(inner.slice(1));
         appendHistory(contact, { ts: Date.now(), dir: "in", text: text });
-        return false;
+        return true;
     }
 
     if (type === INNER_WIPE) {
@@ -415,12 +447,11 @@ function handleInner(contact: Contact, inner: Uint8Array): boolean {
             text: "Historia wyczyszczona na zadanie rozmowcy (" + tsWipe + ")",
         });
         // zero odpowiedzi do gry - plugin nigdy nie wysyla nic na odebranie
-        return true;
+        return false;
     }
 
-    // nieznany typ wewnetrzny (np. ramka ze starszej wersji): cicho połkniety,
-    // linie szyfrogramu chowane jak przy kontrolce
-    return true;
+    // nieznany typ wewnetrzny (np. ramka z innej wersji): cicho połkniety
+    return false;
 }
 
 
@@ -445,27 +476,19 @@ function handleIncoming(line: AnsiAwareBuffer, matches: RegExpMatchArray): AnsiA
         if (!apiRef) return line;
         const hdr = matchSecretHeader(matches && matches[2] ? matches[2] : "");
         if (hdr.kind === "none") return line;
+        // marker, ale zdeformowany - szyfrogram nigdy na ekran ani do logow
+        if (hdr.kind !== "ok") return null;
 
-        colorWhole(line);
-        if (hdr.kind !== "ok") return line;
-
-        const rec: LineRecord = { element: null, hide: false };
-        const renderable = line as unknown as RenderableLine;
-        if (typeof renderable.onRender === "function") {
-            try {
-                renderable.onRender((container: HTMLElement) => {
-                    rec.element = container;
-                    if (rec.hide) hideLineElement(container);
-                });
-            } catch {
-                // ignore
-            }
-        }
-
+        const rec: LineRecord = {
+            sender: trimEdges(matches && matches[1] ? matches[1] : ""),
+            originalText: line.text,
+        };
         // klucz per nadawca: dwoje rozmowcow z tym samym msgId nie miesza buforow
-        const sender = trimEdges(matches && matches[1] ? matches[1] : "");
-        ingestFragment(bufferKey(sender, hdr.msgId), hdr.partIdx, hdr.partCount, hdr.fragment, rec);
-        return line;
+        ingestFragment(bufferKey(rec.sender, hdr.msgId), hdr.partIdx, hdr.partCount, hdr.fragment, rec);
+        // linia szyfrogramu znika (null = nie trafia na ekran ani do logow);
+        // po zlozeniu i deszyfrowaniu wskakuje notka "tajemnicza wiadomosc",
+        // przy awarii - re-print oryginalow
+        return null;
     } catch (err) {
         console.error("secret_whisper incoming error:", err);
         return line;
@@ -489,8 +512,15 @@ function handleEcho(line: AnsiAwareBuffer, matches: RegExpMatchArray): AnsiAware
                 pendingSends.delete(msgId);
                 pending.entry.status = "delivered";
                 if (isWindowOpen() && activeContactName === pending.contactName) renderHistory();
+                // notka raz na wiadomosc; echa pozostalych fragmentow tego
+                // msgId znikaja cicho (TtlSet)
+                noticedEchoes.add(msgId);
+                printGame(noticeEcho(trimEdges(matches && matches[1] ? matches[1] : "")));
+                return null;
             }
+            if (noticedEchoes.has(msgId)) return null;
         }
+        // obce echo z markerem (nie z tej sesji): zostaje widoczne, pomaranczowo
         return colorWhole(line);
     } catch (err) {
         console.error("secret_whisper echo error:", err);
@@ -1624,6 +1654,12 @@ export async function destroy(): Promise<void> {
 
     try {
         controlEcho.clear();
+    } catch {
+        // ignore
+    }
+
+    try {
+        noticedEchoes.clear();
     } catch {
         // ignore
     }

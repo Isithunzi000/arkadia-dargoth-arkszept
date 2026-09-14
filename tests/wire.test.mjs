@@ -233,3 +233,66 @@ test("EchoTracker: timeout = brak potwierdzenia; clear() gasi timery", async () 
     fireAll();
     assert.equal(calls.timedOut.length, 1, "po clear() zadnych nowych timeoutow");
 });
+
+// --- Fala 4: notki "tajemnicza wiadomosc" + TtlSet (tlumienie ech per msgId) ---
+
+test("noticeIncoming: A szepcze do Ciebie tajemnicza wiadomosc", async () => {
+    const { noticeIncoming } = await import("../wire.js");
+    assert.equal(noticeIncoming("Adam"), "Adam szepcze do Ciebie tajemnicza wiadomosc");
+    assert.equal(noticeIncoming("Ewa"), "Ewa szepcze do Ciebie tajemnicza wiadomosc");
+});
+
+test("noticeEcho: Szepczesz do A tajemnicza wiadomosc", async () => {
+    const { noticeEcho } = await import("../wire.js");
+    assert.equal(noticeEcho("Adamowi"), "Szepczesz do Adamowi tajemnicza wiadomosc");
+    assert.equal(noticeEcho("Ewie"), "Szepczesz do Ewie tajemnicza wiadomosc");
+});
+
+async function makeTtlSet(ttlMs) {
+    const { TtlSet } = await import("../wire.js");
+    let timerId = 0;
+    const timers = new Map();
+    const s = new TtlSet({
+        ttlMs: ttlMs,
+        setTimeoutFn: (cb) => { timerId += 1; timers.set(timerId, cb); return timerId; },
+        clearTimeoutFn: (id) => { timers.delete(id); },
+    });
+    return {
+        s,
+        timers,
+        fireAll: () => { for (const cb of [...timers.values()]) cb(); timers.clear(); },
+    };
+}
+
+test("TtlSet: add/has - raz dodane tlumi do czasu TTL", async () => {
+    const { s, fireAll } = await makeTtlSet(30000);
+    assert.equal(s.has("ABC"), false);
+    s.add("ABC");
+    assert.equal(s.has("ABC"), true);
+    s.add("DEF");
+    assert.equal(s.has("DEF"), true);
+    fireAll();
+    assert.equal(s.has("ABC"), false, "po TTL wpis wygasa");
+    assert.equal(s.has("DEF"), false);
+});
+
+test("TtlSet: ponowne add odswieza TTL (stary timer nie wygasza)", async () => {
+    const { s, timers } = await makeTtlSet(30000);
+    s.add("ABC");
+    const firstSize = timers.size;
+    s.add("ABC");
+    assert.equal(timers.size, firstSize, "stary timer skasowany, nowy zalozony");
+    for (const cb of [...timers.values()]) cb();
+    assert.equal(s.has("ABC"), false);
+});
+
+test("TtlSet: clear() gasi wszystko", async () => {
+    const { s, fireAll } = await makeTtlSet(30000);
+    s.add("ABC");
+    s.add("DEF");
+    s.clear();
+    assert.equal(s.has("ABC"), false);
+    assert.equal(s.has("DEF"), false);
+    fireAll();
+    assert.equal(s.has("ABC"), false, "martwe timery nie wskrzeszaja wpisow");
+});
