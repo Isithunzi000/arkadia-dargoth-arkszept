@@ -188,3 +188,48 @@ test("pushCapped: cap historii odrzuca najstarsze", async () => {
     assert.equal(arr[0], 1, "najstarszy (0) wypadl");
     assert.equal(arr[arr.length - 1], 500);
 });
+
+// --- Fala 3: EchoTracker (delivered wiadomosci kontrolnych po echu serwera) ---
+
+async function makeEchoTracker() {
+    const { EchoTracker } = await import("../wire.js");
+    const calls = { delivered: [], timedOut: [] };
+    let timerId = 0;
+    const timers = new Map();
+    const t = new EchoTracker({
+        timeoutMs: 5000,
+        setTimeoutFn: (cb) => { timerId += 1; timers.set(timerId, cb); return timerId; },
+        clearTimeoutFn: (id) => { timers.delete(id); },
+        onDelivered: (meta) => calls.delivered.push(meta),
+        onTimeout: (meta) => calls.timedOut.push(meta),
+    });
+    return { t, calls, fireAll: () => { for (const cb of [...timers.values()]) cb(); timers.clear(); } };
+}
+
+test("EchoTracker: echo = delivered, powtorka nie strzela", async () => {
+    const { t, calls } = await makeEchoTracker();
+    t.register("ABC", { kind: "wipe", contactName: "Adam" });
+    assert.equal(t.has("ABC"), true);
+    assert.equal(t.matchEcho("ABC"), true);
+    assert.deepEqual(calls.delivered, [{ kind: "wipe", contactName: "Adam" }]);
+    assert.equal(t.matchEcho("ABC"), false, "drugi raz to juz obce echo");
+    assert.equal(t.has("ABC"), false);
+});
+
+test("EchoTracker: obce echo niepasujace do rejestru", async () => {
+    const { t, calls } = await makeEchoTracker();
+    assert.equal(t.matchEcho("ZZZ"), false);
+    assert.equal(calls.delivered.length, 0);
+});
+
+test("EchoTracker: timeout = brak potwierdzenia; clear() gasi timery", async () => {
+    const { t, calls, fireAll } = await makeEchoTracker();
+    t.register("ABC", { kind: "wipe", contactName: "Adam" });
+    fireAll();
+    assert.equal(calls.timedOut.length, 1);
+    assert.equal(t.has("ABC"), false);
+    t.register("DEF", { kind: "wipe", contactName: "Ewa" });
+    t.clear();
+    fireAll();
+    assert.equal(calls.timedOut.length, 1, "po clear() zadnych nowych timeoutow");
+});

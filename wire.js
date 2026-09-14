@@ -250,3 +250,70 @@ export function pushCapped(arr, entry, cap) {
     }
     return dropped;
 }
+
+/**
+ * Sledzenie ech wiadomosci kontrolnych (WIPE). Echo serwera = komenda
+ * przyjeta i przekazana ("delivered"); brak echa w timeoutMs = brak
+ * potwierdzenia. Zadnych odpowiedzi do gry - to tylko lokalny status.
+ */
+export class EchoTracker {
+    /**
+     * @param {{timeoutMs: number,
+     *          setTimeoutFn: (cb: () => void, ms: number) => any,
+     *          clearTimeoutFn: (id: any) => void,
+     *          onDelivered: (meta: any) => void,
+     *          onTimeout: (meta: any) => void}} opts
+     */
+    constructor(opts) {
+        this.timeoutMs = opts.timeoutMs;
+        this.setTimeoutFn = opts.setTimeoutFn;
+        this.clearTimeoutFn = opts.clearTimeoutFn;
+        this.onDelivered = opts.onDelivered;
+        this.onTimeout = opts.onTimeout;
+        /** @type {Map<string, {meta: any, timer: any}>} */
+        this.pending = new Map();
+    }
+
+    /**
+     * @param {string} id msgId kontrolki
+     * @param {any} meta
+     */
+    register(id, meta) {
+        const existing = this.pending.get(id);
+        if (existing) this.clearTimeoutFn(existing.timer);
+        const timer = this.setTimeoutFn(() => {
+            const p = this.pending.get(id);
+            if (!p) return;
+            this.pending.delete(id);
+            this.onTimeout(p.meta);
+        }, this.timeoutMs);
+        this.pending.set(id, { meta, timer });
+    }
+
+    /**
+     * Echo linii o danym msgId. Pierwsze dopasowanie konsumuje wpis.
+     * @param {string} id
+     * @returns {boolean} true gdy echo bylo nasze (kontrolne)
+     */
+    matchEcho(id) {
+        const p = this.pending.get(id);
+        if (!p) return false;
+        this.clearTimeoutFn(p.timer);
+        this.pending.delete(id);
+        this.onDelivered(p.meta);
+        return true;
+    }
+
+    /** @param {string} id @returns {boolean} */
+    has(id) {
+        return this.pending.has(id);
+    }
+
+    /** Gasi wszystkie timery (bez onTimeout). */
+    clear() {
+        for (const p of this.pending.values()) {
+            this.clearTimeoutFn(p.timer);
+        }
+        this.pending.clear();
+    }
+}

@@ -1,10 +1,10 @@
 import PluginApi, { PluginInfo, AnsiAwareBuffer } from "plugin-api";
 import {
     ALPHA,
+    EchoTracker,
     HISTORY_CAP,
     INNER_TEXT,
     INNER_WIPE,
-    INNER_ACK,
     MARKER,
     MAX_PARTS,
     Reassembler,
@@ -34,9 +34,6 @@ const NAME_RE = /^[A-Za-z]+$/;
 const PBKDF2_ITERATIONS = 600000;
 const CHUNK_SIZE = 1800;
 const REASSEMBLY_TIMEOUT_MS = 120000;
-const WIPE_ACK_TIMEOUT_MS = 15000;
-const WIPE_LOG_MAX = 20;
-const CONTROL_ECHO_TTL_MS = 10000;
 const SEND_ECHO_TIMEOUT_MS = 5000;
 const SCROLL_BOTTOM_THRESHOLD_PX = 48;
 
@@ -93,25 +90,6 @@ type LineRecord = {
 
 
 
-type PendingWipe = {
-    reqId: string;
-    contactName: string;
-    startedAt: number;
-    timer: number;
-};
-
-type WipeLogEntry = {
-    reqId: string;
-    contactName: string;
-    sentAt: number;
-};
-
-type PendingAck = {
-    contactName: string;
-    reqId: Uint8Array;
-    receivedAt: number;
-};
-
 type InlineMode = null | "add" | "confirmDelete" | "confirmWipe";
 
 // onRender exists on the runtime line object but is not part of the published
@@ -129,10 +107,6 @@ type UiRefs = {
     contactInlineHost: HTMLElement;
     keyInput: HTMLInputElement;
     keyToggleBtn: HTMLButtonElement;
-    ackPrompt: HTMLElement;
-    ackPromptText: HTMLElement;
-    ackOkBtn: HTMLButtonElement;
-    ackCancelBtn: HTMLButtonElement;
     history: HTMLElement;
     newBelow: HTMLElement;
     newBelowCount: HTMLElement;
@@ -174,14 +148,21 @@ const reassembly = new Reassembler({
         // placeholder - fala 4: re-print zachowanych fragmentow
     },
 });
-const pendingWipes = new Map<string, PendingWipe>();
-// rejestr wyslanych zadan wipe (tylko RAM) - dopasowanie spoznionych ACK
-const wipeLog = new Map<string, WipeLogEntry>();
-// oczekujace potwierdzenie zdalnego wipe - wysylka WYLACZNIE po swiadomym kliku
-let pendingAck: PendingAck | null = null;
 const pendingSends = new Map<string, PendingSend>();
 const inflightMsgIds = new Set<string>();
-const controlEchoMsgIds = new Map<string, number>();
+// ech wiadomosci kontrolnych (WIPE): echo serwera = "dostarczone do serwera".
+// Plugin nigdy nie odpowiada na odebrane ramki - zero ACK, zero automatyki.
+const controlEcho = new EchoTracker({
+    timeoutMs: SEND_ECHO_TIMEOUT_MS,
+    setTimeoutFn: (cb: () => void, ms: number) => window.setTimeout(cb, ms),
+    clearTimeoutFn: (id: number) => window.clearTimeout(id),
+    onDelivered: () => {
+        setStatus("Wyslano zadanie wyczyszczenia - dostarczone do serwera", "success");
+    },
+    onTimeout: () => {
+        setStatus("Wyslano zadanie wyczyszczenia (brak potwierdzenia z serwera)", "info");
+    },
+});
 
 let activeContactName: string | null = null;
 let ui: UiRefs | null = null;
@@ -238,13 +219,13 @@ function allocMsgId(): string | null {
     let id = randAlpha(3);
     let guard = 0;
     while (
-        (inflightMsgIds.has(id) || controlEchoMsgIds.has(id) || pendingSends.has(id)) &&
+        (inflightMsgIds.has(id) || controlEcho.has(id) || pendingSends.has(id)) &&
         guard < 128
     ) {
         id = randAlpha(3);
         guard++;
     }
-    if (inflightMsgIds.has(id) || controlEchoMsgIds.has(id) || pendingSends.has(id)) {
+    if (inflightMsgIds.has(id) || controlEcho.has(id) || pendingSends.has(id)) {
         return null;
     }
     inflightMsgIds.add(id);
@@ -320,21 +301,12 @@ async function decryptBlob(aesKey: CryptoKey, blob: Uint8Array): Promise<Uint8Ar
 // Sending
 // ---------------------------------------------------------------------------
 
-function registerControlEcho(msgId: string): void {
-    const existing = controlEchoMsgIds.get(msgId);
-    if (existing !== undefined) window.clearTimeout(existing);
-    const timer = window.setTimeout(() => {
-        controlEchoMsgIds.delete(msgId);
-    }, CONTROL_ECHO_TTL_MS);
-    controlEchoMsgIds.set(msgId, timer);
-}
-
 async function sendEncrypted(
     api: PluginApi,
     targetDative: string,
     inner: Uint8Array,
     aesKey: CryptoKey,
-    isControl: boolean
+    controlMeta: { kind: "wipe"; contactName: string } | null
 ): Promise<{ ok: boolean; reason?: string; msgId?: string }> {
     if (!hasSubtle()) return { ok: false, reason: "Brak dostepnego szyfrowania w przegladarce" };
     let blob: Uint8Array;
@@ -350,7 +322,7 @@ async function sendEncrypted(
 
     const msgId = allocMsgId();
     if (!msgId) return { ok: false, reason: "Za duzo wiadomosci w locie - sprobuj za chwile" };
-    if (isControl) registerControlEcho(msgId);
+    if (controlMeta) controlEcho.register(msgId, controlMeta);
     try {
         for (let i = 1; i <= partCount; i++) {
             const frag = b32.slice((i - 1) * CHUNK_SIZE, i * CHUNK_SIZE);
@@ -434,7 +406,6 @@ function handleInner(contact: Contact, inner: Uint8Array): boolean {
 
     if (type === INNER_WIPE) {
         if (inner.length < 5) return false;
-        const reqId = inner.slice(1, 5);
         contact.history = [];
         const tsWipe = formatTs(Date.now());
         appendHistory(contact, {
@@ -443,70 +414,16 @@ function handleInner(contact: Contact, inner: Uint8Array): boolean {
             kind: "info",
             text: "Historia wyczyszczona na zadanie rozmowcy (" + tsWipe + ")",
         });
-        // potwierdzenie NIE leci automatycznie - swiadomy klik gracza (pkt 2 Zasad Arkadii)
-        pendingAck = { contactName: contact.name, reqId: reqId, receivedAt: Date.now() };
-        renderAckPrompt();
+        // zero odpowiedzi do gry - plugin nigdy nie wysyla nic na odebranie
         return true;
     }
 
-    if (type === INNER_ACK) {
-        if (inner.length < 5) return false;
-        const reqId = inner.slice(1, 5);
-        const key = toHex(reqId);
-        const pending = pendingWipes.get(key);
-        const tsStr = formatTs(Date.now());
-        if (pending && pending.contactName === contact.name) {
-            window.clearTimeout(pending.timer);
-            pendingWipes.delete(key);
-            wipeLog.delete(key);
-            if (activeContactName === contact.name) {
-                setStatus("Potwierdzono: rozmowca wyczyscil historie (" + tsStr + ")", "success");
-            }
-            appendHistory(contact, {
-                ts: Date.now(),
-                dir: "info",
-                kind: "success",
-                text: "Rozmowca potwierdzil wyczyszczenie historii (" + tsStr + ")",
-            });
-        } else {
-            // spoznione ACK (klik po timeout) - dopasowanie z rejestru wipeLog
-            const logEntry = wipeLog.get(key);
-            if (logEntry && logEntry.contactName === contact.name) {
-                wipeLog.delete(key);
-                if (activeContactName === contact.name) {
-                    setStatus("Potwierdzenie dotarlo po czasie (" + tsStr + ")", "success");
-                }
-                appendHistory(contact, {
-                    ts: Date.now(),
-                    dir: "info",
-                    kind: "success",
-                    text: "Rozmowca potwierdzil wyczyszczenie historii (po czasie, " + tsStr + ")",
-                });
-            } else {
-                // ACK bez dopasowania (np. restart tej sesji albo duplikat kliku)
-                appendHistory(contact, {
-                    ts: Date.now(),
-                    dir: "info",
-                    kind: "info",
-                    text: "Otrzymano opoznione potwierdzenie wyczyszczenia historii (" + tsStr + ")",
-                });
-            }
-        }
-        return true;
-    }
-
-    return false;
+    // nieznany typ wewnetrzny (np. ramka ze starszej wersji): cicho połkniety,
+    // linie szyfrogramu chowane jak przy kontrolce
+    return true;
 }
 
-async function sendAck(contact: Contact, reqId: Uint8Array): Promise<void> {
-    if (!apiRef || !contact.aesKey) return;
-    try {
-        const inner = buildReqInner(INNER_ACK, reqId);
-        await sendEncrypted(apiRef, contact.dative, inner, contact.aesKey, true);
-    } catch (err) {
-        console.error("secret_whisper ack error:", err);
-    }
-}
+
 
 // ---------------------------------------------------------------------------
 // Trigger callbacks
@@ -564,12 +481,8 @@ function handleEcho(line: AnsiAwareBuffer, matches: RegExpMatchArray): AnsiAware
 
         if (tUpper.length >= 9) {
             const msgId = tUpper.slice(6, 9);
-            const ctrlTimer = controlEchoMsgIds.get(msgId);
-            if (ctrlTimer !== undefined) {
-                window.clearTimeout(ctrlTimer);
-                controlEchoMsgIds.delete(msgId);
-                return null;
-            }
+            // echo kontrolki (WIPE): serwer przyjal - status delivered, linia znika
+            if (controlEcho.matchEcho(msgId)) return null;
             const pending = pendingSends.get(msgId);
             if (pending) {
                 window.clearTimeout(pending.timer);
@@ -731,9 +644,7 @@ const STYLE_CSS =
     ".sw-add-btns{display:flex;gap:0.4rem;}" +
     ".sw-c-error{color:var(--popup-danger);}" +
     ".sw-c-success{color:var(--popup-success);}" +
-    ".sw-c-info{color:var(--popup-accent);}" +
-    ".sw-ackprompt{display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap;border:1px solid var(--popup-input-focus-border);border-radius:0.25rem;padding:0.4rem 0.5rem;background-color:var(--popup-accent-bg);}" +
-    ".sw-ackprompt-text{font-size:12px;color:var(--popup-accent);overflow-wrap:anywhere;}";
+    ".sw-c-info{color:var(--popup-accent);}";
 
 function injectStyle(): void {
     try {
@@ -964,41 +875,6 @@ function renderActiveKey(): void {
     ui.keyToggleBtn.textContent = "pokaz";
 }
 
-// ---------- POTWIERDZENIE ZDALNEGO WIPE (swiadome - pkt 2 Zasad Arkadii) ----------
-function renderAckPrompt(): void {
-    if (!ui) return;
-    if (!pendingAck) {
-        ui.ackPrompt.style.display = "none";
-        return;
-    }
-    ui.ackPromptText.textContent =
-        "Historia wyczyszczona na zadanie: " + pendingAck.contactName + ". Wyslac potwierdzenie?";
-    ui.ackOkBtn.disabled = false;
-    ui.ackCancelBtn.disabled = false;
-    ui.ackPrompt.style.display = "flex";
-}
-
-async function confirmAck(): Promise<void> {
-    if (!pendingAck) return;
-    const pa = pendingAck;
-    pendingAck = null;
-    if (ui) {
-        ui.ackOkBtn.disabled = true;
-        ui.ackCancelBtn.disabled = true;
-    }
-    renderAckPrompt();
-    const c = contacts.get(pa.contactName);
-    if (!c || !c.aesKey) return;
-    await sendAck(c, pa.reqId);
-    setStatus("Wyslano potwierdzenie wyczyszczenia", "success");
-}
-
-function cancelAck(): void {
-    if (!pendingAck) return;
-    pendingAck = null;
-    renderAckPrompt();
-}
-
 function renderAll(): void {
     if (!ui) return;
     renderContactsSelect();
@@ -1006,7 +882,6 @@ function renderAll(): void {
     renderActiveKey();
     renderUnreadLead();
     renderNewBelow();
-    renderAckPrompt();
     ui.enterCheck.checked = enterSends;
     updateControlsEnabled();
     if (contacts.size === 0) {
@@ -1318,52 +1193,19 @@ async function runWipe(): Promise<void> {
     setStatus("Wyslano zadanie wyczyszczenia do rozmowcy...", "info");
 
     const reqId = makeReqId();
-    const key = toHex(reqId);
-    const timer = window.setTimeout(() => {
-        const p = pendingWipes.get(key);
-        if (p) {
-            pendingWipes.delete(key);
-            const ac = contacts.get(p.contactName);
-            if (ac) {
-                appendHistory(ac, {
-                    ts: Date.now(),
-                    dir: "info",
-                    kind: "error",
-                    text: "Brak potwierdzenia wyczyszczenia (rozmowca nie kliknal, offline lub bez klucza)",
-                });
-            }
-            if (activeContactName === p.contactName) {
-                setStatus("Brak potwierdzenia (rozmowca nie kliknal, offline lub bez klucza)", "error");
-            }
-        }
-    }, WIPE_ACK_TIMEOUT_MS);
-    pendingWipes.set(key, {
-        reqId: key,
-        contactName: c.name,
-        startedAt: Date.now(),
-        timer: timer,
-    });
 
     try {
         const inner = buildReqInner(INNER_WIPE, reqId);
-        const r = await sendEncrypted(apiRef, c.dative, inner, c.aesKey, true);
-        if (r.ok) {
-            wipeLog.set(key, { reqId: key, contactName: c.name, sentAt: Date.now() });
-            while (wipeLog.size > WIPE_LOG_MAX) {
-                const oldest = wipeLog.keys().next();
-                if (oldest.done) break;
-                wipeLog.delete(oldest.value);
-            }
-        }
+        // echo serwera dopiero status "dostarczone" - sledzenie w controlEcho
+        const r = await sendEncrypted(apiRef, c.dative, inner, c.aesKey, {
+            kind: "wipe",
+            contactName: c.name,
+        });
         if (!r.ok) {
-            window.clearTimeout(timer);
-            pendingWipes.delete(key);
             setStatus(r.reason || "Blad wysylki zadania", "error");
         }
     } catch (err) {
         console.error("secret_whisper wipe error:", err);
-        window.clearTimeout(timer);
-        pendingWipes.delete(key);
         setStatus("Blad wysylki zadania", "error");
     }
 }
@@ -1386,7 +1228,7 @@ async function sendText(): Promise<void> {
     const inner = buildTextInner(m);
     let result: { ok: boolean; reason?: string; msgId?: string };
     try {
-        result = await sendEncrypted(apiRef, c.dative, inner, c.aesKey, false);
+        result = await sendEncrypted(apiRef, c.dative, inner, c.aesKey, null);
     } catch (err) {
         console.error("secret_whisper sendText error:", err);
         setStatus("Blad wysylki", "error");
@@ -1489,18 +1331,6 @@ function buildContent(): HTMLElement {
     keyRow.appendChild(keyInput);
     keyRow.appendChild(keyToggleBtn);
 
-    // Row 2b: potwierdzenie zdalnego wyczyszczenia (swiadoma akcja gracza)
-    const ackPrompt = document.createElement("div");
-    ackPrompt.className = "sw-ackprompt";
-    ackPrompt.style.display = "none";
-    const ackPromptText = document.createElement("span");
-    ackPromptText.className = "sw-ackprompt-text sw-grow";
-    const ackOkBtn = makeButton("sw-btn", "Wyslij potwierdzenie");
-    const ackCancelBtn = makeButton("sw-btn", "Anuluj");
-    ackPrompt.appendChild(ackPromptText);
-    ackPrompt.appendChild(ackOkBtn);
-    ackPrompt.appendChild(ackCancelBtn);
-
     // Row 3: history
     const history = document.createElement("div");
     history.className = "sw-history";
@@ -1566,7 +1396,6 @@ function buildContent(): HTMLElement {
     root.appendChild(contactRow);
     root.appendChild(contactInlineHost);
     root.appendChild(keyRow);
-    root.appendChild(ackPrompt);
     root.appendChild(history);
     root.appendChild(textarea);
     root.appendChild(sendRow);
@@ -1583,10 +1412,6 @@ function buildContent(): HTMLElement {
         contactInlineHost: contactInlineHost,
         keyInput: keyInput,
         keyToggleBtn: keyToggleBtn,
-        ackPrompt: ackPrompt,
-        ackPromptText: ackPromptText,
-        ackOkBtn: ackOkBtn,
-        ackCancelBtn: ackCancelBtn,
         history: history,
         newBelow: newBelow,
         newBelowCount: newBelowCount,
@@ -1622,14 +1447,6 @@ function buildContent(): HTMLElement {
             ui.keyInput.type = "password";
             ui.keyToggleBtn.textContent = "pokaz";
         }
-    });
-
-    ackOkBtn.addEventListener("click", () => {
-        void confirmAck();
-    });
-
-    ackCancelBtn.addEventListener("click", () => {
-        cancelAck();
     });
 
     keyInput.addEventListener("change", () => {
@@ -1796,16 +1613,6 @@ export async function destroy(): Promise<void> {
         // ignore
     }
 
-    for (const p of pendingWipes.values()) {
-        try {
-            window.clearTimeout(p.timer);
-        } catch {
-            // ignore
-        }
-    }
-    pendingWipes.clear();
-    wipeLog.clear();
-
     for (const p of pendingSends.values()) {
         try {
             window.clearTimeout(p.timer);
@@ -1815,20 +1622,16 @@ export async function destroy(): Promise<void> {
     }
     pendingSends.clear();
 
-    for (const t of controlEchoMsgIds.values()) {
-        try {
-            window.clearTimeout(t);
-        } catch {
-            // ignore
-        }
+    try {
+        controlEcho.clear();
+    } catch {
+        // ignore
     }
-    controlEchoMsgIds.clear();
 
     inflightMsgIds.clear();
     contacts.clear();
     activeContactName = null;
     ui = null;
-    pendingAck = null;
     inlineMode = null;
     deriving = false;
     apiRef = null;
