@@ -1,29 +1,26 @@
 # secret_whisper
 
-Szyfrowane E2E szepty (AES-GCM-256) dla klienta Dargoth.
-Repo **prywatne** — dostęp tylko dla collaboratorów.
+Szyfrowane szepty E2E (AES-256-GCM) między dwoma graczami.
+Klucz ustalasz z rozmówcą poza Arkadią, bezpiecznym kanałem, i wpisujesz ręcznie w każdej sesji.
 
-Klucz ustalacie z rozmówcą **poza Arkadią** (Discord, priv) i wpisujecie
-ręcznie w każdej sesji.
+## Instalacja
 
-## Instalacja (import ZIP do edytora)
-
-1. Pobierz paczkę (wymaga zalogowania na konto z dostępem do repo):
-
-   **https://github.com/Isithunzi000/arkadia-dargoth-secret_whisper/releases/latest/download/secret_whisper.zip**
-
-2. Otwórz edytor pluginów:
-   https://delwing.github.io/arkadia-web-client-extension/editor/
+1. Pobierz paczkę: [secret_whisper.zip](https://github.com/Isithunzi000/arkadia-dargoth-secret_whisper/releases/latest/download/secret_whisper.zip)
+2. Otwórz [edytor pluginów](https://delwing.github.io/arkadia-web-client-extension/editor/).
 3. **Upload** → wskaż pobrany `secret_whisper.zip`.
 4. Zrestartuj klienta (albo przeloguj) — plugin ładuje się automatycznie.
-5. Weryfikacja: konsola przeglądarki powinna pokazać
-   `[PluginManager] Plugin loaded: secret_whisper v1.1.2`.
+5. Weryfikacja: konsola przeglądarki pokazuje `[PluginManager] Plugin loaded: secret_whisper vX.Y.Z`.
 
-## ⚠️ Aktualizacja — NAJPIERW USUŃ STARĄ WERSJĘ
+## Użycie
 
-Import nowego ZIP-a **nie nadpisuje** starej wersji — tworzy duplikat
-(obie wersje ładowałyby się naraz: podwójne triggery i wysyłki).
+- Okno: alias `/secret` albo wpis „Szyfrowane szepty" w menu klienta.
+- Dodaj kontakt (imię + celownik), wpisz wspólny klucz, pisz.
+- „Wyczysc historie" czyści historię u Ciebie i u rozmówcy.
+- Checkbox „Szyfruj szepty" przy kontakcie wyłącza szyfrowanie wychodzących (domyślnie włączony).
 
-1. Opcje klienta → skrypty → usuń stary `secret_whisper`
-   (albo usuń go w edytorze).
-2. Dopiero potem importuj nowy ZIP jak wyżej.
+## Aktualizacja — najpierw usuń starą wersję
+
+Import nowego ZIP-a nie nadpisuje starej wersji — tworzy duplikat.
+
+1. Opcje klienta → skrypty → usuń stary `secret_whisper`.
+2. Dopiero potem importuj nowy ZIP.

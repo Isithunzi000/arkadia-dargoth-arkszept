@@ -1742,8 +1742,7 @@ export async function init(api: PluginApi): Promise<PluginInfo> {
         name: "secret_whisper",
         version: PLUGIN_VERSION,
         author: "Isithunzi000",
-        description:
-            "Szyfrowane szepty end-to-end (AES-256-GCM) miedzy dwoma graczami; okno z kontaktami, kluczem sesyjnym i historia.",
+        description: "Szyfrowane szepty E2E (AES-256-GCM) między dwoma graczami",
     };
 }
 

@@ -5,7 +5,7 @@
     "name": "secret_whisper",
     "version": "1.1.2",
     "author": "Isithunzi000",
-    "description": "Szyfrowane E2E szepty (AES-GCM) dla klienta Dargoth - wymaga wspolnego klucza ustalanego poza Arkadia"
+    "description": "Szyfrowane szepty E2E (AES-256-GCM) między dwoma graczami"
   },
   "folders": []
 }
