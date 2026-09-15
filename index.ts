@@ -26,7 +26,7 @@ import {
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "1.2.0";
+const PLUGIN_VERSION = "1.2.1";
 const PLUGIN_BUILD_DATE = "15-09-2026";
 
 const TAG = "secret_whisper";
@@ -1672,8 +1672,17 @@ function buildContent(): HTMLElement {
 function togglePopup(): void {
     if (!popup) return;
     try {
-        if (popup.isOpen) popup.close();
-        else void popup.open();
+        if (popup.isOpen) {
+            popup.close();
+        } else {
+            void popup.open();
+            // Klient keszuje tresc persistent popupu, wiec createContent (i
+            // scheduleInitialScroll z buildContent) odpala sie tylko przy
+            // pierwszym otwarciu. Przy re-openie scroll na dol idzie stad.
+            // Przy pierwszym otwarciu ui jeszcze nie istnieje i scheduler
+            // z buildContent robi swoje - podwojne odpalenie jest bezbolesne.
+            scheduleInitialScroll();
+        }
     } catch (err) {
         console.error("secret_whisper toggle error:", err);
     }
