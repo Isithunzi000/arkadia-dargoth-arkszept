@@ -24,6 +24,16 @@ import {
     parseFrame2,
     armorPayload,
     matchHeader2,
+    buildTextInner,
+    base32Decode,
+    hkdfExtract2,
+    hkdfExpand2,
+    deriveSessionKeys2,
+    sasFromFp8,
+    nonceFromCounter2,
+    aadFromCounter2,
+    encryptMsg2,
+    decryptMsg2,
 } from "../wire.js";
 
 function hex(s) {
@@ -226,4 +236,152 @@ test("matchHeader2: brak markera i zdeformowane", () => {
     assert.equal(matchHeader2("123ABDAB").kind, "invalid");
     assert.equal(matchHeader2("123ABDABC" + "AC" + "AB" + "XX").kind, "invalid", "partIdx > partCount");
     assert.equal(matchHeader2("123ABDABC" + "AB" + "AA" + "XX").kind, "invalid", "partCount 0");
+});
+
+// ===========================================================================
+// F2b: HKDF-SHA256, wyprowadzenie kluczy, SAS, AES-256-GCM (WIRE-v2 pkt. 5, 8)
+// ===========================================================================
+
+// --- TV-7: HKDF-SHA256, RFC 5869 Test Case 1 (kontrola implementacji) ---
+
+test("TV-7: hkdfExtract2 + hkdfExpand2 zgodne z RFC 5869 TC1", async () => {
+    const ikm = new Uint8Array(22).fill(0x0b);
+    const salt = hex("000102030405060708090a0b0c");
+    const info = hex("f0f1f2f3f4f5f6f7f8f9");
+    const prk = await hkdfExtract2(salt, ikm);
+    assert.equal(hexs(prk), "077709362c2e32df0ddc3f0dc47bba6390b6c73bb50f9c3122ec844ad7c2b3e5");
+    const okm = await hkdfExpand2(prk, info, 42);
+    assert.equal(hexs(okm),
+        "3cb25f25faacd57a90434f64d0362f2a" +
+        "2d2d0a90cf1a5a4c5db02d56ecc4c5bf" +
+        "34007208d5b887185865");
+});
+
+test("hkdfExpand2: granice dlugosci", async () => {
+    const prk = new Uint8Array(32);
+    const okm = await hkdfExpand2(prk, new Uint8Array(0), 32);
+    assert.equal(okm.length, 32);
+    await assert.rejects(() => hkdfExpand2(prk, new Uint8Array(0), 255 * 32 + 1), /255/);
+    await assert.rejects(() => hkdfExpand2(prk, new Uint8Array(0), 0), /255/);
+});
+
+// --- TV-3: wyprowadzenie kluczy sesji (pkt. 5.2) ---
+
+const TV3_KLO2HI = "18f9e84d87008fe87bee39040075e2be3f27bdf211d0046e751eefa0bfa8943d";
+const TV3_KHI2LO = "e743ced33ce87b28b6ee930cada27143ee37a287db3ae9bc92d1e5b9b9dcec93";
+const TV4_FP8 = "737454ee4769fd99";
+
+test("TV-3: strona A (LO) - kSend = kLO2HI, kRecv = kHI2LO", async () => {
+    const keys = await deriveSessionKeys2(hex(TV2_PRIVA), hex(TV2_PUBA), hex(TV2_PUBB));
+    assert.equal(keys.role, "lo");
+    assert.equal(hexs(keys.kSend), TV3_KLO2HI);
+    assert.equal(hexs(keys.kRecv), TV3_KHI2LO);
+    assert.equal(hexs(keys.fp8), TV4_FP8);
+});
+
+test("TV-3: strona B (HI) - lustrzanie, fp8 identyczny", async () => {
+    const keys = await deriveSessionKeys2(hex(TV2_PRIVB), hex(TV2_PUBB), hex(TV2_PUBA));
+    assert.equal(keys.role, "hi");
+    assert.equal(hexs(keys.kSend), TV3_KHI2LO);
+    assert.equal(hexs(keys.kRecv), TV3_KLO2HI);
+    assert.equal(hexs(keys.fp8), TV4_FP8);
+});
+
+test("TV-3: re-pair nowymi kluczami efemerycznymi = inne klucze sesji", async () => {
+    const privA2 = createHash("sha256").update("secret_whisper v2 test scalar A2").digest();
+    const pubA2 = x25519Base(privA2);
+    const k1 = await deriveSessionKeys2(hex(TV2_PRIVA), hex(TV2_PUBA), hex(TV2_PUBB));
+    const k2 = await deriveSessionKeys2(privA2, pubA2, hex(TV2_PUBB));
+    assert.notEqual(hexs(k2.kSend), hexs(k1.kSend), "nowa para efemeryczna = nowe klucze");
+    assert.notEqual(hexs(k2.fp8), hexs(k1.fp8), "nowy ctx = nowy SAS");
+});
+
+// --- TV-4: SAS (pkt. 8) ---
+
+test("TV-4: fp8 -> 4 grupy po 4 cyfry", () => {
+    assert.equal(sasFromFp8(hex(TV4_FP8)), "9556 1742 8281 4921");
+});
+
+test("sasFromFp8: kazda grupa u16BE mod 10000, zero-padding", () => {
+    // 0x0000 -> "0000", 0x270F=9999 -> "9999", 0x2710=10000 -> "0000"
+    assert.equal(sasFromFp8(hex("0000270f27100000")), "0000 9999 0000 0000");
+});
+
+// --- nonce i AAD z licznika (pkt. 5.3) ---
+
+test("nonceFromCounter2: 12B BE licznika", () => {
+    assert.equal(hexs(nonceFromCounter2(0)), "000000000000000000000000");
+    assert.equal(hexs(nonceFromCounter2(7)), "000000000000000000000007");
+    assert.equal(hexs(nonceFromCounter2(258)), "000000000000000000000102");
+    assert.throws(() => nonceFromCounter2(-1), /licznik/);
+    assert.throws(() => nonceFromCounter2(2 ** 53), /licznik/);
+});
+
+test("aadFromCounter2: 0x02 || 0x03 || licznik 8B BE", () => {
+    assert.equal(hexs(aadFromCounter2(7)), "02030000000000000007");
+    assert.equal(hexs(aadFromCounter2(0)), "02030000000000000000");
+});
+
+// --- TV-5: pelna sciezka MSG z krypto (pkt. 5.3) ---
+
+const TV5_CTTAG = "34430cd38e1dbf0ba96bb60b429cd99a180c09330b06f5b6af2d0e1fa0ba048f8227765779111510106ef0";
+
+test("TV-5: encryptMsg2(kLO2HI, 7, TEXT zazolc) bit w bit", async () => {
+    const inner = buildTextInner("zażółć gęślą jaźń");
+    assert.equal(hexs(inner), "007a61c5bcc3b3c582c4872067c499c59b6cc485206a61c5bac584",
+        "kotwica: ramka wewnetrzna UTF-8");
+    const ctTag = await encryptMsg2(hex(TV3_KLO2HI), 7, inner);
+    assert.equal(hexs(ctTag), TV5_CTTAG);
+});
+
+test("TV-5: decryptMsg2 odzyskuje plaintext (roundtrip UTF-8)", async () => {
+    const inner = buildTextInner("zażółć gęślą jaźń");
+    const ctTag = await encryptMsg2(hex(TV3_KLO2HI), 7, inner);
+    assert.equal(hexs(ctTag), TV5_CTTAG);
+    const pt = await decryptMsg2(hex(TV3_KLO2HI), 7, ctTag);
+    assert.notEqual(pt, null);
+    assert.equal(hexs(pt), hexs(inner));
+    assert.equal(new TextDecoder().decode(pt.slice(1)), "zażółć gęślą jaźń");
+});
+
+test("TV-5: end-to-end A->B po drucie (armor -> parse -> decrypt)", async () => {
+    const keysA = await deriveSessionKeys2(hex(TV2_PRIVA), hex(TV2_PUBA), hex(TV2_PUBB));
+    const keysB = await deriveSessionKeys2(hex(TV2_PRIVB), hex(TV2_PUBB), hex(TV2_PUBA));
+    const inner = buildTextInner("zażółć gęślą jaźń");
+    const ctTag = await encryptMsg2(keysA.kSend, 7, inner);
+    const lines = armorPayload(buildMsgFrame(7, ctTag), msgIdFromCounter(7));
+    assert.equal(lines[0],
+        "123ABDAAHABABAMAAAAAAAAAAABZUIMGNHDQ5X4F2S25WBNBJZWM2DAGASMYLA323NLZNBYP2BOQER6BCO5SXPEIRKEAQN3YA");
+    // strona B: header -> fragment -> base32 -> ramka -> decrypt
+    const h = matchHeader2(lines[0]);
+    assert.equal(h.kind, "ok");
+    const frame = parseFrame2(base32Decode(h.fragment));
+    assert.equal(frame.type, "msg");
+    assert.equal(frame.counter, 7);
+    const pt = await decryptMsg2(keysB.kRecv, frame.counter, frame.ctTag);
+    assert.equal(new TextDecoder().decode(pt.slice(1)), "zażółć gęślą jaźń");
+});
+
+// --- odmowa deszyfracji (sciezki desync z pkt. 5.6/12) ---
+
+test("decryptMsg2: zly licznik / zly klucz / uszkodzony tag -> null", async () => {
+    const inner = buildTextInner("tajne");
+    const ctTag = await encryptMsg2(hex(TV3_KLO2HI), 7, inner);
+
+    assert.equal(await decryptMsg2(hex(TV3_KLO2HI), 8, ctTag), null, "zly licznik (inny nonce+AAD)");
+    assert.equal(await decryptMsg2(hex(TV3_KHI2LO), 7, ctTag), null, "zly kierunek klucza");
+
+    const badTag = ctTag.slice();
+    badTag[badTag.length - 1] ^= 0x01;
+    assert.equal(await decryptMsg2(hex(TV3_KLO2HI), 7, badTag), null, "uszkodzony tag");
+
+    const badCt = ctTag.slice();
+    badCt[0] ^= 0x01;
+    assert.equal(await decryptMsg2(hex(TV3_KLO2HI), 7, badCt), null, "uszkodzony ciphertext");
+});
+
+test("encryptMsg2/decryptMsg2: pusta tresc wewnetrzna (ramka kontrolna 1B)", async () => {
+    const ctTag = await encryptMsg2(hex(TV3_KHI2LO), 0, buildWipeHistoryInner());
+    const pt = await decryptMsg2(hex(TV3_KHI2LO), 0, ctTag);
+    assert.deepEqual([...pt], [INNER2_WIPE_HISTORY]);
 });

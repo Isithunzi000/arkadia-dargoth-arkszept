@@ -784,3 +784,183 @@ export function matchHeader2(rawText) {
     if (partIdx < 1 || partIdx > partCount) return { kind: "invalid" };
     return { kind: "ok", msgId, partIdx, partCount, fragment };
 }
+
+// ---------------------------------------------------------------------------
+// Krypto sesji v2: HKDF-SHA256 (RFC 5869) na WebCrypto HMAC + AES-256-GCM
+// (WIRE-v2 pkt. 5, 8). Async, bo WebCrypto jest async.
+// ---------------------------------------------------------------------------
+
+function strBytes(s) {
+    return new TextEncoder().encode(s);
+}
+
+async function hmacSha256(keyBytes, data) {
+    const key = await crypto.subtle.importKey(
+        "raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    return new Uint8Array(await crypto.subtle.sign("HMAC", key, data));
+}
+
+/**
+ * HKDF-Extract(salt, ikm) = HMAC-SHA256(salt, ikm) — RFC 5869 pkt. 2.2.
+ * @param {Uint8Array} salt
+ * @param {Uint8Array} ikm
+ * @returns {Promise<Uint8Array>} PRK (32B)
+ */
+export async function hkdfExtract2(salt, ikm) {
+    return hmacSha256(salt, ikm);
+}
+
+/**
+ * HKDF-Expand(PRK, info, L) — RFC 5869 pkt. 2.3.
+ * @param {Uint8Array} prk 32 bajty
+ * @param {Uint8Array} info
+ * @param {number} length 1..8160 (255 blokow SHA-256)
+ * @returns {Promise<Uint8Array>}
+ */
+export async function hkdfExpand2(prk, info, length) {
+    if (!Number.isInteger(length) || length < 1 || length > 255 * 32) {
+        throw new Error("HKDF-Expand: dlugosc musi byc w zakresie 1..8160 (255 blokow)");
+    }
+    const out = new Uint8Array(length);
+    let t = new Uint8Array(0);
+    let offset = 0;
+    for (let i = 1; offset < length; i++) {
+        const input = new Uint8Array(t.length + info.length + 1);
+        input.set(t, 0);
+        input.set(info, t.length);
+        input[t.length + info.length] = i;
+        t = await hmacSha256(prk, input);
+        out.set(t.subarray(0, Math.min(32, length - offset)), offset);
+        offset += 32;
+    }
+    return out;
+}
+
+/**
+ * Wyprowadzenie kluczy sesji (WIRE-v2 pkt. 5.2). Role kierunkowe z porzadku
+ * leksykograficznego pubow — deterministycznie, odporne na wyscigi.
+ * @param {Uint8Array} privOwn 32B
+ * @param {Uint8Array} pubOwn 32B
+ * @param {Uint8Array} pubPeer 32B
+ * @returns {Promise<{role: "lo"|"hi", kSend: Uint8Array, kRecv: Uint8Array, fp8: Uint8Array}>}
+ */
+export async function deriveSessionKeys2(privOwn, pubOwn, pubPeer) {
+    const shared = x25519(privOwn, pubPeer);
+    const loFirst = compareBytes(pubOwn, pubPeer) < 0;
+    const pubLO = loFirst ? pubOwn : pubPeer;
+    const pubHI = loFirst ? pubPeer : pubOwn;
+    const ctx = concatBytes(strBytes("SW2"), pubLO, pubHI);
+    const prk = await hkdfExtract2(new Uint8Array(32), shared); // sol = 32 zera
+    const kLO2HI = await hkdfExpand2(prk, concatBytes(ctx, strBytes("lo2hi")), 32);
+    const kHI2LO = await hkdfExpand2(prk, concatBytes(ctx, strBytes("hi2lo")), 32);
+    const fp8 = await hkdfExpand2(prk, concatBytes(ctx, strBytes("verify")), 8);
+    return {
+        role: loFirst ? "lo" : "hi",
+        kSend: loFirst ? kLO2HI : kHI2LO,
+        kRecv: loFirst ? kHI2LO : kLO2HI,
+        fp8,
+    };
+}
+
+function compareBytes(a, b) {
+    const n = Math.min(a.length, b.length);
+    for (let i = 0; i < n; i++) {
+        if (a[i] !== b[i]) return a[i] - b[i];
+    }
+    return a.length - b.length;
+}
+
+function concatBytes(...parts) {
+    const total = parts.reduce((s, p) => s + p.length, 0);
+    const out = new Uint8Array(total);
+    let offset = 0;
+    for (const p of parts) {
+        out.set(p, offset);
+        offset += p.length;
+    }
+    return out;
+}
+
+/**
+ * Liczby weryfikacyjne SAS (WIRE-v2 pkt. 8): fp8 -> 4 grupy po 4 cyfry
+ * (u16BE mod 10000, zero-padding), porownywane poza gra.
+ * @param {Uint8Array} fp8 8 bajtow
+ * @returns {string} np. "9556 1742 8281 4921"
+ */
+export function sasFromFp8(fp8) {
+    if (fp8.length !== 8) throw new Error("SAS: fp8 musi miec 8 bajtow");
+    const groups = [];
+    for (let i = 0; i < 4; i++) {
+        const u16 = fp8[2 * i] * 256 + fp8[2 * i + 1];
+        groups.push(String(u16 % 10000).padStart(4, "0"));
+    }
+    return groups.join(" ");
+}
+
+/**
+ * Nonce GCM: 12B = licznik jako 96-bitowa liczba big-endian (pkt. 5.3).
+ * @param {number} counter 0..2^53-1
+ * @returns {Uint8Array}
+ */
+export function nonceFromCounter2(counter) {
+    if (!Number.isSafeInteger(counter) || counter < 0) {
+        throw new Error("nonce: licznik musi byc nieujemna liczba calkowita <= 2^53-1");
+    }
+    const n = new Uint8Array(12);
+    let v = counter;
+    for (let i = 11; i >= 0; i--) {
+        n[i] = v % 256;
+        v = Math.floor(v / 256);
+    }
+    return n;
+}
+
+/**
+ * AAD GCM: 0x02 || 0x03 || licznik(8B BE) (pkt. 5.3).
+ * @param {number} counter 0..2^53-1
+ * @returns {Uint8Array}
+ */
+export function aadFromCounter2(counter) {
+    const nonce12 = nonceFromCounter2(counter); // wspolna walidacja licznika
+    const aad = new Uint8Array(10);
+    aad[0] = 0x02;
+    aad[1] = 0x03;
+    aad.set(nonce12.slice(4), 2); // ostatnie 8B licznika BE
+    return aad;
+}
+
+/**
+ * Szyfrowanie MSG: AES-256-GCM kluczem kierunkowym, nonce z licznika,
+ * AAD jak wyzej (WIRE-v2 pkt. 5.3). Zwraca ct || tag(16B) jak w ramce.
+ * @param {Uint8Array} kSend 32B
+ * @param {number} counter
+ * @param {Uint8Array} inner ramka wewnetrzna (plaintext)
+ * @returns {Promise<Uint8Array>}
+ */
+export async function encryptMsg2(kSend, counter, inner) {
+    const key = await crypto.subtle.importKey("raw", kSend, { name: "AES-GCM" }, false, ["encrypt"]);
+    const ct = await crypto.subtle.encrypt(
+        { name: "AES-GCM", iv: nonceFromCounter2(counter), additionalData: aadFromCounter2(counter) },
+        key, inner);
+    return new Uint8Array(ct); // WebCrypto dokleja tag na koncu — zgodnie z ramka
+}
+
+/**
+ * Deszyfrowanie MSG. Zwraca plaintext ramki wewnetrznej albo null przy
+ * zlym tagu / zlym kluczu / zlym liczniku — sciezki desync (pkt. 5.6, 12).
+ * @param {Uint8Array} kRecv 32B
+ * @param {number} counter
+ * @param {Uint8Array} ctTag ct || tag(16B)
+ * @returns {Promise<Uint8Array|null>}
+ */
+export async function decryptMsg2(kRecv, counter, ctTag) {
+    try {
+        const key = await crypto.subtle.importKey("raw", kRecv, { name: "AES-GCM" }, false, ["decrypt"]);
+        const pt = await crypto.subtle.decrypt(
+            { name: "AES-GCM", iv: nonceFromCounter2(counter), additionalData: aadFromCounter2(counter) },
+            key, ctTag);
+        return new Uint8Array(pt);
+    } catch {
+        return null; // OperationError = nieudana weryfikacja GCM
+    }
+}
