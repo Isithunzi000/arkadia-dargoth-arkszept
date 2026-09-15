@@ -967,7 +967,10 @@ function renderAll(): void {
 // reads as 0 and a single rAF can still fire before async layout (fonts etc).
 // Otwarcie okna = zawsze dol historii; scroll ponawiany, az scrollHeight sie
 // ustabilizuje (layout skonczony), z twardym limitem prob.
-const OPEN_SCROLL_RETRIES = 6;
+// Budzet musi pokryc wolny attach na obciazonych maszynach (CI): 25 prob
+// z opoznieniem 100 ms daje ok. 2,5 s na dolozenie body do DOM.
+const OPEN_SCROLL_RETRIES = 25;
+const OPEN_SCROLL_RETRY_DELAY_MS = 100;
 
 function scheduleInitialScroll(): void {
     const current = ui;
@@ -987,6 +990,18 @@ function scheduleInitialScroll(): void {
     const run = () => {
         if (!ui || ui !== current) return;
         attempts += 1;
+        if (ui.history.scrollHeight === 0) {
+            // Body popupu jeszcze poza DOM: klient (persistent popup) doklada
+            // skeszowana tresc asynchronicznie po open(). Stabilne zero nie
+            // moze konczyc petli, bo scroll nigdy by nie wszedl (defekt D9-1
+            // z CI e2e: wolniejszy runner, rAF-y wypalaly proby przed
+            // attachem). Czekamy z realnym opoznieniem az element dostanie
+            // layout; zerowa wysokosc nie rusza lastHeight.
+            if (attempts < OPEN_SCROLL_RETRIES) {
+                window.setTimeout(run, OPEN_SCROLL_RETRY_DELAY_MS);
+            }
+            return;
+        }
         scrollHistoryToBottom();
         const c = activeContactName !== null ? contacts.get(activeContactName) || null : null;
         if (c) {
