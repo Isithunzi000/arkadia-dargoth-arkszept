@@ -385,3 +385,242 @@ test("encryptMsg2/decryptMsg2: pusta tresc wewnetrzna (ramka kontrolna 1B)", asy
     const pt = await decryptMsg2(hex(TV3_KHI2LO), 0, ctTag);
     assert.deepEqual([...pt], [INNER2_WIPE_HISTORY]);
 });
+
+// ===========================================================================
+// F2c: sesja MSG — twarde liczniki (WIRE-v2 pkt. 5.4), okno grace (pkt. 5.6),
+// inwariant zmiany kluczy (pkt. 5.5)
+// ===========================================================================
+
+import { Session2 } from "../wire.js";
+
+function makeFakeTimers() {
+    let nextId = 0;
+    const timers = new Map();
+    return {
+        setTimeoutFn: (cb) => { nextId += 1; timers.set(nextId, cb); return nextId; },
+        clearTimeoutFn: (id) => { timers.delete(id); },
+        fireAll: () => { for (const cb of [...timers.values()]) cb(); timers.clear(); },
+        size: () => timers.size,
+    };
+}
+
+function makePersist() {
+    const calls = [];
+    let fail = false;
+    return {
+        calls,
+        setFail: (v) => { fail = v; },
+        fn: (snapshot) => { calls.push(snapshot); return !fail; },
+    };
+}
+
+async function makeSessionPair() {
+    const keysA = await deriveSessionKeys2(hex(TV2_PRIVA), hex(TV2_PUBA), hex(TV2_PUBB));
+    const keysB = await deriveSessionKeys2(hex(TV2_PRIVB), hex(TV2_PUBB), hex(TV2_PUBA));
+    const timersA = makeFakeTimers();
+    const timersB = makeFakeTimers();
+    const persistA = makePersist();
+    const persistB = makePersist();
+    const a = new Session2({
+        kSend: keysA.kSend, kRecv: keysA.kRecv,
+        persist: persistA.fn, setTimeoutFn: timersA.setTimeoutFn, clearTimeoutFn: timersA.clearTimeoutFn,
+    });
+    const b = new Session2({
+        kSend: keysB.kSend, kRecv: keysB.kRecv,
+        persist: persistB.fn, setTimeoutFn: timersB.setTimeoutFn, clearTimeoutFn: timersB.clearTimeoutFn,
+    });
+    return { a, b, timersA, timersB, persistA, persistB, keysA, keysB };
+}
+
+test("seal: licznik od 0, zapis PRZED wyslaniem (persist widzi nextSend)", async () => {
+    const { a, persistA } = await makeSessionPair();
+    const r0 = await a.seal(buildTextInner("zero"));
+    assert.equal(r0.ok, true);
+    assert.equal(parseFrame2(r0.frame).counter, 0);
+    assert.equal(persistA.calls.length, 1);
+    assert.equal(persistA.calls[0].nextSend, 1, "zapis stanu nastapil zanim ramka powstala");
+    const r1 = await a.seal(buildTextInner("jeden"));
+    assert.equal(parseFrame2(r1.frame).counter, 1);
+    assert.equal(persistA.calls[1].nextSend, 2);
+});
+
+test("seal: awaria zapisu PRZERYWA wysylke, licznik nie zuzyty", async () => {
+    const { a, b, persistA } = await makeSessionPair();
+    await a.seal(buildTextInner("zero"));
+    persistA.setFail(true);
+    const r = await a.seal(buildTextInner("jeden"));
+    assert.equal(r.ok, false);
+    assert.match(r.reason, /zapis/i);
+    persistA.setFail(false);
+    const r2 = await a.seal(buildTextInner("jeden-retry"));
+    assert.equal(parseFrame2(r2.frame).counter, 1, "ponowiona wysylka bierze ten sam, nieuzyty licznik");
+    // i ramka deszyfruje sie u B
+    const opened = await b.open(r2.frame);
+    assert.equal(opened.kind, "ok");
+});
+
+test("seal: odmowa przy przepelnieniu licznika (limit implementacji 2^53)", async () => {
+    const keysA = await deriveSessionKeys2(hex(TV2_PRIVA), hex(TV2_PUBA), hex(TV2_PUBB));
+    const s = new Session2({
+        kSend: keysA.kSend, kRecv: keysA.kRecv,
+        nextSend: Number.MAX_SAFE_INTEGER, persist: () => true,
+    });
+    const r = await s.seal(buildTextInner("x"));
+    assert.equal(r.ok, false);
+    assert.match(r.reason, /licznik/i);
+});
+
+test("open: tylko licznik > ostatnio zaakceptowany; dziura legalna; replay/dup odrzucony", async () => {
+    const { a, b } = await makeSessionPair();
+    const frames = [];
+    for (let i = 0; i < 5; i++) frames.push((await b.seal(buildTextInner("m" + i))).frame);
+    assert.equal((await a.open(frames[0])).kind, "ok");
+    assert.equal((await a.open(frames[1])).kind, "ok");
+    assert.equal((await a.open(frames[1])).kind, "dup", "duplikat");
+    assert.equal((await a.open(frames[4])).kind, "ok", "dziura 2-3 legalna");
+    assert.equal((await a.open(frames[2])).kind, "dup", "2 <= 4: za stary");
+    assert.equal((await a.open(frames[3])).kind, "dup", "3 <= 4: za stary");
+});
+
+test("open: recv_counter persistowany po akceptacji", async () => {
+    const { a, b, persistA } = await makeSessionPair();
+    const f = (await b.seal(buildTextInner("m"))).frame;
+    await a.open(f);
+    const last = persistA.calls[persistA.calls.length - 1];
+    assert.equal(last.lastRecv, 0);
+});
+
+test("open: zla ramka / uszkodzony tag -> badtag (sciezka desync)", async () => {
+    const { a, b } = await makeSessionPair();
+    assert.equal((await a.open(new Uint8Array([0x01, 2, 3]))).kind, "badframe", "nie-MSG");
+    const f = (await b.seal(buildTextInner("m"))).frame.slice();
+    f[f.length - 1] ^= 1;
+    assert.equal((await a.open(f)).kind, "badtag");
+});
+
+test("roundtrip obu kierunkow: tekst i ramki kontrolne", async () => {
+    const { a, b } = await makeSessionPair();
+    const f1 = (await a.seal(buildTextInner("zażółć gęślą jaźń"))).frame;
+    const o1 = await b.open(f1);
+    assert.equal(new TextDecoder().decode(o1.inner.slice(1)), "zażółć gęślą jaźń");
+    const f2 = (await b.seal(buildWipeHistoryInner())).frame;
+    const o2 = await a.open(f2);
+    assert.deepEqual([...o2.inner], [INNER2_WIPE_HISTORY]);
+});
+
+test("restart: sesja odtworzona ze snapshotu kontynuuje liczniki", async () => {
+    const { a, b, persistA } = await makeSessionPair();
+    await a.seal(buildTextInner("zero"));
+    const snap = persistA.calls[persistA.calls.length - 1];
+    const a2 = new Session2({
+        kSend: snap.kSend, kRecv: snap.kRecv, nextSend: snap.nextSend, lastRecv: snap.lastRecv,
+        persist: () => true,
+    });
+    const r = await a2.seal(buildTextInner("po restarcie"));
+    assert.equal(parseFrame2(r.frame).counter, 1, "brak reuse licznika po restarcie");
+    assert.equal((await b.open(r.frame)).kind, "ok");
+});
+
+// --- okno grace (pkt. 5.6) ---
+
+async function deriveAltKeys() {
+    const privA2 = createHash("sha256").update("secret_whisper v2 test scalar A2").digest();
+    const privB2 = createHash("sha256").update("secret_whisper v2 test scalar B2").digest();
+    const pubA2 = x25519Base(privA2);
+    const pubB2 = x25519Base(privB2);
+    return {
+        a: await deriveSessionKeys2(privA2, pubA2, pubB2),
+        b: await deriveSessionKeys2(privB2, pubB2, pubA2),
+    };
+}
+
+test("grace: rekey — stary odbiorczy zyje do 120 s, potem badtag", async () => {
+    const { a, b, timersB } = await makeSessionPair();
+    // wiadomosci "w locie" zaszyfrowane STARYM kluczem A
+    const inFlight0 = (await a.seal(buildTextInner("stary-0"))).frame;
+    const inFlight1 = (await a.seal(buildTextInner("stary-1"))).frame;
+    // B robi rekey na nowe klucze (jak po re-pair)
+    const alt = await deriveAltKeys();
+    b.rekey(alt.b.kSend, alt.b.kRecv);
+    assert.equal(timersB.size(), 1, "timer grace zalozony");
+    // w locie deszyfruja sie przez grace
+    const o0 = await b.open(inFlight0);
+    assert.equal(o0.kind, "ok");
+    assert.equal(o0.via, "grace");
+    assert.equal((await b.open(inFlight1)).kind, "ok");
+    // po 120 s — juz nie
+    timersB.fireAll();
+    assert.equal((await b.open(inFlight1)).kind, "badtag", "po oknie grace klucz umarl");
+});
+
+test("grace: glebokosc 1 — druga rotacja zabija pierwszy klucz grace", async () => {
+    const { a, b } = await makeSessionPair();
+    const old1 = (await a.seal(buildTextInner("klucze-1"))).frame;
+    const alt = await deriveAltKeys();
+    b.rekey(alt.b.kSend, alt.b.kRecv);
+    // A tez przechodzi na klucze 2 i wysyla
+    a.rekey(alt.a.kSend, alt.a.kRecv);
+    const mid = (await a.seal(buildTextInner("klucze-2"))).frame;
+    // trzecia para: B rotuje jeszcze raz
+    const privB3 = createHash("sha256").update("secret_whisper v2 test scalar B3").digest();
+    const pubB3 = x25519Base(privB3);
+    const privA3 = createHash("sha256").update("secret_whisper v2 test scalar A3").digest();
+    const pubA3 = x25519Base(privA3);
+    const keys3b = await deriveSessionKeys2(privB3, pubB3, pubA3);
+    b.rekey(keys3b.kSend, keys3b.kRecv);
+    // zyje tylko najnowszy grace (klucze-2); najstarszy umarl natychmiast
+    assert.equal((await b.open(old1)).kind, "badtag", "glebokosc 1: pierwszy grace nadpisany");
+    assert.equal((await b.open(mid)).kind, "ok", "drugi grace zywy");
+});
+
+test("grace: wlasny licznik monotoniczny (replay na grace odrzucony)", async () => {
+    const { a, b } = await makeSessionPair();
+    const f0 = (await a.seal(buildTextInner("s0"))).frame;
+    const f1 = (await a.seal(buildTextInner("s1"))).frame;
+    const f2 = (await a.seal(buildTextInner("s2"))).frame;
+    await b.open(f0);
+    await b.open(f1);
+    const alt = await deriveAltKeys();
+    b.rekey(alt.b.kSend, alt.b.kRecv);
+    assert.equal((await b.open(f1)).kind, "dup", "f1 juz zaakceptowany przed rekey");
+    assert.equal((await b.open(f2)).kind, "ok", "f2 nowy — grace kontynuuje licznik");
+    assert.equal((await b.open(f2)).kind, "dup");
+});
+
+// --- inwariant zmiany kluczy (pkt. 5.5) + UNPAIR⊗UNPAIR (pkt. 12/5) ---
+
+test("inwariant 5.5: po retireKeys nie da sie juz nic wyslac (ramka UNPAIR musi powstasc PRZED)", async () => {
+    const { a } = await makeSessionPair();
+    const unpair = await a.seal(buildUnpairInner());
+    assert.equal(unpair.ok, true, "najpierw ramka...");
+    a.retireKeys();
+    const after = await a.seal(buildTextInner("za pozno"));
+    assert.equal(after.ok, false, "...potem kasowanie — odwrotna kolejnosc niemozliwa");
+});
+
+test("UNPAIR⊗UNPAIR: skrzyzowane UNPAIR-e deszyfruja sie w grace, obie strony czyste", async () => {
+    const { a, b } = await makeSessionPair();
+    const ua = (await a.seal(buildUnpairInner())).frame;
+    const ub = (await b.seal(buildUnpairInner())).frame;
+    a.retireKeys();
+    b.retireKeys();
+    const oa = await a.open(ub);
+    const ob = await b.open(ua);
+    assert.equal(oa.kind, "ok");
+    assert.equal(oa.via, "grace");
+    assert.deepEqual([...oa.inner], [INNER2_UNPAIR]);
+    assert.equal(ob.kind, "ok");
+    assert.deepEqual([...ob.inner], [INNER2_UNPAIR]);
+    assert.equal(a.active, false);
+    assert.equal(b.active, false);
+});
+
+test("MSG⊗UNPAIR: wiadomosc w locie z kierunku przeciwnego dochodzi w oknie grace", async () => {
+    const { a, b, timersB } = await makeSessionPair();
+    const inFlight = (await a.seal(buildTextInner("jeszcze dojdzie"))).frame;
+    const ub = (await b.seal(buildUnpairInner())).frame;
+    b.retireKeys(); // B skonczyl, ale A jeszcze nie wie
+    assert.equal((await b.open(inFlight)).kind, "ok", "grace zamyka wyscig");
+    timersB.fireAll();
+    assert.equal((await b.open(inFlight)).kind, "badtag", "po oknie — sciezka desync");
+});

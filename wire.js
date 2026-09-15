@@ -964,3 +964,149 @@ export async function decryptMsg2(kRecv, counter, ctTag) {
         return null; // OperationError = nieudana weryfikacja GCM
     }
 }
+
+// ---------------------------------------------------------------------------
+// Sesja MSG v2 (WIRE-v2 pkt. 5.4-5.6, 11): twarde liczniki, zapis przed
+// wysylka, okno grace na stary klucz odbiorczy (RAM, glebokosc 1, 120 s).
+// Czysta logika — storage i timery wstrzykiwane przez adapter.
+// ---------------------------------------------------------------------------
+
+const GRACE_MS = 120 * 1000;
+
+export class Session2 {
+    /**
+     * @param {object} opts
+     * @param {Uint8Array|null} opts.kSend klucz wysylkowy (null = sesja zamknieta)
+     * @param {Uint8Array|null} opts.kRecv klucz odbiorczy
+     * @param {number} [opts.nextSend=0] nastepny licznik wysylkowy (ze snapshotu)
+     * @param {number} [opts.lastRecv=-1] ostatnio zaakceptowany licznik odbiorczy
+     * @param {(snapshot: object) => boolean} opts.persist zapis stanu; false = awaria
+     * @param {(cb: () => void, ms: number) => any} [opts.setTimeoutFn]
+     * @param {(id: any) => void} [opts.clearTimeoutFn]
+     * @param {number} [opts.graceMs] dlugosc okna grace (testy)
+     */
+    constructor(opts) {
+        this.kSend = opts.kSend || null;
+        this.kRecv = opts.kRecv || null;
+        this.nextSend = opts.nextSend ?? 0;
+        this.lastRecv = opts.lastRecv ?? -1;
+        this.persistFn = opts.persist;
+        this.setTimeoutFn = opts.setTimeoutFn || ((cb, ms) => setTimeout(cb, ms));
+        this.clearTimeoutFn = opts.clearTimeoutFn || ((id) => clearTimeout(id));
+        this.graceMs = opts.graceMs ?? GRACE_MS;
+        /** @type {{kRecv: Uint8Array, lastRecv: number, timerId: any} | null} */
+        this.grace = null;
+    }
+
+    get active() {
+        return this.kSend !== null;
+    }
+
+    snapshot() {
+        return {
+            kSend: this.kSend,
+            kRecv: this.kRecv,
+            nextSend: this.nextSend,
+            lastRecv: this.lastRecv,
+        };
+    }
+
+    /** @returns {boolean} false = awaria zapisu (grace NIGDY nie jest persistowane) */
+    persist() {
+        return this.persistFn(this.snapshot()) !== false;
+    }
+
+    /**
+     * Zaszyfruj i zbuduj ramke MSG. Licznik inkrementowany i ZAPISANY przed
+     * wyslaniem; awaria zapisu przerywa wysylke i cofa licznik (pkt. 5.4).
+     * @param {Uint8Array} inner ramka wewnetrzna
+     * @returns {Promise<{ok: true, frame: Uint8Array} | {ok: false, reason: string}>}
+     */
+    async seal(inner) {
+        if (!this.active) return { ok: false, reason: "sesja zamknieta" };
+        if (this.nextSend >= Number.MAX_SAFE_INTEGER) {
+            return { ok: false, reason: "przepelnienie licznika wysylkowego" };
+        }
+        const counter = this.nextSend;
+        this.nextSend = counter + 1;
+        if (!this.persist()) {
+            this.nextSend = counter; // nic nie wyslano — licznik wolny do uzycia
+            return { ok: false, reason: "awaria zapisu stanu — wysylka przerwana" };
+        }
+        const ctTag = await encryptMsg2(this.kSend, counter, inner);
+        return { ok: true, frame: buildMsgFrame(counter, ctTag) };
+    }
+
+    /**
+     * Odszyfruj ramke MSG: najpierw klucz biezacy, przy zlym tagu — grace
+     * (z wlasnym licznikiem, pkt. 5.6). Akceptacja tylko counter > lastRecv.
+     * @param {Uint8Array} frameBytes
+     * @returns {Promise<{kind: "ok", inner: Uint8Array, via?: "grace"}
+     *   | {kind: "dup"} | {kind: "badtag"} | {kind: "badframe"}>}
+     */
+    async open(frameBytes) {
+        const frame = parseFrame2(frameBytes);
+        if (!frame) return { kind: "badframe" };
+        if (frame.type !== "msg") return { kind: "badframe" };
+
+        if (this.kRecv) {
+            const pt = await decryptMsg2(this.kRecv, frame.counter, frame.ctTag);
+            if (pt !== null) {
+                if (frame.counter <= this.lastRecv) return { kind: "dup" };
+                this.lastRecv = frame.counter;
+                this.persist(); // recv_counter po akceptacji (pkt. 11)
+                return { kind: "ok", inner: pt };
+            }
+        }
+        if (this.grace) {
+            const pt = await decryptMsg2(this.grace.kRecv, frame.counter, frame.ctTag);
+            if (pt !== null) {
+                if (frame.counter <= this.grace.lastRecv) return { kind: "dup" };
+                this.grace.lastRecv = frame.counter; // grace RAM-only, bez zapisu
+                return { kind: "ok", inner: pt, via: "grace" };
+            }
+        }
+        return { kind: "badtag" };
+    }
+
+    /** Przenies biezacy klucz odbiorczy do grace (glebokosc 1, timer). */
+    demoteRecvToGrace() {
+        if (!this.kRecv) return;
+        if (this.grace) this.clearTimeoutFn(this.grace.timerId); // glebokosc 1
+        const kRecv = this.kRecv;
+        const lastRecv = this.lastRecv;
+        const timerId = this.setTimeoutFn(() => {
+            if (this.grace && this.grace.kRecv === kRecv) this.grace = null;
+        }, this.graceMs);
+        this.grace = { kRecv, lastRecv, timerId };
+    }
+
+    /**
+     * Rotacja kluczy (re-pair): stary wysylkowy umiera natychmiast, stary
+     * odbiorczy trafia do grace; liczniki od zera (pkt. 5.4).
+     * @param {Uint8Array} kSend
+     * @param {Uint8Array} kRecv
+     */
+    rekey(kSend, kRecv) {
+        this.demoteRecvToGrace();
+        this.kSend = kSend;
+        this.kRecv = kRecv;
+        this.nextSend = 0;
+        this.lastRecv = -1;
+        this.persist();
+    }
+
+    /**
+     * Kasowanie kluczy (UNPAIR / RESET_NOTIFY): stary odbiorczy w grace,
+     * zeby skrzyzowane ramki kontrolne doszly (pkt. 5.6). Wysylka juz
+     * niemozliwa — inwariant 5.5: ramke UNPAIR buduje sie PRZED retireKeys.
+     */
+    retireKeys() {
+        this.demoteRecvToGrace();
+        this.kSend = null;
+        this.kRecv = null;
+        this.nextSend = 0;
+        this.lastRecv = -1;
+        this.persist();
+    }
+}
