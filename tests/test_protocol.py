@@ -95,3 +95,46 @@ class TestEncryptToggle(unittest.TestCase):
 
     def test_plaintext_mirror(self):
         self.assertIn("findContactCi(sender)", self.ts)
+
+
+class TestV2EngineCut(unittest.TestCase):
+    """F2e2: index.ts przepiety na silnik WIRE-v2 (ContactMachine2 + Session2
+    + entropia pkt. 9), a cala maszyneria v1 (PBKDF2/haslo/PBKDF2-klucz)
+    wycieta zarowno z index.ts, jak i z wire.js."""
+
+    V2_REQUIRED_TS = [
+        "ContactMachine2", "clickPair", "clickAccept", "clickUnpair",
+        "clickResetNotify", "makeKeygen2", "EntropyPool2", "armorPayload",
+        "matchHeader2", "msgIdFromCounter", "parseFrame2", "sasFromFp8",
+        "buildWipeHistoryInner", "MARKER2", "Sparuj", "Akceptuj",
+        "Powiadom o resecie", "Zweryfikowano", "desync",
+        "REASSEMBLY_MAX_BUFFERS_PER_CONTACT = 32",
+        "maxBuffersPerBucket: REASSEMBLY_MAX_BUFFERS_PER_CONTACT",
+    ]
+    V1_BANNED_TS = [
+        "PBKDF2", "passphrase", "deriveKeyMaterial", "keyInput", "applyKey",
+        "buildReqInner", "matchSecretHeader", "encryptInner", "decryptBlob",
+        "aesKey", "fingerprint", "randAlpha", "allocMsgId", "makeReqId",
+        '"123ABC"',
+    ]
+    V1_BANNED_WIRE = [
+        '"123ABC"', "matchSecretHeader", "buildReqInner", "buildTextInner",
+        "INNER_ACK", "INNER_WIPE", "INNER_TEXT",
+    ]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+        cls.wire = (ROOT / "wire.js").read_text(encoding="utf-8")
+
+    def test_index_wired_to_v2_engine(self):
+        for good in self.V2_REQUIRED_TS:
+            self.assertIn(good, self.ts, f"index.ts nie zawiera wymaganego v2: {good}")
+
+    def test_index_v1_machinery_gone(self):
+        for bad in self.V1_BANNED_TS:
+            self.assertNotIn(bad, self.ts, f"index.ts nadal zawiera v1: {bad}")
+
+    def test_wire_v1_exports_gone(self):
+        for bad in self.V1_BANNED_WIRE:
+            self.assertNotIn(bad, self.wire, f"wire.js nadal zawiera v1: {bad}")

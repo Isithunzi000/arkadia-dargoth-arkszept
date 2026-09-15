@@ -1,25 +1,28 @@
 import PluginApi, { PluginInfo, AnsiAwareBuffer } from "plugin-api";
 import {
-    ALPHA,
+    ContactMachine2,
     EchoTracker,
+    EntropyPool2,
     HISTORY_CAP,
-    INNER_TEXT,
-    INNER_WIPE,
-    MARKER,
-    MAX_PARTS,
+    INNER2_TEXT,
+    MARKER2,
     Reassembler,
     TtlSet,
+    armorPayload,
     base32Decode,
-    base32Encode,
     bufferKey,
-    buildReqInner,
-    buildTextInner,
-    enc2,
-    matchSecretHeader,
+    buildWipeHistoryInner,
+    compareBytes,
+    makeKeygen2,
+    matchHeader2,
+    msgIdFromCounter,
     noticeEcho,
     noticeIncoming,
+    parseFrame2,
     pushCapped,
+    sasFromFp8,
     whisperCommand,
+    x25519Base,
 } from "./wire.js";
 
 // ---------------------------------------------------------------------------
@@ -35,9 +38,9 @@ const STYLE_ID = "secret_whisper_style";
 
 const NAME_RE = /^[A-Za-z]+$/;
 
-const PBKDF2_ITERATIONS = 600000;
-const CHUNK_SIZE = 1800;
 const REASSEMBLY_TIMEOUT_MS = 120000;
+// twardy cap otwartych buforow reassembly na kontakt (WIRE-v2 pkt. 3.1)
+const REASSEMBLY_MAX_BUFFERS_PER_CONTACT = 32;
 const SEND_ECHO_TIMEOUT_MS = 5000;
 const ECHO_NOTICE_TTL_MS = 30000;
 const SCROLL_BOTTOM_THRESHOLD_PX = 48;
@@ -47,6 +50,9 @@ const ORANGE_HEX = "#e08a3c";
 const LS_CONTACTS_KEY_BASE = "secret_whisper.contacts";
 const LS_ENTER_SENDS_KEY = "secret_whisper.enter_sends";
 const LS_CURRENT_CHAR_KEY = "currentCharacter";
+// stan silnika v2 per kontakt (WIRE-v2 pkt. 11) i pula entropii per postac
+const LS_MACHINE_KEY_BASE = "secret_whisper.v2.machine";
+const LS_ENTROPY_KEY_BASE = "secret_whisper.v2.entropy";
 const ENTER_SENDS_DEFAULT = true;
 
 const ALIAS_REGEX = /^\/secret$/i;
@@ -75,14 +81,14 @@ type HistoryEntry = {
 type Contact = {
     name: string;
     dative: string;
-    passphrase: string;
-    aesKey: CryptoKey | null;
-    fingerprint: string | null;
+    // silnik WIRE-v2: maszyna stanow N/O/P + sesja (klucze kierunkowe,
+    // liczniki, okno grace) - cala kryptografia i stan parowania zyja tutaj
+    machine: ContactMachine2;
     history: HistoryEntry[];
     unseenCount: number;
     scrollTop: number;
     // RAM-only (celowo NIE serializowane): restart klienta = z powrotem ON.
-    // Wylacza TYLKO szyfrowanie wychodzace; odbior zaszyfrowanych i WIPE
+    // Wylacza TYLKO szyfrowanie wychodzace; odbior i ramki kontrolne
     // dzialaja niezaleznie od tego checkboxa.
     encryptOut: boolean;
 };
@@ -111,8 +117,7 @@ type UiRefs = {
     addBtn: HTMLButtonElement;
     delBtn: HTMLButtonElement;
     contactInlineHost: HTMLElement;
-    keyInput: HTMLInputElement;
-    keyToggleBtn: HTMLButtonElement;
+    pairHost: HTMLElement;
     history: HTMLElement;
     newBelow: HTMLElement;
     newBelowCount: HTMLElement;
@@ -133,7 +138,7 @@ type PopupHandle = {
 } | null;
 
 // ---------------------------------------------------------------------------
-// Module state (memory only; nothing here is persisted to disk)
+// Module state (memory only; trwaly stan v2 zyje w localStorage per kontakt)
 // ---------------------------------------------------------------------------
 
 let apiRef: PluginApi | null = null;
@@ -146,6 +151,7 @@ const contacts = new Map<string, Contact>();
 // (deklaracje funkcji sa hoistowane, wywolanie i tak jest async)
 const reassembly = new Reassembler({
     timeoutMs: REASSEMBLY_TIMEOUT_MS,
+    maxBuffersPerBucket: REASSEMBLY_MAX_BUFFERS_PER_CONTACT,
     setTimeoutFn: (cb: () => void, ms: number) => window.setTimeout(cb, ms),
     clearTimeoutFn: (id: number) => window.clearTimeout(id),
     onComplete: (_key: string, full: string, recs: LineRecord[]) => {
@@ -161,18 +167,25 @@ const reassembly = new Reassembler({
     },
 });
 const pendingSends = new Map<string, PendingSend>();
-const inflightMsgIds = new Set<string>();
-// ech wiadomosci kontrolnych (WIPE): echo serwera = "dostarczone do serwera".
-// Plugin nigdy nie odpowiada na odebrane ramki - zero ACK, zero automatyki.
+// echa ramek kontrolnych (PAIR_*, WIPE, UNPAIR, RESET_NOTIFY): echo serwera =
+// "dostarczone do serwera". Plugin nigdy nie odpowiada na odebrane ramki.
 const controlEcho = new EchoTracker({
     timeoutMs: SEND_ECHO_TIMEOUT_MS,
     setTimeoutFn: (cb: () => void, ms: number) => window.setTimeout(cb, ms),
     clearTimeoutFn: (id: number) => window.clearTimeout(id),
-    onDelivered: () => {
-        setStatus("Wyslano zadanie wyczyszczenia - dostarczone do serwera", "success");
+    onDelivered: (meta: { kind: string } | null) => {
+        if (meta && meta.kind === "wipe") {
+            setStatus("Wyslano zadanie wyczyszczenia - dostarczone do serwera", "success");
+        } else {
+            setStatus("Ramka kontrolna dostarczona do serwera", "success");
+        }
     },
-    onTimeout: () => {
-        setStatus("Wyslano zadanie wyczyszczenia (brak potwierdzenia z serwera)", "info");
+    onTimeout: (meta: { kind: string } | null) => {
+        if (meta && meta.kind === "wipe") {
+            setStatus("Wyslano zadanie wyczyszczenia (brak potwierdzenia z serwera)", "info");
+        } else {
+            setStatus("Ramka kontrolna wyslana (brak potwierdzenia z serwera)", "info");
+        }
     },
 });
 // echa fragmentow jednej wiadomosci: notka "Szepczesz do X..." tylko za
@@ -183,10 +196,16 @@ const noticedEchoes = new TtlSet({
     clearTimeoutFn: (id: number) => window.clearTimeout(id),
 });
 
+// entropia (WIRE-v2 pkt. 9): pula per postac + fabryka keygen z wodospadem
+// zrodel; obie tworzone w init (potrzebuja localStorage)
+let entropyPool: EntropyPool2 | null = null;
+let keygenAsync: (() => Promise<{ priv: Uint8Array; pub: Uint8Array }>) | null = null;
+let spareKeyPair: { priv: Uint8Array; pub: Uint8Array } | null = null;
+
 let activeContactName: string | null = null;
 let ui: UiRefs | null = null;
 let inlineMode: InlineMode = null;
-let deriving = false;
+let busy = false;
 let enterSends = ENTER_SENDS_DEFAULT;
 
 // ---------------------------------------------------------------------------
@@ -218,146 +237,277 @@ function trimEdges(s: string): string {
     return s.replace(/^\s+/, "").replace(/\s+$/, "");
 }
 
-function toHex(bytes: Uint8Array): string {
-    let s = "";
-    for (let i = 0; i < bytes.length; i++) {
-        const h = bytes[i].toString(16);
-        s += h.length === 1 ? "0" + h : h;
-    }
-    return s;
-}
-
-function randAlpha(n: number): string {
-    const bytes = crypto.getRandomValues(new Uint8Array(n));
-    let s = "";
-    for (let i = 0; i < n; i++) s += ALPHA[bytes[i] & 31];
-    return s;
-}
-
-function allocMsgId(): string | null {
-    let id = randAlpha(3);
-    let guard = 0;
-    while (
-        (inflightMsgIds.has(id) || controlEcho.has(id) || pendingSends.has(id)) &&
-        guard < 128
-    ) {
-        id = randAlpha(3);
-        guard++;
-    }
-    if (inflightMsgIds.has(id) || controlEcho.has(id) || pendingSends.has(id)) {
-        return null;
-    }
-    inflightMsgIds.add(id);
-    return id;
-}
-
-function makeReqId(): Uint8Array {
-    return crypto.getRandomValues(new Uint8Array(4));
-}
-
 function hasSubtle(): boolean {
     return typeof crypto !== "undefined" && !!crypto.subtle;
 }
 
 // ---------------------------------------------------------------------------
-// Crypto
+// Entropia (WIRE-v2 pkt. 9): wodospad zrodel dla generateKeyPair
 // ---------------------------------------------------------------------------
 
-function preparePassword(raw: string): Uint8Array {
-    const normalized = trimEdges(raw.normalize("NFC"));
-    return new TextEncoder().encode(normalized);
-}
-
-async function deriveKeyMaterial(
-    raw: string
-): Promise<{ aesKey: CryptoKey; fingerprint: string }> {
-    const passBytes = preparePassword(raw);
-    const saltFull = new Uint8Array(await crypto.subtle.digest("SHA-256", passBytes));
-    const salt = saltFull.slice(0, 16);
-    const pbkdf2Key = await crypto.subtle.importKey(
-        "raw",
-        passBytes,
-        { name: "PBKDF2" },
-        false,
-        ["deriveBits"]
-    );
-    const rawKeyBuf = await crypto.subtle.deriveBits(
-        { name: "PBKDF2", salt, iterations: PBKDF2_ITERATIONS, hash: "SHA-256" },
-        pbkdf2Key,
-        256
-    );
-    const rawKey = new Uint8Array(rawKeyBuf);
-    const aesKey = await crypto.subtle.importKey(
-        "raw",
-        rawKey,
-        { name: "AES-GCM" },
-        false,
-        ["encrypt", "decrypt"]
-    );
-    const fpBuf = await crypto.subtle.digest("SHA-256", rawKey);
-    const fingerprint = toHex(new Uint8Array(fpBuf));
-    return { aesKey, fingerprint };
-}
-
-async function encryptInner(aesKey: CryptoKey, inner: Uint8Array): Promise<Uint8Array> {
-    const iv = crypto.getRandomValues(new Uint8Array(12));
-    const ctBuf = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, aesKey, inner);
-    const ct = new Uint8Array(ctBuf);
-    const blob = new Uint8Array(12 + ct.length);
-    blob.set(iv, 0);
-    blob.set(ct, 12);
-    return blob;
-}
-
-async function decryptBlob(aesKey: CryptoKey, blob: Uint8Array): Promise<Uint8Array> {
-    const iv = blob.slice(0, 12);
-    const rest = blob.slice(12);
-    const ptBuf = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, aesKey, rest);
-    return new Uint8Array(ptBuf);
-}
-
-// ---------------------------------------------------------------------------
-// Sending
-// ---------------------------------------------------------------------------
-
-async function sendEncrypted(
-    api: PluginApi,
-    targetDative: string,
-    inner: Uint8Array,
-    aesKey: CryptoKey,
-    controlMeta: { kind: "wipe"; contactName: string } | null
-): Promise<{ ok: boolean; reason?: string; msgId?: string }> {
-    if (!hasSubtle()) return { ok: false, reason: "Brak dostepnego szyfrowania w przegladarce" };
-    let blob: Uint8Array;
+function randomBytesCsprng(n: number): Uint8Array | null {
     try {
-        blob = await encryptInner(aesKey, inner);
-    } catch (err) {
-        console.error("secret_whisper encrypt error:", err);
-        return { ok: false, reason: "Blad szyfrowania" };
+        if (typeof crypto === "undefined" || typeof crypto.getRandomValues !== "function") {
+            return null;
+        }
+        return crypto.getRandomValues(new Uint8Array(n));
+    } catch {
+        return null;
     }
-    const b32 = base32Encode(blob);
-    const partCount = Math.ceil(b32.length / CHUNK_SIZE);
-    if (partCount > MAX_PARTS) return { ok: false, reason: "Wiadomosc za dluga" };
+}
 
-    const msgId = allocMsgId();
-    if (!msgId) return { ok: false, reason: "Za duzo wiadomosci w locie - sprobuj za chwile" };
-    if (controlMeta) controlEcho.register(msgId, controlMeta);
+// Zapasowa para kluczy z wodospadu entropii (makeKeygen2): silnik wymaga
+// generateKeyPair synchronicznego, wiec para z puli czeka przygotowana z
+// wyprzedzeniem - pokrywa egzotyczny przypadek braku CSPRNG.
+async function refillSpareKeyPair(): Promise<void> {
+    if (spareKeyPair || !keygenAsync) return;
     try {
-        for (let i = 1; i <= partCount; i++) {
-            const frag = b32.slice((i - 1) * CHUNK_SIZE, i * CHUNK_SIZE);
-            const cmd = whisperCommand(
-                targetDative,
-                MARKER + msgId + enc2(i) + enc2(partCount) + frag
+        spareKeyPair = await keygenAsync();
+    } catch {
+        spareKeyPair = null;
+    }
+}
+
+// Sync, bo ContactMachine2 wywoluje keygen synchronicznie (clickPair/
+// clickAccept). Wodospad: CSPRNG -> zapasowa para z puli entropii -> odmowa.
+function generateKeyPair(): { priv: Uint8Array; pub: Uint8Array } {
+    const rb = randomBytesCsprng(32);
+    if (rb) return { priv: rb, pub: x25519Base(rb) };
+    const spare = spareKeyPair;
+    spareKeyPair = null;
+    if (spare) {
+        void refillSpareKeyPair();
+        return spare;
+    }
+    throw new Error("za malo entropii - brak CSPRNG i pula ponizej progu zdarzen");
+}
+
+// Karmienie puli entropii: timing zdarzen sieciowych i akcji uzytkownika.
+// Pula addytywna - slabe zrodlo nigdy jej nie pogarsza. Ogniem i zapomnij.
+function stirEntropy(tag: string): void {
+    if (!entropyPool) return;
+    const now = typeof performance !== "undefined" ? performance.now() : 0;
+    const ingredient = new TextEncoder().encode(tag + "|" + Date.now() + "|" + now);
+    void entropyPool.addEvent(ingredient);
+}
+
+// ---------------------------------------------------------------------------
+// Trwaly stan v2 (WIRE-v2 pkt. 11): snapshot silnika per kontakt, pula per
+// postac. Bajty w localStorage jako base64. Awaria zapisu = false - silnik
+// wtedy PRZERYWA wysylke i cofa licznik (pkt. 5.4).
+// ---------------------------------------------------------------------------
+
+function bytesToB64(bytes: Uint8Array): string {
+    let bin = "";
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+}
+
+function b64ToBytes(s: string): Uint8Array | null {
+    try {
+        const bin = atob(s);
+        const out = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+        return out;
+    } catch {
+        return null;
+    }
+}
+
+function asU8(v: unknown): Uint8Array | null {
+    return typeof v === "string" ? b64ToBytes(v) : null;
+}
+
+function charPrefix(): string {
+    try {
+        const c = localStorage.getItem(LS_CURRENT_CHAR_KEY);
+        return c ? c + ":" : "";
+    } catch {
+        return "";
+    }
+}
+
+function machineStorageKey(contactName: string): string {
+    return charPrefix() + LS_MACHINE_KEY_BASE + "." + contactName.toLowerCase();
+}
+
+function entropyStorageKey(): string {
+    return charPrefix() + LS_ENTROPY_KEY_BASE;
+}
+
+type MachineSnapshotArg = {
+    state: string;
+    verified: boolean;
+    pending: { pub: Uint8Array; priv: Uint8Array }[];
+    incoming: Uint8Array | null;
+    fp8: Uint8Array | null;
+    session: {
+        kSend: Uint8Array | null;
+        kRecv: Uint8Array | null;
+        nextSend: number;
+        lastRecv: number;
+    };
+};
+
+function persistContactMachine(c: Contact): (snapshot: MachineSnapshotArg) => boolean {
+    return (snapshot) => {
+        try {
+            localStorage.setItem(
+                machineStorageKey(c.name),
+                JSON.stringify({
+                    state: snapshot.state,
+                    verified: snapshot.verified,
+                    pending: snapshot.pending.map((o) => ({
+                        pub: bytesToB64(o.pub),
+                        priv: bytesToB64(o.priv),
+                    })),
+                    incoming: snapshot.incoming ? bytesToB64(snapshot.incoming) : null,
+                    fp8: snapshot.fp8 ? bytesToB64(snapshot.fp8) : null,
+                    session: {
+                        kSend: snapshot.session.kSend ? bytesToB64(snapshot.session.kSend) : null,
+                        kRecv: snapshot.session.kRecv ? bytesToB64(snapshot.session.kRecv) : null,
+                        nextSend: snapshot.session.nextSend,
+                        lastRecv: snapshot.session.lastRecv,
+                    },
+                })
             );
-            await api.command.send(cmd, false);
+            return true;
+        } catch {
+            return false;
+        }
+    };
+}
+
+function loadMachineSnapshot(name: string): MachineSnapshotArg | undefined {
+    let parsed: unknown = null;
+    try {
+        const raw = localStorage.getItem(machineStorageKey(name));
+        if (raw) parsed = JSON.parse(raw);
+    } catch {
+        return undefined;
+    }
+    if (!parsed || typeof parsed !== "object") return undefined;
+    const p = parsed as {
+        state?: unknown;
+        verified?: unknown;
+        pending?: unknown;
+        incoming?: unknown;
+        fp8?: unknown;
+        session?: { kSend?: unknown; kRecv?: unknown; nextSend?: unknown; lastRecv?: unknown };
+    };
+    if (["niesparowany", "oczekuje", "sparowany"].indexOf(p.state as string) < 0) {
+        return undefined;
+    }
+    if (!p.session || typeof p.session !== "object") return undefined;
+    const nextSend = Number(p.session.nextSend);
+    const lastRecv = Number(p.session.lastRecv);
+    if (!Number.isFinite(nextSend) || !Number.isFinite(lastRecv)) return undefined;
+    const offers: { pub: Uint8Array; priv: Uint8Array }[] = [];
+    if (Array.isArray(p.pending)) {
+        for (const o of p.pending) {
+            const pub = asU8(o && (o as { pub?: unknown }).pub);
+            const priv = asU8(o && (o as { priv?: unknown }).priv);
+            if (pub && priv && pub.length === 32 && priv.length === 32) {
+                offers.push({ pub, priv });
+            }
+        }
+    }
+    const incoming = asU8(p.incoming);
+    const fp8 = asU8(p.fp8);
+    const kSend = asU8(p.session.kSend);
+    const kRecv = asU8(p.session.kRecv);
+    // sparowany bez kluczy = uszkodzony zapis: swiezy start zamiast dziwnego stanu
+    if (p.state === "sparowany" && (!kSend || !kRecv)) return undefined;
+    return {
+        state: p.state as string,
+        verified: p.verified === true,
+        pending: offers,
+        incoming: incoming && incoming.length === 32 ? incoming : null,
+        fp8: fp8 && fp8.length === 8 ? fp8 : null,
+        session: { kSend, kRecv, nextSend, lastRecv },
+    };
+}
+
+function deleteMachineSnapshot(name: string): void {
+    try {
+        localStorage.removeItem(machineStorageKey(name));
+    } catch {
+        // ignore
+    }
+}
+
+function persistEntropySnapshot(snapshot: {
+    pool: Uint8Array;
+    events: number;
+    draws: number;
+}): boolean {
+    try {
+        localStorage.setItem(
+            entropyStorageKey(),
+            JSON.stringify({
+                pool: bytesToB64(snapshot.pool),
+                events: snapshot.events,
+                draws: snapshot.draws,
+            })
+        );
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+function loadEntropySnapshot():
+    | { pool: Uint8Array; events: number; draws: number }
+    | undefined {
+    try {
+        const raw = localStorage.getItem(entropyStorageKey());
+        if (!raw) return undefined;
+        const parsed = JSON.parse(raw) as { pool?: unknown; events?: unknown; draws?: unknown };
+        const pool = asU8(parsed && parsed.pool);
+        const events = Number(parsed && parsed.events);
+        const draws = Number(parsed && parsed.draws);
+        if (!pool || pool.length !== 32 || !Number.isFinite(events) || !Number.isFinite(draws)) {
+            return undefined;
+        }
+        return { pool, events, draws };
+    } catch {
+        return undefined;
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Sending (ramki v2 na drut: armor -> linie szeptu)
+// ---------------------------------------------------------------------------
+
+async function sendFrameLines(
+    dative: string,
+    frame: Uint8Array,
+    msgId: string
+): Promise<{ ok: boolean; reason?: string }> {
+    if (!apiRef) return { ok: false, reason: "Blad wysylki" };
+    let lines: string[];
+    try {
+        lines = armorPayload(frame, msgId);
+    } catch {
+        return { ok: false, reason: "Wiadomosc za dluga" };
+    }
+    try {
+        for (const line of lines) {
+            await apiRef.command.send(whisperCommand(dative, line), false);
         }
     } catch (err) {
         console.error("secret_whisper send error:", err);
         return { ok: false, reason: "Blad wysylki" };
-    } finally {
-        inflightMsgIds.delete(msgId);
     }
-    return { ok: true, msgId: msgId };
+    return { ok: true };
+}
+
+// msgId ramki MSG = dolne 15 bitow licznika (pkt. 3); ramka wlasna, wiec
+// parse zawsze trafia. Ramki poza sesja (PAIR_*, RESET_NOTIFY) ida z "AAA".
+function msgIdOfMsgFrame(frame: Uint8Array): string {
+    const parsed = parseFrame2(frame);
+    if (parsed && parsed.type === "msg") return msgIdFromCounter(parsed.counter);
+    return "AAA";
 }
 
 // ---------------------------------------------------------------------------
@@ -366,7 +516,7 @@ async function sendEncrypted(
 
 // Jedyna droga druku na ekran gry: pomaranczowo, przez output.print.
 // Uwaga: output.print trafia do logow sesji - dlatego notki nie zawieraja
-// slowa "zaszyfrowana" ani zadnej tresci szyfrogramu.
+// tresci szyfrogramu ani informacji o jego strukturze.
 function printGame(text: string): void {
     if (!apiRef) return;
     try {
@@ -395,58 +545,21 @@ function ingestFragment(
     reassembly.ingest(key, partIdx, partCount, fragment, rec);
 }
 
-async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void> {
-    if (!hasSubtle()) {
-        reprintLines(recs);
-        return;
-    }
-    let blob: Uint8Array;
-    try {
-        blob = base32Decode(b32);
-    } catch (err) {
-        console.error("secret_whisper decode error:", err);
-        reprintLines(recs);
-        return;
-    }
-    if (blob.length < 12 + 16) {
-        reprintLines(recs);
-        return;
-    }
-    for (const contact of contacts.values()) {
-        if (!contact.aesKey) continue;
-        let inner: Uint8Array;
-        try {
-            inner = await decryptBlob(contact.aesKey, blob);
-        } catch {
-            continue;
-        }
-        const isText = handleInner(contact, inner);
-        if (isText) {
-            // notka zamiast szyfrogramu; nadawca z regexa gry (rekord linii)
-            const sender = recs.length > 0 ? recs[0].sender : contact.name;
-            printGame(noticeIncoming(sender));
-        }
-        return;
-    }
-    // zaden klucz kontaktu nie pasowal - linie wracaja na ekran
-    reprintLines(recs);
+function isActiveContact(c: Contact): boolean {
+    return activeContactName !== null && c.name === activeContactName;
 }
 
-// Zwraca true tylko dla ramki TEXT (sygnal: wydrukuj notke na ekranie).
-// Ramki kontrolne i nieznane znikaja bez sladu - linie szyfrogramu zostaly
-// juz odrzucone w triggerze (nigdy nie trafia na ekran ani do logow).
-function handleInner(contact: Contact, inner: Uint8Array): boolean {
-    if (inner.length < 1) return false;
-    const type = inner[0];
-
-    if (type === INNER_TEXT) {
-        const text = new TextDecoder().decode(inner.slice(1));
-        appendHistory(contact, { ts: Date.now(), dir: "in", text: text });
-        return true;
+// Efekt ramki wewnetrznej: TYLKO popup (D3) - gra dostaje notke wylacznie
+// za tekst; ramki kontrolne dzialaja po cichu (linie zdjete juz w triggerze).
+function dispatchInner(contact: Contact, inner: Uint8Array, sender: string): void {
+    const r = contact.machine.applyInner(inner);
+    if (r.kind === "text") {
+        appendHistory(contact, { ts: Date.now(), dir: "in", text: r.text });
+        // notka zamiast szyfrogramu; nadawca z regexa gry (rekord linii)
+        printGame(noticeIncoming(sender !== "" ? sender : contact.name));
+        return;
     }
-
-    if (type === INNER_WIPE) {
-        if (inner.length < 5) return false;
+    if (r.kind === "wipe") {
         contact.history = [];
         const tsWipe = formatTs(Date.now());
         appendHistory(contact, {
@@ -455,15 +568,151 @@ function handleInner(contact: Contact, inner: Uint8Array): boolean {
             kind: "info",
             text: "Historia wyczyszczona na zadanie rozmowcy (" + tsWipe + ")",
         });
-        // zero odpowiedzi do gry - plugin nigdy nie wysyla nic na odebranie
-        return false;
+        return;
     }
-
-    // nieznany typ wewnetrzny (np. ramka z innej wersji): cicho połkniety
-    return false;
+    if (r.kind === "unpair") {
+        appendHistory(contact, {
+            ts: Date.now(),
+            dir: "info",
+            kind: "info",
+            text: "Rozmowca usunal parowanie - klucze sesji skasowane",
+        });
+        refreshPairUi(contact);
+        return;
+    }
+    // nieznany typ wewnetrzny (np. ramka z innej wersji): cicho polkniety
 }
 
+// Ramki poza sesja (PAIR_OFFER / PAIR_ACCEPT / RESET_NOTIFY, msgId "AAA").
+// Zero auto-send: silnik sam nigdy nic nie odsyla, reakcja to wylacznie
+// notka w popupie + odblokowanie przycisku Akceptuj.
+async function handleControlFrame2(
+    sender: string,
+    frame: { type: string; pub?: Uint8Array; echo?: Uint8Array }
+): Promise<void> {
+    const c = sender !== "" ? findContactCi(sender) : null;
+    if (!c) return; // ramki od nieznajomych: cicho
+    stirEntropy("control");
+    if (frame.type === "offer" && frame.pub) {
+        const r = c.machine.rxOffer(frame.pub);
+        appendHistory(c, {
+            ts: Date.now(),
+            dir: "info",
+            kind: "info",
+            text: "Otrzymano oferte parowania od " + c.name,
+        });
+        if (r.crossed && !r.canAccept) {
+            appendHistory(c, {
+                ts: Date.now(),
+                dir: "info",
+                kind: "info",
+                text: "Skrzyzowane oferty - czekaj na akceptacje wlasnej oferty (priorytet strony LO)",
+            });
+        }
+        refreshPairUi(c);
+        return;
+    }
+    if (frame.type === "accept" && frame.pub && frame.echo) {
+        const r = await c.machine.rxAccept(frame.pub, frame.echo);
+        if (r.kind === "ignored") return;
+        appendHistory(c, {
+            ts: Date.now(),
+            dir: "info",
+            kind: r.kind === "repaired" ? "info" : "success",
+            text:
+                r.kind === "repaired"
+                    ? "Ponowne parowanie z " +
+                      c.name +
+                      " - porownaj kody SAS (weryfikacja skasowana)"
+                    : "Sparowano z " + c.name + " - porownaj kody SAS",
+        });
+        if (isActiveContact(c)) {
+            setStatus("Sparowano z " + c.name + " - porownaj kody SAS", "success");
+        }
+        refreshPairUi(c);
+        return;
+    }
+    if (frame.type === "reset") {
+        const r = c.machine.rxResetNotify();
+        if (r.kind === "noop") return;
+        appendHistory(c, {
+            ts: Date.now(),
+            dir: "info",
+            kind: "info",
+            text: "Rozmowca zglosil reset - parowanie i klucze skasowane",
+        });
+        refreshPairUi(c);
+    }
+}
 
+// Notka desync (D2): szyfrogram fail-open wraca na ekran, a uzytkownik
+// dostaje wskazowke sciezki naprawczej (RESET_NOTIFY + ponowne parowanie).
+function reportDesync(c: Contact | null): void {
+    printGame(
+        "secret_whisper: nie mozna odszyfrowac szeptu - mozliwy desync kluczy; uzyj 'Powiadom o resecie' i sparuj ponownie"
+    );
+    if (c) {
+        appendHistory(c, {
+            ts: Date.now(),
+            dir: "info",
+            kind: "error",
+            text: "Nie mozna odszyfrowac wiadomosci - mozliwy desync kluczy. Uzyj 'Powiadom o resecie' i sparuj ponownie.",
+        });
+        if (isActiveContact(c)) {
+            setStatus("Mozliwy desync kluczy - uzyj 'Powiadom o resecie'", "error");
+        }
+    }
+}
+
+async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void> {
+    let bytes: Uint8Array;
+    try {
+        bytes = base32Decode(b32);
+    } catch (err) {
+        console.error("secret_whisper decode error:", err);
+        reprintLines(recs);
+        return;
+    }
+    const frame = parseFrame2(bytes);
+    if (!frame) {
+        reprintLines(recs);
+        return;
+    }
+    const sender = recs.length > 0 ? recs[0].sender : "";
+    if (frame.type !== "msg") {
+        await handleControlFrame2(sender, frame);
+        return;
+    }
+    stirEntropy("msg");
+    // D4: sciezka szybka po nadawcy (CI) -> petla po kontaktach -> klucz
+    // grace obsluguje sama Session2.open (stary odbiorczy zyje 120 s w RAM)
+    const primary = sender !== "" ? findContactCi(sender) : null;
+    let desync = false;
+    if (primary) {
+        const r = await primary.machine.session.open(bytes);
+        if (r.kind === "ok") {
+            dispatchInner(primary, r.inner, sender);
+            return;
+        }
+        if (r.kind === "dup") return; // powtorka / replay: cicho
+        if (primary.machine.state === "sparowany") desync = true;
+    }
+    for (const c of contacts.values()) {
+        if (c === primary) continue;
+        if (!c.machine.session.active && !c.machine.session.grace) continue;
+        const r = await c.machine.session.open(bytes);
+        if (r.kind === "ok") {
+            dispatchInner(c, r.inner, sender !== "" ? sender : c.name);
+            return;
+        }
+        if (r.kind === "dup") return;
+        if (c.machine.state === "sparowany") desync = true;
+    }
+    // zaden klucz nie pasowal: fail-open - linie wracaja na ekran, zeby
+    // szept nie przepadl bez sladu; przy sparowanym kontakcie notka desync
+    reprintLines(recs);
+    if (desync) reportDesync(primary);
+}
 
 // ---------------------------------------------------------------------------
 // Trigger callbacks
@@ -483,7 +732,8 @@ function colorWhole(line: AnsiAwareBuffer): AnsiAwareBuffer {
 function handleIncoming(line: AnsiAwareBuffer, matches: RegExpMatchArray): AnsiAwareBuffer | null {
     try {
         if (!apiRef) return line;
-        const hdr = matchSecretHeader(matches && matches[2] ? matches[2] : "");
+        stirEntropy("in");
+        const hdr = matchHeader2(matches && matches[2] ? matches[2] : "");
         if (hdr.kind === "none") {
             // jawny szept od kontaktu z wylaczonym szyfrowaniem: linia zostaje
             // w grze, a tresc lustrzana do popupu (rozmowa w jednym miejscu)
@@ -522,12 +772,17 @@ function handleEcho(line: AnsiAwareBuffer, matches: RegExpMatchArray): AnsiAware
         if (!apiRef) return line;
         const tRaw = trimEdges(matches && matches[2] ? matches[2] : "");
         const tUpper = tRaw.toUpperCase();
-        if (tUpper.indexOf(MARKER) !== 0) return line;
+        if (tUpper.indexOf(MARKER2) !== 0) return line;
+        stirEntropy("echo");
 
         if (tUpper.length >= 9) {
             const msgId = tUpper.slice(6, 9);
-            // echo kontrolki (WIPE): serwer przyjal - status delivered, linia znika
-            if (controlEcho.matchEcho(msgId)) return null;
+            // echo ramki kontrolnej (PAIR_*, WIPE, UNPAIR, RESET_NOTIFY):
+            // serwer przyjal - status delivered, linia znika (D1: maskowane)
+            if (controlEcho.matchEcho(msgId)) {
+                noticedEchoes.add(msgId);
+                return null;
+            }
             const pending = pendingSends.get(msgId);
             if (pending) {
                 window.clearTimeout(pending.timer);
@@ -551,7 +806,7 @@ function handleEcho(line: AnsiAwareBuffer, matches: RegExpMatchArray): AnsiAware
 }
 
 // ---------------------------------------------------------------------------
-// Persistence
+// Persistence (lista kontaktow: tylko nazwa + celownik)
 // ---------------------------------------------------------------------------
 
 function contactsKey(): string {
@@ -564,17 +819,23 @@ function contactsKey(): string {
 }
 
 function newContact(name: string, dative: string): Contact {
-    return {
+    const c: Contact = {
         name: name,
         dative: dative,
-        passphrase: "",
-        aesKey: null,
-        fingerprint: null,
+        machine: null as unknown as ContactMachine2,
         history: [],
         unseenCount: 0,
         scrollTop: -1,
         encryptOut: true,
     };
+    c.machine = new ContactMachine2({
+        generateKeyPair: generateKeyPair,
+        persist: persistContactMachine(c),
+        setTimeoutFn: (cb: () => void, ms: number) => window.setTimeout(cb, ms),
+        clearTimeoutFn: (id: number) => window.clearTimeout(id),
+        snapshot: loadMachineSnapshot(name),
+    });
+    return c;
 }
 
 function loadContacts(): void {
@@ -675,6 +936,8 @@ const STYLE_CSS =
     ".sw-icon-btn{padding:0.2rem 0.5rem;border:1px solid var(--popup-border-control);border-radius:0.25rem;background-color:var(--popup-control-bg);color:var(--popup-text);cursor:pointer;font-size:12px;line-height:1.2;}" +
     ".sw-icon-btn:hover:not(:disabled){background-color:var(--popup-control-hover-bg);}" +
     ".sw-icon-btn:disabled{opacity:0.5;cursor:default;}" +
+    ".sw-pair{display:flex;flex-direction:column;gap:0.3rem;}" +
+    ".sw-sas{font-family:monospace;font-size:13px;letter-spacing:0.08em;color:var(--popup-accent);font-weight:500;}" +
     ".sw-history{position:relative;flex:1 1 auto;min-height:5rem;overflow-y:auto;border:1px solid var(--popup-border-subtle);border-radius:0.25rem;padding:0.4rem;}" +
     ".sw-msg{margin-bottom:0.6rem;}" +
     ".sw-msg-meta{display:flex;align-items:baseline;gap:0.5rem;margin-bottom:0.1rem;flex-wrap:wrap;}" +
@@ -750,8 +1013,8 @@ function atBottom(el: HTMLElement): boolean {
     return el.scrollHeight - el.scrollTop - el.clientHeight <= SCROLL_BOTTOM_THRESHOLD_PX;
 }
 
-function setDeriving(v: boolean): void {
-    deriving = v;
+function setBusy(v: boolean): void {
+    busy = v;
     updateControlsEnabled();
 }
 
@@ -759,18 +1022,16 @@ function updateControlsEnabled(): void {
     if (!ui) return;
     const hasContact = activeContactName !== null && contacts.has(activeContactName);
     const c = hasContact ? contacts.get(activeContactName as string) || null : null;
-    const hasKey = !!(c && c.aesKey);
-    // przy wylaczonym szyfrowaniu wysylka idzie jawnie - klucz nie jest wymagany
+    const paired = !!(c && c.machine.session.active);
+    // przy wylaczonym szyfrowaniu wysylka idzie jawnie - parowanie nie wymagane
     const encOn = c ? c.encryptOut : true;
-    const canSend = hasContact && !deriving && (hasKey || !encOn);
-    ui.keyInput.disabled = !hasContact || deriving;
-    ui.keyToggleBtn.disabled = !hasContact;
+    const canSend = hasContact && !busy && (paired || !encOn);
     ui.sendBtn.disabled = !canSend;
     ui.textarea.disabled = !canSend;
-    ui.clearBtn.disabled = !hasContact || !hasKey || deriving;
+    ui.clearBtn.disabled = !hasContact || !paired || busy;
     ui.delBtn.disabled = !hasContact;
-    ui.addBtn.disabled = deriving;
-    ui.encryptCheck.disabled = !hasContact || deriving;
+    ui.addBtn.disabled = busy;
+    ui.encryptCheck.disabled = !hasContact || busy;
 }
 
 // ---------------------------------------------------------------------------
@@ -932,14 +1193,6 @@ function applyScrollForActive(): void {
     if (atBottom(ui.history)) c.unseenCount = 0;
 }
 
-function renderActiveKey(): void {
-    if (!ui) return;
-    const c = activeContactName !== null ? contacts.get(activeContactName) || null : null;
-    ui.keyInput.value = c ? c.passphrase : "";
-    ui.keyInput.type = "password";
-    ui.keyToggleBtn.textContent = "pokaz";
-}
-
 // Stan checkboxa "Szyfruj szepty" zawsze z aktywnego kontaktu (RAM-only,
 // domyslnie ON) - przy braku kontaktu pokazuje domyslne ON.
 function renderEncryptToggle(): void {
@@ -948,11 +1201,291 @@ function renderEncryptToggle(): void {
     ui.encryptCheck.checked = c ? c.encryptOut : true;
 }
 
+// ---------------------------------------------------------------------------
+// Strefa parowania (WIRE-v2): Sparuj / Akceptuj / SAS / Usun / Reset
+// ---------------------------------------------------------------------------
+
+function activeContact(): Contact | null {
+    if (activeContactName === null) return null;
+    return contacts.get(activeContactName) || null;
+}
+
+function pairTooltip(state: string): string {
+    if (state === "sparowany") {
+        return "Ponowne parowanie (re-pair): nowa para kluczy, weryfikacja SAS od nowa";
+    }
+    if (state === "oczekuje") {
+        return "Wyslij kolejna oferte (poprzednia czeka na akceptacje)";
+    }
+    return "Wyslij oferte parowania do rozmowcy";
+}
+
+// Czy silnik pozwolilby teraz na Akceptuj (regula LO-priority przy
+// skrzyzowanych ofertach liczona tak samo jak w silniku)
+function canAcceptOffer(c: Contact): boolean {
+    const m = c.machine;
+    if (!m.incoming) return false;
+    if (m.state === "oczekuje" && m.pendingCount > 0) {
+        const own = m.pending[m.pending.length - 1].pub;
+        return compareBytes(own, m.incoming) > 0;
+    }
+    return true;
+}
+
+function refreshPairUi(c: Contact): void {
+    if (!isWindowOpen() || !ui || !isActiveContact(c)) return;
+    renderPairZone();
+    updateControlsEnabled();
+}
+
+function renderPairZone(): void {
+    if (!ui) return;
+    ui.pairHost.replaceChildren();
+    const c = activeContact();
+    if (!c) return;
+    const m = c.machine;
+
+    const wrap = document.createElement("div");
+    wrap.className = "sw-pair";
+
+    const row = document.createElement("div");
+    row.className = "sw-row";
+
+    const pairBtn = makeButton("sw-btn", "Sparuj", pairTooltip(m.state));
+    pairBtn.addEventListener("click", () => {
+        void doPairClick();
+    });
+    row.appendChild(pairBtn);
+
+    if (canAcceptOffer(c)) {
+        const acceptBtn = makeButton("sw-btn", "Akceptuj", "Akceptuj otrzymana oferte parowania");
+        acceptBtn.addEventListener("click", () => {
+            void doAcceptClick();
+        });
+        row.appendChild(acceptBtn);
+    }
+
+    if (m.state === "sparowany") {
+        const unpairBtn = makeButton(
+            "sw-icon-btn",
+            "Usun parowanie",
+            "Kasuje klucze po obu stronach (wysyla zaszyfrowany UNPAIR)"
+        );
+        unpairBtn.addEventListener("click", () => {
+            void doUnpairClick();
+        });
+        row.appendChild(unpairBtn);
+    }
+
+    const resetBtn = makeButton(
+        "sw-icon-btn",
+        "Powiadom o resecie",
+        "Sciezka desync: jawny RESET_NOTIFY do rozmowcy + lokalne skasowanie stanu kontaktu"
+    );
+    resetBtn.addEventListener("click", () => {
+        void doResetNotifyClick();
+    });
+    row.appendChild(resetBtn);
+
+    const info = document.createElement("div");
+    info.className = "sw-inline-text";
+    if (m.state === "sparowany" && m.fp8) {
+        const verifyBtn = m.verified
+            ? null
+            : makeButton(
+                  "sw-icon-btn",
+                  "Zweryfikowano",
+                  "Potwierdz, ze kody SAS zgadzaja sie u obu stron (porownane poza gra)"
+              );
+        if (verifyBtn) {
+            verifyBtn.addEventListener("click", () => {
+                doVerifyClick();
+            });
+            row.appendChild(verifyBtn);
+        }
+        const sas = document.createElement("span");
+        sas.className = "sw-sas";
+        sas.textContent = "SAS: " + sasFromFp8(m.fp8);
+        info.appendChild(sas);
+        info.appendChild(
+            document.createTextNode(m.verified ? " (zweryfikowano)" : " - porownaj z rozmowca poza gra")
+        );
+        wrap.appendChild(row);
+        wrap.appendChild(info);
+    } else if (m.state === "oczekuje") {
+        info.textContent = "Oczekuje na akceptacje oferty...";
+        wrap.appendChild(row);
+        wrap.appendChild(info);
+    } else if (m.incoming) {
+        info.textContent = "Otrzymano oferte parowania - kliknij Akceptuj";
+        wrap.appendChild(row);
+        wrap.appendChild(info);
+    } else {
+        wrap.appendChild(row);
+    }
+
+    ui.pairHost.appendChild(wrap);
+}
+
+// ---------------------------------------------------------------------------
+// Akcje parowania (kliki -> jedyny zrodlo ramek na drut; silnik sam z siebie
+// nigdy nic nie wysyla)
+// ---------------------------------------------------------------------------
+
+async function doPairClick(): Promise<void> {
+    if (!apiRef) return;
+    const c = activeContact();
+    if (!c) return;
+    if (!hasSubtle()) {
+        setStatus("Brak dostepnego szyfrowania w przegladarce", "error");
+        return;
+    }
+    setBusy(true);
+    try {
+        stirEntropy("pair");
+        let frame: Uint8Array;
+        try {
+            frame = c.machine.clickPair().frame;
+        } catch (err) {
+            console.error("secret_whisper keygen error:", err);
+            setStatus("Za malo entropii - popisz w grze i sprobuj ponownie", "error");
+            return;
+        }
+        controlEcho.register("AAA", { kind: "pair", contactName: c.name });
+        const r = await sendFrameLines(c.dative, frame, "AAA");
+        if (!r.ok) {
+            setStatus(r.reason || "Blad wysylki", "error");
+            return;
+        }
+        appendHistory(c, {
+            ts: Date.now(),
+            dir: "info",
+            kind: "info",
+            text: "Wyslano oferte parowania do " + c.name,
+        });
+        setStatus("Wyslano oferte parowania - czekaj na akceptacje", "info");
+        renderPairZone();
+    } finally {
+        setBusy(false);
+    }
+}
+
+async function doAcceptClick(): Promise<void> {
+    if (!apiRef) return;
+    const c = activeContact();
+    if (!c) return;
+    if (!hasSubtle()) {
+        setStatus("Brak dostepnego szyfrowania w przegladarce", "error");
+        return;
+    }
+    setBusy(true);
+    try {
+        stirEntropy("accept");
+        let r: { ok: true; frame: Uint8Array } | { ok: false; reason: string };
+        try {
+            r = await c.machine.clickAccept();
+        } catch (err) {
+            console.error("secret_whisper keygen error:", err);
+            setStatus("Za malo entropii - popisz w grze i sprobuj ponownie", "error");
+            return;
+        }
+        if (!r.ok) {
+            setStatus(r.reason, "error");
+            return;
+        }
+        controlEcho.register("AAA", { kind: "pair", contactName: c.name });
+        const sent = await sendFrameLines(c.dative, r.frame, "AAA");
+        if (!sent.ok) {
+            setStatus(sent.reason || "Blad wysylki", "error");
+            return;
+        }
+        appendHistory(c, {
+            ts: Date.now(),
+            dir: "info",
+            kind: "success",
+            text: "Sparowano z " + c.name + " - porownaj kody SAS",
+        });
+        setStatus("Sparowano - porownaj kody SAS z rozmowca", "success");
+        renderPairZone();
+    } finally {
+        setBusy(false);
+    }
+}
+
+async function doUnpairClick(): Promise<void> {
+    if (!apiRef) return;
+    const c = activeContact();
+    if (!c) return;
+    setBusy(true);
+    try {
+        stirEntropy("unpair");
+        // ramka UNPAIR szyfrowana PRZED skasowaniem kluczy - inwariant 5.5
+        // wymuszony przez silnik (clickUnpair: seal, dopiero potem teardown)
+        const frame = await c.machine.clickUnpair();
+        if (frame) {
+            const msgId = msgIdOfMsgFrame(frame);
+            controlEcho.register(msgId, { kind: "unpair", contactName: c.name });
+            const r = await sendFrameLines(c.dative, frame, msgId);
+            if (!r.ok) {
+                setStatus(r.reason || "Blad wysylki", "error");
+                renderPairZone();
+                return;
+            }
+        }
+        appendHistory(c, {
+            ts: Date.now(),
+            dir: "info",
+            kind: "info",
+            text: "Parowanie usuniete - klucze sesji skasowane",
+        });
+        setStatus("Parowanie usuniete", "info");
+        renderPairZone();
+    } finally {
+        setBusy(false);
+    }
+}
+
+async function doResetNotifyClick(): Promise<void> {
+    if (!apiRef) return;
+    const c = activeContact();
+    if (!c) return;
+    setBusy(true);
+    try {
+        stirEntropy("reset");
+        const frame = c.machine.clickResetNotify();
+        controlEcho.register("AAA", { kind: "reset", contactName: c.name });
+        const r = await sendFrameLines(c.dative, frame, "AAA");
+        if (!r.ok) {
+            setStatus(r.reason || "Blad wysylki", "error");
+            renderPairZone();
+            return;
+        }
+        appendHistory(c, {
+            ts: Date.now(),
+            dir: "info",
+            kind: "info",
+            text: "Wyslano powiadomienie o resecie - sparuj ponownie",
+        });
+        setStatus("Wyslano powiadomienie o resecie", "info");
+        renderPairZone();
+    } finally {
+        setBusy(false);
+    }
+}
+
+function doVerifyClick(): void {
+    const c = activeContact();
+    if (!c) return;
+    c.machine.markVerified();
+    setStatus("Kontakt oznaczony jako zweryfikowany", "success");
+    renderPairZone();
+}
+
 function renderAll(): void {
     if (!ui) return;
     renderContactsSelect();
     renderHistory();
-    renderActiveKey();
+    renderPairZone();
     renderEncryptToggle();
     renderUnreadLead();
     renderNewBelow();
@@ -1026,7 +1559,7 @@ function switchTo(name: string): void {
     if (!ui) return;
     renderContactsSelect();
     renderHistory();
-    renderActiveKey();
+    renderPairZone();
     renderEncryptToggle();
     applyScrollForActive();
     renderUnreadLead();
@@ -1040,61 +1573,11 @@ function renderEmptyState(): void {
     if (!ui) return;
     renderContactsSelect();
     renderHistory();
-    ui.keyInput.value = "";
+    ui.pairHost.replaceChildren();
     renderUnreadLead();
     renderNewBelow();
     updateControlsEnabled();
     setStatus("Brak kontaktow - dodaj kontakt przyciskiem +");
-}
-
-// ---------------------------------------------------------------------------
-// Key handling
-// ---------------------------------------------------------------------------
-
-async function applyKey(c: Contact, raw: string): Promise<void> {
-    if (c.aesKey && c.passphrase === raw) return;
-    c.passphrase = raw;
-
-    if (trimEdges(raw) === "") {
-        c.aesKey = null;
-        c.fingerprint = null;
-        setStatus("");
-        updateControlsEnabled();
-        return;
-    }
-
-    if (!hasSubtle()) {
-        c.aesKey = null;
-        c.fingerprint = null;
-        setStatus("Brak dostepnego szyfrowania w przegladarce", "error");
-        updateControlsEnabled();
-        return;
-    }
-
-    setDeriving(true);
-    setStatus("Wyprowadzam klucz...", "info");
-    try {
-        const result = await deriveKeyMaterial(raw);
-        for (const other of contacts.values()) {
-            if (other.name !== c.name && other.fingerprint === result.fingerprint) {
-                c.aesKey = null;
-                c.fingerprint = null;
-                setStatus("To haslo jest juz uzyte dla kontaktu: " + other.name, "error");
-                setDeriving(false);
-                return;
-            }
-        }
-        c.aesKey = result.aesKey;
-        c.fingerprint = result.fingerprint;
-        setStatus("Klucz ustawiony", "success");
-    } catch (err) {
-        console.error("secret_whisper key error:", err);
-        c.aesKey = null;
-        c.fingerprint = null;
-        setStatus("Blad wyprowadzania klucza", "error");
-    } finally {
-        setDeriving(false);
-    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1275,6 +1758,7 @@ function confirmDeleteContact(): void {
         return;
     }
     const name = activeContactName;
+    deleteMachineSnapshot(name);
     contacts.delete(name);
     saveContacts();
     cancelInline();
@@ -1290,7 +1774,7 @@ async function runWipe(): Promise<void> {
     cancelInline();
     if (!apiRef || activeContactName === null) return;
     const c = contacts.get(activeContactName);
-    if (!c || !c.aesKey) return;
+    if (!c || !c.machine.session.active) return;
 
     c.history = [];
     c.unseenCount = 0;
@@ -1302,15 +1786,16 @@ async function runWipe(): Promise<void> {
     }
     setStatus("Wyslano zadanie wyczyszczenia do rozmowcy...", "info");
 
-    const reqId = makeReqId();
-
     try {
-        const inner = buildReqInner(INNER_WIPE, reqId);
+        const sealed = await c.machine.session.seal(buildWipeHistoryInner());
+        if (!sealed.ok) {
+            setStatus(sealed.reason || "Blad wysylki zadania", "error");
+            return;
+        }
+        const msgId = msgIdOfMsgFrame(sealed.frame);
         // echo serwera dopiero status "dostarczone" - sledzenie w controlEcho
-        const r = await sendEncrypted(apiRef, c.dative, inner, c.aesKey, {
-            kind: "wipe",
-            contactName: c.name,
-        });
+        controlEcho.register(msgId, { kind: "wipe", contactName: c.name });
+        const r = await sendFrameLines(c.dative, sealed.frame, msgId);
         if (!r.ok) {
             setStatus(r.reason || "Blad wysylki zadania", "error");
         }
@@ -1333,7 +1818,7 @@ async function sendText(): Promise<void> {
 
     if (!c.encryptOut) {
         // checkbox OFF: jawny szept przez gre (bez tunelu, bez markera);
-        // klucz nie jest wymagany, statusu dostarczenia nie sledzimy
+        // parowanie nie jest wymagane, statusu dostarczenia nie sledzimy
         try {
             await apiRef.command.send(whisperCommand(c.dative, m), false);
         } catch (err) {
@@ -1346,7 +1831,7 @@ async function sendText(): Promise<void> {
         if (isWindowOpen() && ui) {
             renderHistory();
             scrollHistoryToBottom();
-            c.scrollTop = ui.history.scrollTop;
+            c.scrollTop = ui.history.scrollHeight;
             renderUnreadLead();
             renderNewBelow();
             renderContactsSelect();
@@ -1356,50 +1841,59 @@ async function sendText(): Promise<void> {
         return;
     }
 
-    if (!c.aesKey) {
-        setStatus("Wpisz klucz", "error");
+    if (!c.machine.session.active) {
+        setStatus("Brak parowania - kliknij Sparuj", "error");
         return;
     }
 
-    const inner = buildTextInner(m);
-    let result: { ok: boolean; reason?: string; msgId?: string };
+    const body = new TextEncoder().encode(m);
+    const inner = new Uint8Array(1 + body.length);
+    inner[0] = INNER2_TEXT;
+    inner.set(body, 1);
+
+    let sealed: { ok: true; frame: Uint8Array } | { ok: false; reason: string };
     try {
-        result = await sendEncrypted(apiRef, c.dative, inner, c.aesKey, null);
+        sealed = await c.machine.session.seal(inner);
     } catch (err) {
-        console.error("secret_whisper sendText error:", err);
-        setStatus("Blad wysylki", "error");
+        console.error("secret_whisper seal error:", err);
+        setStatus("Blad szyfrowania", "error");
         return;
     }
+    if (!sealed.ok) {
+        setStatus(sealed.reason || "Blad szyfrowania", "error");
+        return;
+    }
+
+    const msgId = msgIdOfMsgFrame(sealed.frame);
+    const result = await sendFrameLines(c.dative, sealed.frame, msgId);
     if (!result.ok) {
         setStatus(result.reason || "Blad wysylki", "error");
         return;
     }
+    stirEntropy("send");
 
     const entry: HistoryEntry = { ts: Date.now(), dir: "out", text: m, status: "pending" };
     pushCapped(c.history, entry, HISTORY_CAP);
-    if (result.msgId) {
-        const msgId = result.msgId;
-        const contactName = c.name;
-        const timer = window.setTimeout(() => {
-            const p = pendingSends.get(msgId);
-            if (!p) return;
-            pendingSends.delete(msgId);
-            p.entry.status = "failed";
-            const open = isWindowOpen();
-            if (open && ui && activeContactName === p.contactName) {
-                renderHistory();
-            } else {
-                const ac = contacts.get(p.contactName);
-                if (ac) ac.unseenCount += 1;
-            }
-            if (open && ui) {
-                renderUnreadLead();
-                renderNewBelow();
-                renderContactsSelect();
-            }
-        }, SEND_ECHO_TIMEOUT_MS);
-        pendingSends.set(msgId, { contactName: contactName, entry: entry, timer: timer });
-    }
+    const contactName = c.name;
+    const timer = window.setTimeout(() => {
+        const p = pendingSends.get(msgId);
+        if (!p) return;
+        pendingSends.delete(msgId);
+        p.entry.status = "failed";
+        const open = isWindowOpen();
+        if (open && ui && activeContactName === p.contactName) {
+            renderHistory();
+        } else {
+            const ac = contacts.get(p.contactName);
+            if (ac) ac.unseenCount += 1;
+        }
+        if (open && ui) {
+            renderUnreadLead();
+            renderNewBelow();
+            renderContactsSelect();
+        }
+    }, SEND_ECHO_TIMEOUT_MS);
+    pendingSends.set(msgId, { contactName: contactName, entry: entry, timer: timer });
 
     c.unseenCount = 0;
     if (isWindowOpen() && ui) {
@@ -1452,20 +1946,8 @@ function buildContent(): HTMLElement {
 
     const contactInlineHost = document.createElement("div");
 
-    // Row 2: key
-    const keyRow = document.createElement("div");
-    keyRow.className = "sw-row";
-
-    const keyInput = document.createElement("input");
-    keyInput.type = "password";
-    keyInput.className = "sw-input sw-grow";
-    keyInput.placeholder = "Klucz sesyjny";
-    keyInput.autocomplete = "off";
-
-    const keyToggleBtn = makeButton("sw-icon-btn", "pokaz", "Pokaz/ukryj klucz");
-
-    keyRow.appendChild(keyInput);
-    keyRow.appendChild(keyToggleBtn);
+    // Row 2: strefa parowania (Sparuj / Akceptuj / SAS / Usun / Reset)
+    const pairHost = document.createElement("div");
 
     // Row 3: history
     const history = document.createElement("div");
@@ -1548,7 +2030,7 @@ function buildContent(): HTMLElement {
 
     root.appendChild(contactRow);
     root.appendChild(contactInlineHost);
-    root.appendChild(keyRow);
+    root.appendChild(pairHost);
     root.appendChild(history);
     root.appendChild(textarea);
     root.appendChild(sendRow);
@@ -1563,8 +2045,7 @@ function buildContent(): HTMLElement {
         addBtn: addBtn,
         delBtn: delBtn,
         contactInlineHost: contactInlineHost,
-        keyInput: keyInput,
-        keyToggleBtn: keyToggleBtn,
+        pairHost: pairHost,
         history: history,
         newBelow: newBelow,
         newBelowCount: newBelowCount,
@@ -1590,33 +2071,6 @@ function buildContent(): HTMLElement {
     delBtn.addEventListener("click", () => {
         if (activeContactName === null) return;
         enterInline("confirmDelete");
-    });
-
-    keyToggleBtn.addEventListener("click", () => {
-        if (!ui) return;
-        if (ui.keyInput.type === "password") {
-            ui.keyInput.type = "text";
-            ui.keyToggleBtn.textContent = "ukryj";
-        } else {
-            ui.keyInput.type = "password";
-            ui.keyToggleBtn.textContent = "pokaz";
-        }
-    });
-
-    keyInput.addEventListener("change", () => {
-        if (!ui || activeContactName === null) return;
-        const c = contacts.get(activeContactName);
-        if (!c) return;
-        void applyKey(c, ui.keyInput.value);
-    });
-    keyInput.addEventListener("keydown", (ev: KeyboardEvent) => {
-        if (ev.key === "Enter") {
-            ev.preventDefault();
-            if (!ui || activeContactName === null) return;
-            const c = contacts.get(activeContactName);
-            if (!c) return;
-            void applyKey(c, ui.keyInput.value);
-        }
     });
 
     history.addEventListener("scroll", () => {
@@ -1670,7 +2124,7 @@ function buildContent(): HTMLElement {
     clearBtn.addEventListener("click", () => {
         if (activeContactName === null) return;
         const c = contacts.get(activeContactName);
-        if (!c || !c.aesKey) return;
+        if (!c || !c.machine.session.active) return;
         enterInline("confirmWipe");
     });
 
@@ -1706,6 +2160,14 @@ function togglePopup(): void {
 export async function init(api: PluginApi): Promise<PluginInfo> {
     apiRef = api;
     enterSends = loadEnterSends();
+
+    entropyPool = new EntropyPool2({
+        persist: persistEntropySnapshot,
+        snapshot: loadEntropySnapshot(),
+    });
+    keygenAsync = makeKeygen2({ randomBytes: randomBytesCsprng, pool: entropyPool });
+    void refillSpareKeyPair();
+
     loadContacts();
     if (activeContactName === null && contacts.size > 0) {
         const first = contacts.keys().next();
@@ -1811,11 +2273,15 @@ export async function destroy(): Promise<void> {
         // ignore
     }
 
-    inflightMsgIds.clear();
+    // stan silnika NIE jest kasowany - snapshoty w localStorage pozwalaja
+    // wznowic sesje po restarcie klienta (pkt. 11)
     contacts.clear();
     activeContactName = null;
     ui = null;
     inlineMode = null;
-    deriving = false;
+    busy = false;
+    entropyPool = null;
+    keygenAsync = null;
+    spareKeyPair = null;
     apiRef = null;
 }

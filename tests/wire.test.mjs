@@ -5,18 +5,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
     ALPHA,
-    INNER_TEXT,
-    INNER_WIPE,
-    MARKER,
     MAX_PARTS,
     Reassembler,
     base32Decode,
     base32Encode,
-    buildReqInner,
-    buildTextInner,
     dec2,
     enc2,
-    matchSecretHeader,
     stripNonAlpha,
 } from "../wire.js";
 
@@ -47,43 +41,6 @@ test("enc2/dec2 granice zakresu", () => {
 
 test("stripNonAlpha: upper + tylko A-Z2-7", () => {
     assert.equal(stripNonAlpha("ab c!2-7xyz"), "ABC27XYZ");
-});
-
-test("matchSecretHeader: poprawna linia fragmentu", () => {
-    const frag = "ABCXYZ";
-    const line = `  ${MARKER}qWe${enc2(3)}${enc2(7)}${frag.toLowerCase()} `;
-    const h = matchSecretHeader(line);
-    assert.equal(h.kind, "ok");
-    assert.equal(h.msgId, "QWE");
-    assert.equal(h.partIdx, 3);
-    assert.equal(h.partCount, 7);
-    assert.equal(h.fragment, frag);
-});
-
-test("matchSecretHeader: linie bez markera i zdeformowane", () => {
-    assert.equal(matchSecretHeader("zwykly szept").kind, "none");
-    assert.equal(matchSecretHeader("").kind, "none");
-    // marker ale za krotko
-    assert.equal(matchSecretHeader(MARKER + "AB").kind, "invalid");
-    // partIdx poza partCount
-    assert.equal(matchSecretHeader(MARKER + "ABC" + enc2(5) + enc2(2) + "XX").kind, "invalid");
-    // partCount 0 i ponad MAX_PARTS
-    assert.equal(matchSecretHeader(MARKER + "ABC" + enc2(1) + enc2(0) + "XX").kind, "invalid");
-    assert.equal(matchSecretHeader(MARKER + "ABC" + enc2(1) + enc2(MAX_PARTS + 1) + "XX").kind, "invalid");
-});
-
-test("buildTextInner: bajt typu + utf8", () => {
-    const inner = buildTextInner("hej zażółć");
-    assert.equal(inner[0], INNER_TEXT);
-    assert.equal(new TextDecoder().decode(inner.slice(1)), "hej zażółć");
-});
-
-test("buildReqInner: 5 bajtow, typ + reqId", () => {
-    const reqId = new Uint8Array([9, 8, 7, 6]);
-    const inner = buildReqInner(INNER_WIPE, reqId);
-    assert.equal(inner.length, 5);
-    assert.equal(inner[0], INNER_WIPE);
-    assert.deepEqual([...inner.slice(1)], [9, 8, 7, 6]);
 });
 
 function makeReassembler(overrides = {}) {

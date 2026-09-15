@@ -24,7 +24,6 @@ import {
     parseFrame2,
     armorPayload,
     matchHeader2,
-    buildTextInner,
     base32Decode,
     hkdfExtract2,
     hkdfExpand2,
@@ -35,6 +34,17 @@ import {
     encryptMsg2,
     decryptMsg2,
 } from "../wire.js";
+
+// Lokalny builder ramki tekstowej v2: [INNER2_TEXT(0x00), ...utf8]
+// (po czystym cieciu v1 wire.js nie eksportuje juz buildera tekstu).
+function textInner(text) {
+    const body = new TextEncoder().encode(text);
+    const inner = new Uint8Array(1 + body.length);
+    inner[0] = 0x00;
+    inner.set(body, 1);
+    return inner;
+}
+
 
 function hex(s) {
     const b = new Uint8Array(s.length / 2);
@@ -327,7 +337,7 @@ test("aadFromCounter2: 0x02 || 0x03 || licznik 8B BE", () => {
 const TV5_CTTAG = "34430cd38e1dbf0ba96bb60b429cd99a180c09330b06f5b6af2d0e1fa0ba048f8227765779111510106ef0";
 
 test("TV-5: encryptMsg2(kLO2HI, 7, TEXT zazolc) bit w bit", async () => {
-    const inner = buildTextInner("zażółć gęślą jaźń");
+    const inner = textInner("zażółć gęślą jaźń");
     assert.equal(hexs(inner), "007a61c5bcc3b3c582c4872067c499c59b6cc485206a61c5bac584",
         "kotwica: ramka wewnetrzna UTF-8");
     const ctTag = await encryptMsg2(hex(TV3_KLO2HI), 7, inner);
@@ -335,7 +345,7 @@ test("TV-5: encryptMsg2(kLO2HI, 7, TEXT zazolc) bit w bit", async () => {
 });
 
 test("TV-5: decryptMsg2 odzyskuje plaintext (roundtrip UTF-8)", async () => {
-    const inner = buildTextInner("zażółć gęślą jaźń");
+    const inner = textInner("zażółć gęślą jaźń");
     const ctTag = await encryptMsg2(hex(TV3_KLO2HI), 7, inner);
     assert.equal(hexs(ctTag), TV5_CTTAG);
     const pt = await decryptMsg2(hex(TV3_KLO2HI), 7, ctTag);
@@ -347,7 +357,7 @@ test("TV-5: decryptMsg2 odzyskuje plaintext (roundtrip UTF-8)", async () => {
 test("TV-5: end-to-end A->B po drucie (armor -> parse -> decrypt)", async () => {
     const keysA = await deriveSessionKeys2(hex(TV2_PRIVA), hex(TV2_PUBA), hex(TV2_PUBB));
     const keysB = await deriveSessionKeys2(hex(TV2_PRIVB), hex(TV2_PUBB), hex(TV2_PUBA));
-    const inner = buildTextInner("zażółć gęślą jaźń");
+    const inner = textInner("zażółć gęślą jaźń");
     const ctTag = await encryptMsg2(keysA.kSend, 7, inner);
     const lines = armorPayload(buildMsgFrame(7, ctTag), msgIdFromCounter(7));
     assert.equal(lines[0],
@@ -365,7 +375,7 @@ test("TV-5: end-to-end A->B po drucie (armor -> parse -> decrypt)", async () => 
 // --- odmowa deszyfracji (sciezki desync z pkt. 5.6/12) ---
 
 test("decryptMsg2: zly licznik / zly klucz / uszkodzony tag -> null", async () => {
-    const inner = buildTextInner("tajne");
+    const inner = textInner("tajne");
     const ctTag = await encryptMsg2(hex(TV3_KLO2HI), 7, inner);
 
     assert.equal(await decryptMsg2(hex(TV3_KLO2HI), 8, ctTag), null, "zly licznik (inny nonce+AAD)");
@@ -434,25 +444,25 @@ async function makeSessionPair() {
 
 test("seal: licznik od 0, zapis PRZED wyslaniem (persist widzi nextSend)", async () => {
     const { a, persistA } = await makeSessionPair();
-    const r0 = await a.seal(buildTextInner("zero"));
+    const r0 = await a.seal(textInner("zero"));
     assert.equal(r0.ok, true);
     assert.equal(parseFrame2(r0.frame).counter, 0);
     assert.equal(persistA.calls.length, 1);
     assert.equal(persistA.calls[0].nextSend, 1, "zapis stanu nastapil zanim ramka powstala");
-    const r1 = await a.seal(buildTextInner("jeden"));
+    const r1 = await a.seal(textInner("jeden"));
     assert.equal(parseFrame2(r1.frame).counter, 1);
     assert.equal(persistA.calls[1].nextSend, 2);
 });
 
 test("seal: awaria zapisu PRZERYWA wysylke, licznik nie zuzyty", async () => {
     const { a, b, persistA } = await makeSessionPair();
-    await a.seal(buildTextInner("zero"));
+    await a.seal(textInner("zero"));
     persistA.setFail(true);
-    const r = await a.seal(buildTextInner("jeden"));
+    const r = await a.seal(textInner("jeden"));
     assert.equal(r.ok, false);
     assert.match(r.reason, /zapis/i);
     persistA.setFail(false);
-    const r2 = await a.seal(buildTextInner("jeden-retry"));
+    const r2 = await a.seal(textInner("jeden-retry"));
     assert.equal(parseFrame2(r2.frame).counter, 1, "ponowiona wysylka bierze ten sam, nieuzyty licznik");
     // i ramka deszyfruje sie u B
     const opened = await b.open(r2.frame);
@@ -465,7 +475,7 @@ test("seal: odmowa przy przepelnieniu licznika (limit implementacji 2^53)", asyn
         kSend: keysA.kSend, kRecv: keysA.kRecv,
         nextSend: Number.MAX_SAFE_INTEGER, persist: () => true,
     });
-    const r = await s.seal(buildTextInner("x"));
+    const r = await s.seal(textInner("x"));
     assert.equal(r.ok, false);
     assert.match(r.reason, /licznik/i);
 });
@@ -473,7 +483,7 @@ test("seal: odmowa przy przepelnieniu licznika (limit implementacji 2^53)", asyn
 test("open: tylko licznik > ostatnio zaakceptowany; dziura legalna; replay/dup odrzucony", async () => {
     const { a, b } = await makeSessionPair();
     const frames = [];
-    for (let i = 0; i < 5; i++) frames.push((await b.seal(buildTextInner("m" + i))).frame);
+    for (let i = 0; i < 5; i++) frames.push((await b.seal(textInner("m" + i))).frame);
     assert.equal((await a.open(frames[0])).kind, "ok");
     assert.equal((await a.open(frames[1])).kind, "ok");
     assert.equal((await a.open(frames[1])).kind, "dup", "duplikat");
@@ -484,7 +494,7 @@ test("open: tylko licznik > ostatnio zaakceptowany; dziura legalna; replay/dup o
 
 test("open: recv_counter persistowany po akceptacji", async () => {
     const { a, b, persistA } = await makeSessionPair();
-    const f = (await b.seal(buildTextInner("m"))).frame;
+    const f = (await b.seal(textInner("m"))).frame;
     await a.open(f);
     const last = persistA.calls[persistA.calls.length - 1];
     assert.equal(last.lastRecv, 0);
@@ -493,14 +503,14 @@ test("open: recv_counter persistowany po akceptacji", async () => {
 test("open: zla ramka / uszkodzony tag -> badtag (sciezka desync)", async () => {
     const { a, b } = await makeSessionPair();
     assert.equal((await a.open(new Uint8Array([0x01, 2, 3]))).kind, "badframe", "nie-MSG");
-    const f = (await b.seal(buildTextInner("m"))).frame.slice();
+    const f = (await b.seal(textInner("m"))).frame.slice();
     f[f.length - 1] ^= 1;
     assert.equal((await a.open(f)).kind, "badtag");
 });
 
 test("roundtrip obu kierunkow: tekst i ramki kontrolne", async () => {
     const { a, b } = await makeSessionPair();
-    const f1 = (await a.seal(buildTextInner("zażółć gęślą jaźń"))).frame;
+    const f1 = (await a.seal(textInner("zażółć gęślą jaźń"))).frame;
     const o1 = await b.open(f1);
     assert.equal(new TextDecoder().decode(o1.inner.slice(1)), "zażółć gęślą jaźń");
     const f2 = (await b.seal(buildWipeHistoryInner())).frame;
@@ -510,13 +520,13 @@ test("roundtrip obu kierunkow: tekst i ramki kontrolne", async () => {
 
 test("restart: sesja odtworzona ze snapshotu kontynuuje liczniki", async () => {
     const { a, b, persistA } = await makeSessionPair();
-    await a.seal(buildTextInner("zero"));
+    await a.seal(textInner("zero"));
     const snap = persistA.calls[persistA.calls.length - 1];
     const a2 = new Session2({
         kSend: snap.kSend, kRecv: snap.kRecv, nextSend: snap.nextSend, lastRecv: snap.lastRecv,
         persist: () => true,
     });
-    const r = await a2.seal(buildTextInner("po restarcie"));
+    const r = await a2.seal(textInner("po restarcie"));
     assert.equal(parseFrame2(r.frame).counter, 1, "brak reuse licznika po restarcie");
     assert.equal((await b.open(r.frame)).kind, "ok");
 });
@@ -537,8 +547,8 @@ async function deriveAltKeys() {
 test("grace: rekey — stary odbiorczy zyje do 120 s, potem badtag", async () => {
     const { a, b, timersB } = await makeSessionPair();
     // wiadomosci "w locie" zaszyfrowane STARYM kluczem A
-    const inFlight0 = (await a.seal(buildTextInner("stary-0"))).frame;
-    const inFlight1 = (await a.seal(buildTextInner("stary-1"))).frame;
+    const inFlight0 = (await a.seal(textInner("stary-0"))).frame;
+    const inFlight1 = (await a.seal(textInner("stary-1"))).frame;
     // B robi rekey na nowe klucze (jak po re-pair)
     const alt = await deriveAltKeys();
     b.rekey(alt.b.kSend, alt.b.kRecv);
@@ -555,12 +565,12 @@ test("grace: rekey — stary odbiorczy zyje do 120 s, potem badtag", async () =>
 
 test("grace: glebokosc 1 — druga rotacja zabija pierwszy klucz grace", async () => {
     const { a, b } = await makeSessionPair();
-    const old1 = (await a.seal(buildTextInner("klucze-1"))).frame;
+    const old1 = (await a.seal(textInner("klucze-1"))).frame;
     const alt = await deriveAltKeys();
     b.rekey(alt.b.kSend, alt.b.kRecv);
     // A tez przechodzi na klucze 2 i wysyla
     a.rekey(alt.a.kSend, alt.a.kRecv);
-    const mid = (await a.seal(buildTextInner("klucze-2"))).frame;
+    const mid = (await a.seal(textInner("klucze-2"))).frame;
     // trzecia para: B rotuje jeszcze raz
     const privB3 = createHash("sha256").update("secret_whisper v2 test scalar B3").digest();
     const pubB3 = x25519Base(privB3);
@@ -575,9 +585,9 @@ test("grace: glebokosc 1 — druga rotacja zabija pierwszy klucz grace", async (
 
 test("grace: wlasny licznik monotoniczny (replay na grace odrzucony)", async () => {
     const { a, b } = await makeSessionPair();
-    const f0 = (await a.seal(buildTextInner("s0"))).frame;
-    const f1 = (await a.seal(buildTextInner("s1"))).frame;
-    const f2 = (await a.seal(buildTextInner("s2"))).frame;
+    const f0 = (await a.seal(textInner("s0"))).frame;
+    const f1 = (await a.seal(textInner("s1"))).frame;
+    const f2 = (await a.seal(textInner("s2"))).frame;
     await b.open(f0);
     await b.open(f1);
     const alt = await deriveAltKeys();
@@ -594,7 +604,7 @@ test("inwariant 5.5: po retireKeys nie da sie juz nic wyslac (ramka UNPAIR musi 
     const unpair = await a.seal(buildUnpairInner());
     assert.equal(unpair.ok, true, "najpierw ramka...");
     a.retireKeys();
-    const after = await a.seal(buildTextInner("za pozno"));
+    const after = await a.seal(textInner("za pozno"));
     assert.equal(after.ok, false, "...potem kasowanie — odwrotna kolejnosc niemozliwa");
 });
 
@@ -617,7 +627,7 @@ test("UNPAIR⊗UNPAIR: skrzyzowane UNPAIR-e deszyfruja sie w grace, obie strony 
 
 test("MSG⊗UNPAIR: wiadomosc w locie z kierunku przeciwnego dochodzi w oknie grace", async () => {
     const { a, b, timersB } = await makeSessionPair();
-    const inFlight = (await a.seal(buildTextInner("jeszcze dojdzie"))).frame;
+    const inFlight = (await a.seal(textInner("jeszcze dojdzie"))).frame;
     const ub = (await b.seal(buildUnpairInner())).frame;
     b.retireKeys(); // B skonczyl, ale A jeszcze nie wie
     assert.equal((await b.open(inFlight)).kind, "ok", "grace zamyka wyscig");
@@ -692,10 +702,10 @@ test("szczescie: A oferuje -> B akceptuje -> A domyka; sesje gadaja, fp8 zgodny"
     assert.equal(A.m.state, "sparowany");
 
     // sesje gadaja w obu kierunkach
-    const f1 = (await A.m.session.seal(buildTextInner("czesc B"))).frame;
+    const f1 = (await A.m.session.seal(textInner("czesc B"))).frame;
     const o1 = await B.m.session.open(f1);
     assert.equal(new TextDecoder().decode(o1.inner.slice(1)), "czesc B");
-    const f2 = (await B.m.session.seal(buildTextInner("czesc A"))).frame;
+    const f2 = (await B.m.session.seal(textInner("czesc A"))).frame;
     const o2 = await A.m.session.open(f2);
     assert.equal(new TextDecoder().decode(o2.inner.slice(1)), "czesc A");
     // fp8 zgodny z TV-4 (te same klucze efemeryczne co TV)
@@ -720,7 +730,7 @@ test("ponowny klik Sparuj = nowa oferta; akceptacja STARSZEJ domyka sie po echu"
     const done = await A.m.rxAccept(pa.pub, pa.echo);
     assert.equal(done.kind, "paired", "echo dopasowalo starsza oferte do wlasciwego privu");
     // klucze policzone z privu PIERWSZEJ oferty — sesje musza grac
-    const f = (await A.m.session.seal(buildTextInner("x"))).frame;
+    const f = (await A.m.session.seal(textInner("x"))).frame;
     assert.equal((await B.m.session.open(f)).kind, "ok");
 });
 
@@ -741,7 +751,7 @@ test("PA z nieznanym echem ignorowany; podwojny PA idempotentny", async () => {
     const again = await A.m.rxAccept(pa.pub, pa.echo);
     assert.equal(again.kind, "ignored", "duplikat PA ignorowany — bez rekey");
     // sesja nietknieta: licznik dalej od 0
-    const f = (await A.m.session.seal(buildTextInner("x"))).frame;
+    const f = (await A.m.session.seal(textInner("x"))).frame;
     assert.equal(parseFrame2(f).counter, 0);
 });
 
@@ -768,7 +778,7 @@ test("skrzyzowane oferty: LO NIE moze zaakceptowac (silnik), HI tak; PA nosi pub
 
     const done = await A.m.rxAccept(pa.pub, pa.echo);
     assert.equal(done.kind, "paired");
-    const f = (await A.m.session.seal(buildTextInner("po skrzyzowaniu"))).frame;
+    const f = (await A.m.session.seal(textInner("po skrzyzowaniu"))).frame;
     assert.equal((await B.m.session.open(f)).kind, "ok");
 });
 
@@ -822,7 +832,7 @@ test("re-pair w P: stara sesja dziala do PA, potem rekey; flaga kasowana; liczni
     // re-pair: A klika Sparuj w stanie P — stara sesja musi dzialac
     const offer2 = A.m.clickPair();
     assert.equal(A.m.state, "sparowany", "stan zewnetrznie dalej P (O_repair wewnatrz)");
-    const still = (await A.m.session.seal(buildTextInner("stara sesja zyje"))).frame;
+    const still = (await A.m.session.seal(textInner("stara sesja zyje"))).frame;
     assert.equal((await B.m.session.open(still)).kind, "ok");
 
     B.m.rxOffer(parseFrame2(offer2.frame).pub);
@@ -833,7 +843,7 @@ test("re-pair w P: stara sesja dziala do PA, potem rekey; flaga kasowana; liczni
     assert.equal(done.kind, "repaired");
     assert.equal(A.m.verified, false, "flaga kasowana u oferujacego");
     // liczniki od zera po obu stronach
-    const f = (await A.m.session.seal(buildTextInner("nowa sesja"))).frame;
+    const f = (await A.m.session.seal(textInner("nowa sesja"))).frame;
     assert.equal(parseFrame2(f).counter, 0);
     assert.equal((await B.m.session.open(f)).kind, "ok");
 });
@@ -871,7 +881,7 @@ test("applyInner: TEXT/WIPE_HISTORY/UNPAIR rozrozniane; UNPAIR kasuje stan", asy
     const acc = await B.m.clickAccept();
     await A.m.rxAccept(parseFrame2(acc.frame).pub, parseFrame2(acc.frame).echo);
 
-    assert.equal(A.m.applyInner(buildTextInner("hej")).kind, "text");
+    assert.equal(A.m.applyInner(textInner("hej")).kind, "text");
     assert.equal(A.m.applyInner(buildWipeHistoryInner()).kind, "wipe");
     assert.equal(A.m.state, "sparowany", "WIPE nie rusza kluczy (semantyka v1)");
     assert.equal(A.m.applyInner(buildUnpairInner()).kind, "unpair");
@@ -923,7 +933,7 @@ test("restart w O: oczekujaca oferta persistowana, domyka sie po restarcie", asy
     assert.equal(A2.m.pendingCount, 1);
     const done = await A2.m.rxAccept(pa.pub, pa.echo);
     assert.equal(done.kind, "paired", "oferta domknieta po restarcie (pkt. 12/13)");
-    const f = (await A2.m.session.seal(buildTextInner("x"))).frame;
+    const f = (await A2.m.session.seal(textInner("x"))).frame;
     assert.equal((await B.m.session.open(f)).kind, "ok");
 });
 
@@ -1057,4 +1067,19 @@ test("reassembly: bez opcji capu zachowanie jak v1 (brak limitu)", () => {
     const { r, calls } = makeReassembler2();
     for (let i = 0; i < 40; i++) r.ingest("Adam:M" + i, 1, 1, "F" + i, null);
     assert.equal(calls.completed.length, 40);
+});
+
+// --- F2e2: compareBytes eksportowane dla adaptera (UI: przycisk Akceptuj ---
+// tylko gdy silnik pozwala — regula LO-priority liczona w warstwie UI) ---
+
+test("compareBytes: porzadek leksykograficzny bajt po bajcie", async () => {
+    const { compareBytes } = await import("../wire.js");
+    const a = new Uint8Array([1, 2, 3]);
+    const b = new Uint8Array([1, 2, 4]);
+    const c = new Uint8Array([1, 2, 3]);
+    assert.ok(compareBytes(a, b) < 0, "a < b");
+    assert.ok(compareBytes(b, a) > 0, "b > a");
+    assert.equal(compareBytes(a, c), 0, "rowne daja 0");
+    // krotszy prefiks przegrywa z dluzszym (jak w silniku)
+    assert.ok(compareBytes(new Uint8Array([1, 2]), new Uint8Array([1, 2, 0])) < 0);
 });

@@ -4,15 +4,10 @@
  * Bundler edytora pluginow rozwiazuje "./wire.js" przy imporcie ZIP.
  */
 
-export const MARKER = "123ABC";
 export const ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 export const NON_ALPHA_RE = /[^A-Z2-7]/g;
 
 export const MAX_PARTS = 1023;
-
-export const INNER_TEXT = 0x00;
-export const INNER_WIPE = 0x01;
-export const INNER_ACK = 0x02;
 
 /**
  * @param {Uint8Array} bytes
@@ -86,52 +81,6 @@ export function dec2(s) {
  */
 export function stripNonAlpha(s) {
     return s.toUpperCase().replace(NON_ALPHA_RE, "");
-}
-
-/**
- * Parsuje tekst szeptu (po ":" w linii gry) jako naglowek fragmentu.
- * @param {string} rawText
- * @returns {{kind: "none"} | {kind: "invalid"} | {kind: "ok", msgId: string, partIdx: number, partCount: number, fragment: string}}
- *   none - brak markera (nie nasza linia); invalid - marker, ale zdeformowany;
- *   ok - poprawny fragment.
- */
-export function matchSecretHeader(rawText) {
-    const tUpper = String(rawText).replace(/^\s+/, "").replace(/\s+$/, "").toUpperCase();
-    if (tUpper.indexOf(MARKER) !== 0) return { kind: "none" };
-    if (tUpper.length < 13) return { kind: "invalid" };
-    const msgId = tUpper.slice(6, 9);
-    const partIdx = dec2(tUpper.slice(9, 11));
-    const partCount = dec2(tUpper.slice(11, 13));
-    const fragment = stripNonAlpha(tUpper.slice(13));
-    if (partCount < 1 || partCount > MAX_PARTS) return { kind: "invalid" };
-    if (partIdx < 1 || partIdx > partCount) return { kind: "invalid" };
-    return { kind: "ok", msgId, partIdx, partCount, fragment };
-}
-
-/**
- * Wewnetrzna ramka tekstowa: [INNER_TEXT, ...utf8].
- * @param {string} text
- * @returns {Uint8Array}
- */
-export function buildTextInner(text) {
-    const body = new TextEncoder().encode(text);
-    const inner = new Uint8Array(1 + body.length);
-    inner[0] = INNER_TEXT;
-    inner.set(body, 1);
-    return inner;
-}
-
-/**
- * Wewnetrzna ramka kontrolna: [type, ...reqId(4B)].
- * @param {number} type
- * @param {Uint8Array} reqId
- * @returns {Uint8Array}
- */
-export function buildReqInner(type, reqId) {
-    const inner = new Uint8Array(5);
-    inner[0] = type;
-    inner.set(reqId, 1);
-    return inner;
 }
 
 /**
@@ -880,7 +829,7 @@ export async function deriveSessionKeys2(privOwn, pubOwn, pubPeer) {
     };
 }
 
-function compareBytes(a, b) {
+export function compareBytes(a, b) {
     const n = Math.min(a.length, b.length);
     for (let i = 0; i < n; i++) {
         if (a[i] !== b[i]) return a[i] - b[i];
