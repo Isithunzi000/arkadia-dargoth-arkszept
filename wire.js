@@ -1110,3 +1110,253 @@ export class Session2 {
         this.persist();
     }
 }
+
+// ---------------------------------------------------------------------------
+// Maszyna stanow kontaktu v2 (WIRE-v2 pkt. 6, 7, 12): N/O/P, ceremonia
+// parowania 2-ramkowego, LO-priority W SILNIKU, echo 8B, bufor ofert <=8.
+// Zero auto-send: metody rx* nigdy nie zwracaja ramek; ramke daja wylacznie
+// swiadome kliki (clickPair/clickAccept/clickUnpair/clickResetNotify).
+// Generator par kluczy, storage i timery wstrzykiwane przez adapter.
+// ---------------------------------------------------------------------------
+
+const PENDING_OFFERS_CAP = 8;
+
+function bytesEqual(a, b) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+}
+
+export class ContactMachine2 {
+    /**
+     * @param {object} opts
+     * @param {() => {priv: Uint8Array, pub: Uint8Array}} opts.generateKeyPair
+     * @param {(snapshot: object) => boolean} opts.persist
+     * @param {(cb: () => void, ms: number) => any} [opts.setTimeoutFn]
+     * @param {(id: any) => void} [opts.clearTimeoutFn]
+     * @param {object} [opts.snapshot] stan z persist (restart)
+     */
+    constructor(opts) {
+        this.generateKeyPair = opts.generateKeyPair;
+        this.persistFn = opts.persist;
+        this.setTimeoutFn = opts.setTimeoutFn || ((cb, ms) => setTimeout(cb, ms));
+        this.clearTimeoutFn = opts.clearTimeoutFn || ((id) => clearTimeout(id));
+        const snap = opts.snapshot;
+        /** @type {"niesparowany"|"oczekuje"|"sparowany"} */
+        this.state = snap ? snap.state : "niesparowany";
+        this.verified = snap ? snap.verified : false;
+        /** @type {{pub: Uint8Array, priv: Uint8Array}[]} oczekujace oferty (<=8) */
+        this.pending = snap ? snap.pending.map((o) => ({ pub: o.pub, priv: o.priv })) : [];
+        /** @type {Uint8Array|null} najswiezsza oferta od peera */
+        this.incoming = snap ? snap.incoming : null;
+        this.fp8 = snap ? snap.fp8 : null;
+        this.lastOfferFrame = null;
+        const ss = snap ? snap.session : null;
+        this.session = new Session2({
+            kSend: ss ? ss.kSend : null,
+            kRecv: ss ? ss.kRecv : null,
+            nextSend: ss ? ss.nextSend : 0,
+            lastRecv: ss ? ss.lastRecv : -1,
+            persist: () => this.persist(),
+            setTimeoutFn: this.setTimeoutFn,
+            clearTimeoutFn: this.clearTimeoutFn,
+        });
+    }
+
+    get pendingCount() {
+        return this.pending.length;
+    }
+
+    snapshot() {
+        return {
+            state: this.state,
+            verified: this.verified,
+            pending: this.pending.map((o) => ({ pub: o.pub, priv: o.priv })),
+            incoming: this.incoming,
+            fp8: this.fp8,
+            session: this.session.snapshot(),
+        };
+    }
+
+    persist() {
+        return this.persistFn(this.snapshot()) !== false;
+    }
+
+    /**
+     * Klik "Sparuj" (tez re-pair w P): nowy efemeryczny keypair, oferta do
+     * bufora (<=8), ramka PAIR_OFFER na drut. Stara sesja dziala dalej.
+     * @returns {{frame: Uint8Array}}
+     */
+    clickPair() {
+        const kp = this.generateKeyPair();
+        this.pending.push({ pub: kp.pub, priv: kp.priv });
+        while (this.pending.length > PENDING_OFFERS_CAP) this.pending.shift();
+        if (this.state === "niesparowany") this.state = "oczekuje";
+        this.lastOfferFrame = buildPairOfferFrame(kp.pub);
+        this.persist();
+        return { frame: this.lastOfferFrame };
+    }
+
+    /**
+     * Odebrana PAIR_OFFER. Nigdy nie odpowiada na drut — tylko notuje
+     * i mowi UI, czy klik "Akceptuj" jest dozwolony.
+     * @param {Uint8Array} pub
+     * @returns {{kind: "offer", crossed: boolean, canAccept: boolean}}
+     */
+    rxOffer(pub) {
+        this.incoming = pub;
+        this.persist();
+        if (this.state === "oczekuje" && this.pending.length > 0) {
+            // skrzyzowane oferty: akceptowac wolno wylacznie stronie HI
+            const ownPub = this.pending[this.pending.length - 1].pub;
+            const hi = compareBytes(ownPub, pub) > 0;
+            return { kind: "offer", crossed: true, canAccept: hi };
+        }
+        return { kind: "offer", crossed: false, canAccept: true };
+    }
+
+    /**
+     * Klik "Akceptuj". W N: swiezy keypair. W O (skrzyzowanie): wolno tylko
+     * stronie HI, PA nosi pub z wlasnej wiszacej oferty (nie swiezy keypair).
+     * W P (re-pair request): swiezy keypair + rekey po wyslaniu PA.
+     * Self-pair: silnik odmawia, zero ramki.
+     * @returns {Promise<{ok: true, frame: Uint8Array} | {ok: false, reason: string}>}
+     */
+    async clickAccept() {
+        if (!this.incoming) return { ok: false, reason: "brak oferty do akceptacji" };
+
+        if (this.state === "oczekuje" && this.pending.length > 0) {
+            const own = this.pending[this.pending.length - 1];
+            if (compareBytes(own.pub, this.incoming) <= 0) {
+                if (bytesEqual(own.pub, this.incoming)) {
+                    return { ok: false, reason: "self-pair zakazany" };
+                }
+                return { ok: false, reason: "pierwszenstwo strony LO — czekaj na akceptacje wlasnej oferty" };
+            }
+            // HI akceptuje skrzyzowana oferte pubem z wlasnej oferty
+            this.pending.pop();
+            const keys = await deriveSessionKeys2(own.priv, own.pub, this.incoming);
+            const frame = buildPairAcceptFrame(own.pub, this.incoming.slice(0, 8));
+            this.session.rekey(keys.kSend, keys.kRecv);
+            this.fp8 = keys.fp8;
+            this.state = "sparowany";
+            this.verified = false;
+            this.incoming = null;
+            this.persist();
+            return { ok: true, frame };
+        }
+
+        const kp = this.generateKeyPair();
+        if (bytesEqual(kp.pub, this.incoming)) {
+            return { ok: false, reason: "self-pair zakazany" }; // zero ramki
+        }
+        const keys = await deriveSessionKeys2(kp.priv, kp.pub, this.incoming);
+        const frame = buildPairAcceptFrame(kp.pub, this.incoming.slice(0, 8));
+        this.session.rekey(keys.kSend, keys.kRecv); // w P: re-pair; w N: swieza sesja
+        this.fp8 = keys.fp8;
+        this.state = "sparowany";
+        this.verified = false;
+        this.incoming = null;
+        this.persist();
+        return { ok: true, frame };
+    }
+
+    /**
+     * Odebrana PAIR_ACCEPT: echo dopasowuje oczekujaca oferte do jej privu.
+     * Nieznane echo -> ignoruj. Self-pair (pub == pub oferty) -> ignoruj.
+     * @param {Uint8Array} pub
+     * @param {Uint8Array} echo 8 bajtow
+     * @returns {Promise<{kind: "paired"|"repaired"|"ignored"}>}
+     */
+    async rxAccept(pub, echo) {
+        const idx = this.pending.findIndex((o) => bytesEqual(o.pub.slice(0, 8), echo));
+        if (idx < 0) return { kind: "ignored" };
+        const offer = this.pending[idx];
+        if (bytesEqual(offer.pub, pub)) return { kind: "ignored" }; // self-pair
+        this.pending.splice(idx, 1);
+        const keys = await deriveSessionKeys2(offer.priv, offer.pub, pub);
+        const wasRepaired = this.state === "sparowany";
+        this.session.rekey(keys.kSend, keys.kRecv);
+        this.fp8 = keys.fp8;
+        this.state = "sparowany";
+        this.verified = false; // re-pair kasuje flage po obu stronach
+        this.persist();
+        return { kind: wasRepaired ? "repaired" : "paired" };
+    }
+
+    /**
+     * Klik "Usun parowanie": najpierw ramka UNPAIR (szyfrowana), dopiero
+     * potem kasowanie kluczy — inwariant 5.5. W N/O bez kluczy: same
+     * lokalne czyszczenie, bez ramki.
+     * @returns {Promise<{frame: Uint8Array|null}>}
+     */
+    async clickUnpair() {
+        let frame = null;
+        if (this.session.active) {
+            const sealed = await this.session.seal(buildUnpairInner());
+            if (sealed.ok) frame = sealed.frame;
+        }
+        this.teardown();
+        return { frame };
+    }
+
+    /**
+     * Klik "Powiadom o resecie" (sciezka desync): jawny RESET_NOTIFY +
+     * lokalne skasowanie stanu kontaktu.
+     * @returns {{frame: Uint8Array}}
+     */
+    clickResetNotify() {
+        this.teardown();
+        return { frame: buildResetNotifyFrame() };
+    }
+
+    /**
+     * Odebrany RESET_NOTIFY: kasuje sesje (odbiorcza w grace) -> N.
+     * W N to no-op.
+     * @returns {{kind: "reset"|"noop"}}
+     */
+    rxResetNotify() {
+        if (this.state === "niesparowany" && !this.session.active) return { kind: "noop" };
+        this.teardown();
+        return { kind: "reset" };
+    }
+
+    /**
+     * Efekt ramki wewnetrznej na stan kontaktu (wywolywane przez adapter
+     * po Session2.open). WIPE_HISTORY nie rusza kluczy (semantyka v1).
+     * @param {Uint8Array} inner
+     * @returns {{kind: "text", text: string} | {kind: "wipe"} | {kind: "unpair"} | {kind: "unknown"}}
+     */
+    applyInner(inner) {
+        if (inner.length === 0) return { kind: "unknown" };
+        if (inner[0] === INNER2_TEXT) {
+            return { kind: "text", text: new TextDecoder().decode(inner.slice(1)) };
+        }
+        if (inner.length !== 1) return { kind: "unknown" };
+        if (inner[0] === INNER2_WIPE_HISTORY) return { kind: "wipe" };
+        if (inner[0] === INNER2_UNPAIR) {
+            this.teardown();
+            return { kind: "unpair" };
+        }
+        return { kind: "unknown" };
+    }
+
+    /** Klik "Zweryfikowano" po porownaniu SAS poza gra. */
+    markVerified() {
+        if (this.state === "sparowany") {
+            this.verified = true;
+            this.persist();
+        }
+    }
+
+    /** Wspolne czyszczenie: klucze w grace, oferty umieraja ze stanem. */
+    teardown() {
+        this.session.retireKeys();
+        this.state = "niesparowany";
+        this.verified = false;
+        this.pending = [];
+        this.incoming = null;
+        this.fp8 = null;
+        this.persist();
+    }
+}

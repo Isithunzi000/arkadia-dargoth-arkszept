@@ -624,3 +624,305 @@ test("MSG⊗UNPAIR: wiadomosc w locie z kierunku przeciwnego dochodzi w oknie gr
     timersB.fireAll();
     assert.equal((await b.open(inFlight)).kind, "badtag", "po oknie — sciezka desync");
 });
+
+// ===========================================================================
+// F2d: maszyna stanow kontaktu N/O/P (WIRE-v2 pkt. 6, 7, 12) — ceremonia
+// parowania, LO-priority w silniku, echo 8B, pending offers <=8, self-pair
+// ===========================================================================
+
+import { ContactMachine2 } from "../wire.js";
+
+function keypairFromLabel(label) {
+    const priv = createHash("sha256").update(label).digest();
+    return { priv, pub: x25519Base(priv) };
+}
+
+const KP_A = keypairFromLabel("secret_whisper v2 test scalar A");
+const KP_B = keypairFromLabel("secret_whisper v2 test scalar B");
+// kotwica: pubA < pubB -> A jest LO, B jest HI (patrz TV-2)
+assert.equal(hexs(KP_A.pub), TV2_PUBA);
+assert.equal(hexs(KP_B.pub), TV2_PUBB);
+
+/** Skryptowalny generator par kluczy (w produkcji: entropia, F2e). */
+function makeGen(queue) {
+    const q = queue.slice();
+    return () => {
+        if (!q.length) throw new Error("generator: pusta kolejka");
+        return q.shift();
+    };
+}
+
+function makeMachine(gen, extra = {}) {
+    const persist = makePersist();
+    const timers = makeFakeTimers();
+    const m = new ContactMachine2({
+        generateKeyPair: gen,
+        persist: persist.fn,
+        setTimeoutFn: timers.setTimeoutFn,
+        clearTimeoutFn: timers.clearTimeoutFn,
+        ...extra,
+    });
+    return { m, persist, timers };
+}
+
+test("szczescie: A oferuje -> B akceptuje -> A domyka; sesje gadaja, fp8 zgodny", async () => {
+    const A = makeMachine(makeGen([KP_A]));
+    const B = makeMachine(makeGen([KP_B]));
+    assert.equal(A.m.state, "niesparowany");
+
+    const offer = A.m.clickPair();
+    assert.equal(A.m.state, "oczekuje");
+    assert.equal(parseFrame2(offer.frame).type, "offer");
+
+    const pubA = parseFrame2(offer.frame).pub;
+    const rxB = B.m.rxOffer(pubA);
+    assert.equal(rxB.kind, "offer");
+    assert.equal(rxB.canAccept, true);
+    assert.equal(B.m.state, "niesparowany", "rxOffer nie zmienia stanu — czeka na klik");
+
+    const acc = await B.m.clickAccept();
+    assert.equal(acc.ok, true);
+    assert.equal(B.m.state, "sparowany");
+    const pa = parseFrame2(acc.frame);
+    assert.equal(pa.type, "accept");
+    assert.equal(hexs(pa.echo), hexs(pubA.slice(0, 8)), "echo = 8B pubu oferty");
+
+    const done = await A.m.rxAccept(pa.pub, pa.echo);
+    assert.equal(done.kind, "paired");
+    assert.equal(A.m.state, "sparowany");
+
+    // sesje gadaja w obu kierunkach
+    const f1 = (await A.m.session.seal(buildTextInner("czesc B"))).frame;
+    const o1 = await B.m.session.open(f1);
+    assert.equal(new TextDecoder().decode(o1.inner.slice(1)), "czesc B");
+    const f2 = (await B.m.session.seal(buildTextInner("czesc A"))).frame;
+    const o2 = await A.m.session.open(f2);
+    assert.equal(new TextDecoder().decode(o2.inner.slice(1)), "czesc A");
+    // fp8 zgodny z TV-4 (te same klucze efemeryczne co TV)
+    assert.equal(sasFromFp8(A.m.fp8), "9556 1742 8281 4921");
+    assert.equal(sasFromFp8(B.m.fp8), "9556 1742 8281 4921");
+});
+
+test("ponowny klik Sparuj = nowa oferta; akceptacja STARSZEJ domyka sie po echu", async () => {
+    const KP_A2 = keypairFromLabel("secret_whisper v2 test scalar A2");
+    const A = makeMachine(makeGen([KP_A, KP_A2]));
+    const B = makeMachine(makeGen([KP_B]));
+
+    const offer1 = A.m.clickPair();
+    const pub1 = parseFrame2(offer1.frame).pub;
+    B.m.rxOffer(pub1); // B widzi pierwsza oferte...
+    A.m.clickPair();   // ...ale A klika jeszcze raz (nowa oferta)
+    assert.equal(A.m.pendingCount, 2, "oba privy buforowane");
+
+    const acc = await B.m.clickAccept(); // B akceptuje pierwsza (starsza)
+    const pa = parseFrame2(acc.frame);
+    assert.equal(hexs(pa.echo), hexs(pub1.slice(0, 8)));
+    const done = await A.m.rxAccept(pa.pub, pa.echo);
+    assert.equal(done.kind, "paired", "echo dopasowalo starsza oferte do wlasciwego privu");
+    // klucze policzone z privu PIERWSZEJ oferty — sesje musza grac
+    const f = (await A.m.session.seal(buildTextInner("x"))).frame;
+    assert.equal((await B.m.session.open(f)).kind, "ok");
+});
+
+test("PA z nieznanym echem ignorowany; podwojny PA idempotentny", async () => {
+    const A = makeMachine(makeGen([KP_A]));
+    const B = makeMachine(makeGen([KP_B]));
+    A.m.clickPair();
+    B.m.rxOffer(parseFrame2(A.m.lastOfferFrame).pub);
+
+    const unknown = await A.m.rxAccept(KP_B.pub, new Uint8Array(8).fill(0xee));
+    assert.equal(unknown.kind, "ignored");
+    assert.equal(A.m.state, "oczekuje");
+
+    const acc = await B.m.clickAccept();
+    const pa = parseFrame2(acc.frame);
+    await A.m.rxAccept(pa.pub, pa.echo);
+    assert.equal(A.m.state, "sparowany");
+    const again = await A.m.rxAccept(pa.pub, pa.echo);
+    assert.equal(again.kind, "ignored", "duplikat PA ignorowany — bez rekey");
+    // sesja nietknieta: licznik dalej od 0
+    const f = (await A.m.session.seal(buildTextInner("x"))).frame;
+    assert.equal(parseFrame2(f).counter, 0);
+});
+
+test("skrzyzowane oferty: LO NIE moze zaakceptowac (silnik), HI tak; PA nosi pub oferty HI", async () => {
+    const A = makeMachine(makeGen([KP_A])); // LO
+    const B = makeMachine(makeGen([KP_B])); // HI
+    const offerA = A.m.clickPair();
+    const offerB = B.m.clickPair();
+
+    const rxA = A.m.rxOffer(parseFrame2(offerB.frame).pub);
+    assert.equal(rxA.crossed, true);
+    assert.equal(rxA.canAccept, false, "strona LO czeka — regula w silniku");
+    const refuse = await A.m.clickAccept();
+    assert.equal(refuse.ok, false, "silnik odmawia mimo klikniecia");
+
+    const rxB = B.m.rxOffer(parseFrame2(offerA.frame).pub);
+    assert.equal(rxB.crossed, true);
+    assert.equal(rxB.canAccept, true, "strona HI moze");
+    const acc = await B.m.clickAccept();
+    assert.equal(acc.ok, true);
+    const pa = parseFrame2(acc.frame);
+    assert.equal(hexs(pa.pub), TV2_PUBB, "PA nosi pub z wlasnej wiszacej oferty HI (nie swiezy keypair)");
+    assert.equal(B.m.pendingCount, 0, "oferta HI skonsumowana — nic nie wisi");
+
+    const done = await A.m.rxAccept(pa.pub, pa.echo);
+    assert.equal(done.kind, "paired");
+    const f = (await A.m.session.seal(buildTextInner("po skrzyzowaniu"))).frame;
+    assert.equal((await B.m.session.open(f)).kind, "ok");
+});
+
+test("self-pair zakazany: silnik odmawia, zero ramki", async () => {
+    const A = makeMachine(makeGen([KP_A]));
+    const rx = A.m.rxOffer(KP_A.pub); // "oferta" z wlasnym pubem
+    // w N wlasny pub jeszcze nie istnieje — silnik wykrywa self-pair
+    // dopiero przy generowaniu kluczy (zero ramki na drut)
+    assert.equal(rx.canAccept, true);
+    const acc = await A.m.clickAccept();
+    assert.equal(acc.ok, false);
+    assert.match(acc.reason, /self/i);
+    assert.equal("frame" in acc, false, "zadnej ramki na drut");
+    // PA z pubem rownym wlasnej ofercie tez ignorowany
+    const B = makeMachine(makeGen([KP_A]));
+    B.m.clickPair();
+    const r = await B.m.rxAccept(KP_A.pub, KP_A.pub.slice(0, 8));
+    assert.equal(r.kind, "ignored");
+});
+
+test("bufor oczekujacych ofert <=8: najstarsze wypadaja, ich echo nie dziala", async () => {
+    const kps = [];
+    for (let i = 0; i < 10; i++) kps.push(keypairFromLabel("offer-" + i));
+    const A = makeMachine(makeGen(kps));
+    const echoes = [];
+    for (let i = 0; i < 10; i++) {
+        echoes.push(parseFrame2(A.m.clickPair().frame).pub.slice(0, 8));
+    }
+    assert.equal(A.m.pendingCount, 8);
+    const r0 = await A.m.rxAccept(KP_B.pub, echoes[0]);
+    assert.equal(r0.kind, "ignored", "najstarsza oferta wypadla z bufora");
+    const r1 = await A.m.rxAccept(KP_B.pub, echoes[1]);
+    assert.equal(r1.kind, "ignored", "druga tez wypadla");
+    const r2 = await A.m.rxAccept(KP_B.pub, echoes[2]);
+    assert.equal(r2.kind, "paired", "trzecia najstarsza zyjaca — domyka");
+});
+
+test("re-pair w P: stara sesja dziala do PA, potem rekey; flaga kasowana; liczniki od 0", async () => {
+    const KP_A2 = keypairFromLabel("secret_whisper v2 test scalar A2");
+    const KP_B2 = keypairFromLabel("secret_whisper v2 test scalar B2");
+    const A = makeMachine(makeGen([KP_A, KP_A2]));
+    const B = makeMachine(makeGen([KP_B, KP_B2]));
+    A.m.clickPair();
+    B.m.rxOffer(parseFrame2(A.m.lastOfferFrame).pub);
+    const acc0 = await B.m.clickAccept();
+    const pa0 = parseFrame2(acc0.frame);
+    await A.m.rxAccept(pa0.pub, pa0.echo);
+    A.m.markVerified();
+    assert.equal(A.m.verified, true);
+
+    // re-pair: A klika Sparuj w stanie P — stara sesja musi dzialac
+    const offer2 = A.m.clickPair();
+    assert.equal(A.m.state, "sparowany", "stan zewnetrznie dalej P (O_repair wewnatrz)");
+    const still = (await A.m.session.seal(buildTextInner("stara sesja zyje"))).frame;
+    assert.equal((await B.m.session.open(still)).kind, "ok");
+
+    B.m.rxOffer(parseFrame2(offer2.frame).pub);
+    const acc2 = await B.m.clickAccept();
+    const pa2 = parseFrame2(acc2.frame);
+    assert.equal(B.m.verified, false, "flaga kasowana u akceptujacego");
+    const done = await A.m.rxAccept(pa2.pub, pa2.echo);
+    assert.equal(done.kind, "repaired");
+    assert.equal(A.m.verified, false, "flaga kasowana u oferujacego");
+    // liczniki od zera po obu stronach
+    const f = (await A.m.session.seal(buildTextInner("nowa sesja"))).frame;
+    assert.equal(parseFrame2(f).counter, 0);
+    assert.equal((await B.m.session.open(f)).kind, "ok");
+});
+
+test("UNPAIR: ramka PRZED kasowaniem; obie strony w N; skrzyzowane UNPAIR-e zbiezne", async () => {
+    const A = makeMachine(makeGen([KP_A]));
+    const B = makeMachine(makeGen([KP_B]));
+    A.m.clickPair();
+    B.m.rxOffer(parseFrame2(A.m.lastOfferFrame).pub);
+    const acc = await B.m.clickAccept();
+    const pa = parseFrame2(acc.frame);
+    await A.m.rxAccept(pa.pub, pa.echo);
+
+    // skrzyzowane UNPAIR-e (pkt. 12/5)
+    const ua = await A.m.clickUnpair();
+    const ub = await B.m.clickUnpair();
+    assert.equal(A.m.state, "niesparowany");
+    assert.equal(B.m.state, "niesparowany");
+    const oa = await A.m.session.open(ub.frame);
+    assert.equal(oa.kind, "ok", "UNPAIR od B dochodzi w grace");
+    assert.deepEqual([...oa.inner], [INNER2_UNPAIR]);
+    A.m.applyInner(oa.inner);
+    const ob = await B.m.session.open(ua.frame);
+    assert.equal(ob.kind, "ok");
+    B.m.applyInner(ob.inner);
+    assert.equal(A.m.session.active, false);
+    assert.equal(B.m.session.active, false);
+});
+
+test("applyInner: TEXT/WIPE_HISTORY/UNPAIR rozrozniane; UNPAIR kasuje stan", async () => {
+    const A = makeMachine(makeGen([KP_A]));
+    const B = makeMachine(makeGen([KP_B]));
+    A.m.clickPair();
+    B.m.rxOffer(parseFrame2(A.m.lastOfferFrame).pub);
+    const acc = await B.m.clickAccept();
+    await A.m.rxAccept(parseFrame2(acc.frame).pub, parseFrame2(acc.frame).echo);
+
+    assert.equal(A.m.applyInner(buildTextInner("hej")).kind, "text");
+    assert.equal(A.m.applyInner(buildWipeHistoryInner()).kind, "wipe");
+    assert.equal(A.m.state, "sparowany", "WIPE nie rusza kluczy (semantyka v1)");
+    assert.equal(A.m.applyInner(buildUnpairInner()).kind, "unpair");
+    assert.equal(A.m.state, "niesparowany", "UNPAIR -> N");
+    assert.equal(A.m.pendingCount, 0, "oczekujace oferty umieraja ze stanem");
+});
+
+test("RESET_NOTIFY: w P kasuje sesje -> N; w N no-op; clickResetNotify daje ramke", async () => {
+    const A = makeMachine(makeGen([KP_A]));
+    const B = makeMachine(makeGen([KP_B]));
+    A.m.clickPair();
+    B.m.rxOffer(parseFrame2(A.m.lastOfferFrame).pub);
+    const acc = await B.m.clickAccept();
+    await A.m.rxAccept(parseFrame2(acc.frame).pub, parseFrame2(acc.frame).echo);
+
+    const r = A.m.rxResetNotify();
+    assert.equal(r.kind, "reset");
+    assert.equal(A.m.state, "niesparowany");
+    assert.equal(A.m.session.active, false);
+    const noop = A.m.rxResetNotify();
+    assert.equal(noop.kind, "noop", "drugi RESET_NOTIFY = no-op (skrzyzowanie 8)");
+
+    const rn = B.m.clickResetNotify(); // B tez kasuje lokalny stan i powiadamia
+    assert.equal(parseFrame2(rn.frame).type, "reset");
+    assert.equal(B.m.state, "niesparowany");
+});
+
+test("MSG w stanie N: brak sesji = sciezka desync (UI + reset), zero auto-send", async () => {
+    const A = makeMachine(makeGen([KP_A]));
+    assert.equal(A.m.state, "niesparowany");
+    assert.equal(A.m.session.active, false, "adapter: desync UI + przycisk reset");
+    // maszyna sama z siebie nic nie wysyla — rx* nigdy nie zwraca ramki
+    const rx = A.m.rxOffer(KP_B.pub);
+    assert.equal("frame" in rx, false);
+});
+
+test("restart w O: oczekujaca oferta persistowana, domyka sie po restarcie", async () => {
+    const A = makeMachine(makeGen([KP_A]));
+    const B = makeMachine(makeGen([KP_B]));
+    A.m.clickPair();
+    B.m.rxOffer(parseFrame2(A.m.lastOfferFrame).pub);
+    const acc = await B.m.clickAccept();
+    const pa = parseFrame2(acc.frame);
+
+    // "restart" A: nowa maszyna ze snapshotu persist
+    const snap = A.persist.calls[A.persist.calls.length - 1];
+    const A2 = makeMachine(makeGen([]), { snapshot: snap });
+    assert.equal(A2.m.state, "oczekuje");
+    assert.equal(A2.m.pendingCount, 1);
+    const done = await A2.m.rxAccept(pa.pub, pa.echo);
+    assert.equal(done.kind, "paired", "oferta domknieta po restarcie (pkt. 12/13)");
+    const f = (await A2.m.session.seal(buildTextInner("x"))).frame;
+    assert.equal((await B.m.session.open(f)).kind, "ok");
+});
