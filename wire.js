@@ -159,8 +159,22 @@ export class Reassembler {
         this.clearTimeoutFn = opts.clearTimeoutFn;
         this.onComplete = opts.onComplete;
         this.onTimeout = opts.onTimeout;
+        // cap buforow na kontakt (WIRE-v2 pkt. 3.1, anty-flood RAM);
+        // klucz bufora to "nadawca:msgId", wiec kubelek = czesc przed ":"
+        this.maxBuffersPerBucket = opts.maxBuffersPerBucket || 0; // 0 = brak limitu (v1)
         /** @type {Map<string, {partCount: number, parts: Map<number, string>, metas: Map<number, any>, timer: any}>} */
         this.buffers = new Map();
+    }
+
+    bucketOf(key) {
+        const i = String(key).indexOf(":");
+        return i < 0 ? String(key) : String(key).slice(0, i);
+    }
+
+    bucketSize(bucket) {
+        let n = 0;
+        for (const k of this.buffers.keys()) if (this.bucketOf(k) === bucket) n++;
+        return n;
     }
 
     /**
@@ -173,6 +187,10 @@ export class Reassembler {
     ingest(key, partIdx, partCount, fragment, meta) {
         let buf = this.buffers.get(key);
         if (!buf) {
+            if (this.maxBuffersPerBucket > 0 &&
+                this.bucketSize(this.bucketOf(key)) >= this.maxBuffersPerBucket) {
+                return; // anty-flood: ponad cap buforow kontaktu — ignoruj
+            }
             buf = {
                 partCount: partCount,
                 parts: new Map(),
@@ -1359,4 +1377,109 @@ export class ContactMachine2 {
         this.fp8 = null;
         this.persist();
     }
+}
+
+// ---------------------------------------------------------------------------
+// Entropia (WIRE-v2 pkt. 9): wodospad zrodel. W JS pierwszy jest CSPRNG
+// (crypto.getRandomValues — odpowiednik /dev/urandom), fallbackiem pula
+// addytywna SHA-256 z progiem odmowy 64 zdarzen. Zuzycie: 32B na keygen,
+// zero losowosci per wiadomosc (nonce = licznik).
+// math.random NIGDY nie jest zrodlem entropii (zakaz twardy, jak w Lua).
+// ---------------------------------------------------------------------------
+
+/** Minimalna liczba niezaleznych zdarzen czasowych przed pierwszym poborem. */
+export const ENTROPY_MIN_EVENTS = 64;
+
+async function sha256(bytes) {
+    return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+}
+
+/**
+ * Pula entropii (fallback): addytywna, niedestrukcyjna.
+ * Zdarzenie: pula = SHA-256(pula || skladnik). Pobor: SHA-256(pula ||
+ * numer_poboru 8B BE) — unikalny i nie zmieniajacy puli. Stan (pula +
+ * liczniki) persistowany per instalacja (pkt. 11).
+ */
+export class EntropyPool2 {
+    /**
+     * @param {object} opts
+     * @param {(snapshot: object) => boolean} opts.persist
+     * @param {object} [opts.snapshot] stan z persist (restart)
+     */
+    constructor(opts) {
+        const snap = opts.snapshot;
+        this.pool = snap ? snap.pool : new Uint8Array(32); // start: 32 zera
+        this.events = snap ? snap.events : 0;
+        this.draws = snap ? snap.draws : 0;
+        this.persistFn = opts.persist;
+    }
+
+    canDraw() {
+        return this.events >= ENTROPY_MIN_EVENTS;
+    }
+
+    snapshot() {
+        return { pool: this.pool, events: this.events, draws: this.draws };
+    }
+
+    persist() {
+        return this.persistFn(this.snapshot()) !== false;
+    }
+
+    /**
+     * Dodaj skladnik (timing zdarzenia sieciowego, mash uzytkownika, ...).
+     * Addytywnie: slabe zrodlo nie moze pogorszyc puli.
+     * @param {Uint8Array} ingredient
+     */
+    async addEvent(ingredient) {
+        this.pool = await sha256(concatBytes(this.pool, ingredient));
+        this.events++;
+        this.persist();
+    }
+
+    /**
+     * Pobierz 32B. Odmowa (null) przed progiem ENTROPY_MIN_EVENTS.
+     * @returns {Promise<Uint8Array|null>}
+     */
+    async draw() {
+        if (!this.canDraw()) return null;
+        this.draws++;
+        const num = new Uint8Array(8);
+        let v = this.draws;
+        for (let i = 7; i >= 0; i--) {
+            num[i] = v % 256;
+            v = Math.floor(v / 256);
+        }
+        const out = await sha256(concatBytes(this.pool, num));
+        this.persist();
+        return out;
+    }
+}
+
+/**
+ * Fabryka generateKeyPair dla ContactMachine2 — wodospad zrodel:
+ * 1. randomBytes(32) (CSPRNG adaptera; null = niedostepne),
+ * 2. pula entropii (po progu 64 zdarzen),
+ * 3. odmowa (wyjatek) — adapter pokazuje UI "za malo entropii".
+ * @param {object} opts
+ * @param {(n: number) => Uint8Array|null} opts.randomBytes
+ * @param {EntropyPool2} [opts.pool]
+ * @returns {() => Promise<{priv: Uint8Array, pub: Uint8Array}>}
+ */
+export function makeKeygen2(opts) {
+    const randomBytes = opts.randomBytes;
+    const pool = opts.pool || null;
+    return async () => {
+        const rb = randomBytes ? randomBytes(32) : null;
+        if (rb) {
+            return { priv: rb, pub: x25519Base(rb) };
+        }
+        if (pool) {
+            const priv = await pool.draw();
+            if (priv) {
+                return { priv, pub: x25519Base(priv) };
+            }
+        }
+        throw new Error("za malo entropii — pula nie osiagnela progu zdarzen");
+    };
 }

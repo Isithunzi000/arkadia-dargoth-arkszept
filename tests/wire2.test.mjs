@@ -926,3 +926,135 @@ test("restart w O: oczekujaca oferta persistowana, domyka sie po restarcie", asy
     const f = (await A2.m.session.seal(buildTextInner("x"))).frame;
     assert.equal((await B.m.session.open(f)).kind, "ok");
 });
+
+// ===========================================================================
+// F2e1: entropia (WIRE-v2 pkt. 9) + cap 32 buforow reassembly na kontakt
+// (pkt. 3.1, anty-flood RAM)
+// ===========================================================================
+
+import { EntropyPool2, makeKeygen2, ENTROPY_MIN_EVENTS, Reassembler } from "../wire.js";
+
+test("prog odmowy: pula nie wydaje keygenu przed 64 zdarzeniami", async () => {
+    assert.equal(ENTROPY_MIN_EVENTS, 64);
+    const pool = new EntropyPool2({ persist: () => true });
+    for (let i = 0; i < 63; i++) await pool.addEvent(new Uint8Array([i]));
+    assert.equal(pool.canDraw(), false);
+    assert.equal(await pool.draw(), null, "odmowa przed progiem");
+    await pool.addEvent(new Uint8Array([63]));
+    assert.equal(pool.canDraw(), true);
+    const d = await pool.draw();
+    assert.equal(d.length, 32);
+});
+
+test("pula addytywna: known-answer SHA-256(pula || skladnik), pobor z numerem", async () => {
+    const pool = new EntropyPool2({ persist: () => true });
+    let expected = Buffer.alloc(32); // start: 32 zera
+    for (let i = 0; i < 64; i++) {
+        const ev = new Uint8Array([i, (i * 7) & 0xff]);
+        await pool.addEvent(ev);
+        expected = createHash("sha256").update(expected).update(ev).digest();
+    }
+    const num1 = Buffer.alloc(8);
+    num1.writeBigUInt64BE(1n);
+    const expectedDraw1 = createHash("sha256").update(expected).update(num1).digest("hex");
+    const d1 = await pool.draw();
+    assert.equal(hexs(d1), expectedDraw1, "pobor = SHA-256(pula || numer_poboru 8B BE)");
+});
+
+test("pobory unikalne (numer) i niedestrukcyjne; zdarzenie po poborze zmienia przyszle", async () => {
+    const mk = async () => {
+        const p = new EntropyPool2({ persist: () => true });
+        for (let i = 0; i < 64; i++) await p.addEvent(new Uint8Array([i]));
+        return p;
+    };
+    const p1 = await mk();
+    const p2 = await mk();
+    const a1 = await p1.draw();
+    const b1 = await p2.draw();
+    assert.equal(hexs(a1), hexs(b1), "identyczna historia = identyczny pobor");
+    await p2.addEvent(new Uint8Array([0xff]));
+    const a2 = await p1.draw();
+    const b2 = await p2.draw();
+    assert.notEqual(hexs(a2), hexs(b2), "dodatkowe zdarzenie zmienia przyszle pobory");
+    assert.notEqual(hexs(a2), hexs(a1), "numer poboru czyni kazdy pobor unikalnym");
+});
+
+test("pula: snapshot/restore kontynuuje liczniki — brak reuse po restarcie", async () => {
+    const snaps = [];
+    const p = new EntropyPool2({ persist: (s) => { snaps.push(s); return true; } });
+    for (let i = 0; i < 64; i++) await p.addEvent(new Uint8Array([i]));
+    const d1 = await p.draw();
+    const restored = new EntropyPool2({ persist: () => true, snapshot: snaps[snaps.length - 1] });
+    assert.equal(restored.canDraw(), true);
+    const d2 = await restored.draw();
+    assert.notEqual(hexs(d2), hexs(d1), "numer poboru kontynuuje po restarcie");
+});
+
+test("wodospad keygen: CSPRNG pierwszy, potem pula, potem odmowa", async () => {
+    const fixed = new Uint8Array(32).fill(7);
+    const keygenCsprng = makeKeygen2({ randomBytes: (n) => (n === 32 ? fixed : null), pool: null });
+    const kp = await keygenCsprng();
+    assert.equal(hexs(kp.priv), hexs(fixed));
+    assert.equal(hexs(kp.pub), hexs(x25519Base(fixed)));
+
+    const pool = new EntropyPool2({ persist: () => true });
+    const keygenPool = makeKeygen2({ randomBytes: () => null, pool });
+    await assert.rejects(() => keygenPool(), /entropii/, "odmowa ponizej progu");
+    for (let i = 0; i < 64; i++) await pool.addEvent(new Uint8Array([i, 255 - i]));
+    const k1 = await keygenPool();
+    const k2 = await keygenPool();
+    assert.equal(k1.priv.length, 32);
+    assert.notEqual(hexs(k2.priv), hexs(k1.priv), "kazdy keygen z puli inny");
+    // priv z puli dziala jako skalar X25519 (clamp w scalarmult)
+    assert.equal(k1.pub.length, 32);
+});
+
+// --- cap 32 buforow reassembly na kontakt (pkt. 3.1) ---
+
+function makeReassembler2(overrides = {}) {
+    const calls = { completed: [], timedOut: [] };
+    let timerId = 0;
+    const timers = new Map();
+    const r = new Reassembler({
+        timeoutMs: 1000,
+        setTimeoutFn: (cb) => { timerId += 1; timers.set(timerId, cb); return timerId; },
+        clearTimeoutFn: (id) => { timers.delete(id); },
+        onComplete: (key, full) => calls.completed.push({ key, full }),
+        onTimeout: (key) => calls.timedOut.push(key),
+        ...overrides,
+    });
+    return { r, calls, fireAll: () => { for (const cb of [...timers.values()]) cb(); timers.clear(); } };
+}
+
+test("reassembly: twardy cap 32 otwartych buforow na kontakt", () => {
+    const { r, calls } = makeReassembler2({ maxBuffersPerBucket: 32 });
+    for (let i = 0; i < 32; i++) r.ingest("Adam:MSG" + i, 1, 2, "F" + i, null);
+    // 33. bufor Adama — ignorowany (anty-flood)
+    r.ingest("Adam:FLOOD", 1, 2, "X1", null);
+    r.ingest("Adam:FLOOD", 2, 2, "X2", null);
+    assert.equal(calls.completed.length, 0, "33. bufor nigdy nie powstal");
+    // inny kontakt ma swoj limit
+    r.ingest("Ewa:A", 1, 1, "OK", null);
+    assert.equal(calls.completed.length, 1);
+    // zlozenie zwalnia miejsce
+    r.ingest("Adam:MSG0", 2, 2, "G0", null);
+    assert.equal(calls.completed.length, 2);
+    r.ingest("Adam:FLOOD", 1, 1, "TERAZ", null);
+    assert.equal(calls.completed.length, 3, "po zwolnieniu bufor znowu przyjmowany");
+});
+
+test("reassembly: timeout zwalnia miejsce w capie", () => {
+    const { r, calls, fireAll } = makeReassembler2({ maxBuffersPerBucket: 1 });
+    r.ingest("Adam:A", 1, 2, "F", null);
+    r.ingest("Adam:B", 1, 1, "X", null); // odrzucone — cap 1
+    fireAll(); // timeout bufora A
+    assert.equal(calls.timedOut.length, 1);
+    r.ingest("Adam:B", 1, 1, "X", null);
+    assert.equal(calls.completed.length, 1, "po timeout bufor przyjmowany");
+});
+
+test("reassembly: bez opcji capu zachowanie jak v1 (brak limitu)", () => {
+    const { r, calls } = makeReassembler2();
+    for (let i = 0; i < 40; i++) r.ingest("Adam:M" + i, 1, 1, "F" + i, null);
+    assert.equal(calls.completed.length, 40);
+});
