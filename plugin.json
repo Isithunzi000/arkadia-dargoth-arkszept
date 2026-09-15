@@ -3,7 +3,7 @@
   "entryPoint": "index.ts",
   "metadata": {
     "name": "secret_whisper",
-    "version": "1.2.1",
+    "version": "1.2.2",
     "author": "Isithunzi000",
     "description": "Szyfrowane szepty E2E (AES-256-GCM) między dwoma graczami"
   },

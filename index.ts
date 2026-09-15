@@ -26,7 +26,7 @@ import {
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "1.2.1";
+const PLUGIN_VERSION = "1.2.2";
 const PLUGIN_BUILD_DATE = "15-09-2026";
 
 const TAG = "secret_whisper";
