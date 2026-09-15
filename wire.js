@@ -398,3 +398,389 @@ export class TtlSet {
 export function whisperCommand(dative, payload) {
     return "szepnij " + String(dative) + " " + String(payload);
 }
+
+// ===========================================================================
+// WIRE-v2 (docs/WIRE-v2.md) — czysty dodatek; API v1 powyzej zostaje
+// nietkniete do fazy F2e (przepiecie index.ts i czyste ciecie v1).
+// ===========================================================================
+
+/** Marker protokolu v2 na drucie (v1: 123ABC). */
+export const MARKER2 = "123ABD";
+
+/** Fragment opancerzenia <= 1800 znakow base32 (jak v1). */
+export const CHUNK_SIZE = 1800;
+
+// Typy ramek zewnetrznych (WIRE-v2 pkt. 4)
+export const FRAME_PAIR_OFFER = 0x01;
+export const FRAME_PAIR_ACCEPT = 0x02;
+export const FRAME_MSG = 0x03;
+export const FRAME_RESET_NOTIFY = 0x04;
+
+// Typy ramek wewnetrznych (plaintext wewnatrz MSG)
+export const INNER2_TEXT = 0x00;
+export const INNER2_WIPE_HISTORY = 0x01;
+export const INNER2_UNPAIR = 0x02;
+
+/**
+ * msgId na drucie: 3 znaki base32 = dolne 15 bitow licznika wiadomosci
+ * (WIRE-v2 pkt. 3.1). Ramki spoza sesji (PAIR_*, RESET_NOTIFY) uzywaja
+ * stalego "AAA".
+ * @param {number} counter licznik wiadomosci (0..2^53-1)
+ * @returns {string}
+ */
+export function msgIdFromCounter(counter) {
+    const n = counter & 0x7fff;
+    return ALPHA[(n >> 10) & 31] + ALPHA[(n >> 5) & 31] + ALPHA[n & 31];
+}
+
+// ---------------------------------------------------------------------------
+// X25519 (RFC 7748) — port 1:1 referencji docs/f0-spike/x25519.lua
+// (16 limbow po 16 bitow; arytmetyka na double <= 2^53, jak w Lua 5.1;
+// referencja zweryfikowana na wektorach RFC 7748 pkt. 6.1, F0: GO).
+// ---------------------------------------------------------------------------
+
+function gf() {
+    return [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+}
+
+function car25519(o) {
+    let c = 1;
+    for (let i = 0; i < 16; i++) {
+        const v = o[i] + c + 65535;
+        c = Math.floor(v / 65536);
+        o[i] = v - c * 65536;
+    }
+    o[0] = o[0] + c - 1 + 37 * (c - 1);
+}
+
+function sel25519(p, q, b) {
+    if (b === 1) {
+        for (let i = 0; i < 16; i++) {
+            const tmp = p[i];
+            p[i] = q[i];
+            q[i] = tmp;
+        }
+    }
+}
+
+function add25519(o, a, b) {
+    for (let i = 0; i < 16; i++) o[i] = a[i] + b[i];
+}
+
+function sub25519(o, a, b) {
+    for (let i = 0; i < 16; i++) o[i] = a[i] - b[i];
+}
+
+function mul25519(o, a, b) {
+    const t = new Array(31).fill(0);
+    for (let i = 0; i < 16; i++) {
+        const ai = a[i];
+        for (let j = 0; j < 16; j++) {
+            t[i + j] = t[i + j] + ai * b[j];
+        }
+    }
+    for (let i = 0; i < 15; i++) t[i] = t[i] + 38 * t[i + 16];
+    for (let i = 0; i < 16; i++) o[i] = t[i];
+    car25519(o);
+    car25519(o);
+}
+
+function sqr25519(o, a) {
+    mul25519(o, a, a);
+}
+
+function inv25519(o, inp) {
+    const c = gf();
+    for (let i = 0; i < 16; i++) c[i] = inp[i];
+    for (let a = 253; a >= 0; a--) {
+        sqr25519(c, c);
+        if (a !== 2 && a !== 4) mul25519(c, c, inp);
+    }
+    for (let i = 0; i < 16; i++) o[i] = c[i];
+}
+
+function unpack25519(o, n) {
+    // n: 32 bajty little-endian -> 16 limbow 16-bit
+    for (let i = 0; i < 16; i++) {
+        o[i] = n[2 * i] + n[2 * i + 1] * 256;
+    }
+}
+
+// Lua 5.1: operator % to modulo prawdziwe (znak dzielnika), JS % to fmod
+// (znak dzielnej). W pack25519 odejmowanie daje ujemne limby, wiec port
+// musi uzyc modulu prawdziwego — inaczej wynik rozni sie od referencji.
+function tmod(a, n) {
+    return ((a % n) + n) % n;
+}
+
+function pack25519(o, n) {
+    const m = gf();
+    const t = gf();
+    for (let i = 0; i < 16; i++) t[i] = n[i];
+    car25519(t);
+    car25519(t);
+    car25519(t);
+    for (let j = 0; j < 2; j++) {
+        m[0] = t[0] - 0xffed;
+        for (let i = 1; i < 15; i++) {
+            m[i] = t[i] - 0xffff - tmod(Math.floor(m[i - 1] / 65536), 2);
+            m[i - 1] = tmod(m[i - 1], 65536);
+        }
+        m[15] = t[15] - 0x7fff - tmod(Math.floor(m[14] / 65536), 2);
+        const b = tmod(Math.floor(m[15] / 65536), 2);
+        m[14] = tmod(m[14], 65536);
+        sel25519(t, m, 1 - b);
+    }
+    for (let i = 0; i < 16; i++) {
+        o[2 * i] = tmod(t[i], 256);
+        o[2 * i + 1] = tmod(Math.floor(t[i] / 256), 256);
+    }
+}
+
+const A24 = gf();
+A24[0] = 121665;
+
+function scalarmult(q, n, p) {
+    const z = new Array(32);
+    for (let i = 0; i < 32; i++) z[i] = n[i];
+    z[0] = z[0] & 248;
+    z[31] = (z[31] & 127) | 64;
+    const x = gf();
+    unpack25519(x, p);
+    const a = gf();
+    const b = gf();
+    const c = gf();
+    const d = gf();
+    for (let i = 0; i < 16; i++) b[i] = x[i];
+    a[0] = 1;
+    d[0] = 1;
+    const e = gf();
+    const f = gf();
+    for (let i = 254; i >= 0; i--) {
+        const byte = z[i >> 3];
+        const bit = Math.floor(byte / (1 << (i & 7))) % 2;
+        sel25519(a, b, bit);
+        sel25519(c, d, bit);
+        add25519(e, a, c);
+        sub25519(a, a, c);
+        add25519(c, b, d);
+        sub25519(b, b, d);
+        sqr25519(d, e);
+        sqr25519(f, a);
+        mul25519(a, c, a);
+        mul25519(c, b, e);
+        add25519(e, a, c);
+        sub25519(a, a, c);
+        sqr25519(b, a);
+        sub25519(c, d, f);
+        mul25519(a, c, A24);
+        add25519(a, a, d);
+        mul25519(c, c, a);
+        mul25519(a, d, f);
+        mul25519(d, b, x);
+        sqr25519(b, e);
+        sel25519(a, b, bit);
+        sel25519(c, d, bit);
+    }
+    inv25519(c, c);
+    mul25519(a, a, c);
+    pack25519(q, a);
+}
+
+const BASE_POINT = new Uint8Array(32);
+BASE_POINT[0] = 9;
+
+/**
+ * X25519(priv, pub) -> shared 32B (RFC 7748).
+ * @param {Uint8Array} scalar 32 bajty
+ * @param {Uint8Array} point 32 bajty
+ * @returns {Uint8Array}
+ */
+export function x25519(scalar, point) {
+    if (scalar.length !== 32 || point.length !== 32) {
+        throw new Error("x25519: skalar i punkt musza miec po 32 bajty");
+    }
+    const q = new Uint8Array(32);
+    scalarmult(q, scalar, point);
+    return q;
+}
+
+/**
+ * Klucz publiczny X25519 dla danego prywatnego (scalarmult z baza 9).
+ * @param {Uint8Array} scalar 32 bajty
+ * @returns {Uint8Array}
+ */
+export function x25519Base(scalar) {
+    if (scalar.length !== 32) {
+        throw new Error("x25519Base: skalar musi miec 32 bajty");
+    }
+    const q = new Uint8Array(32);
+    scalarmult(q, scalar, BASE_POINT);
+    return q;
+}
+
+// ---------------------------------------------------------------------------
+// Ramki zewnetrzne (WIRE-v2 pkt. 4)
+// ---------------------------------------------------------------------------
+
+/**
+ * PAIR_OFFER: 0x01 || pub(32B).
+ * @param {Uint8Array} pub 32 bajty
+ * @returns {Uint8Array}
+ */
+export function buildPairOfferFrame(pub) {
+    if (pub.length !== 32) throw new Error("PAIR_OFFER: pub musi miec 32 bajty");
+    const f = new Uint8Array(33);
+    f[0] = FRAME_PAIR_OFFER;
+    f.set(pub, 1);
+    return f;
+}
+
+/**
+ * PAIR_ACCEPT: 0x02 || pub(32B) || echo(8B). echo = pierwsze 8B pubu
+ * akceptowanej oferty (routing, nie krypto).
+ * @param {Uint8Array} pub 32 bajty
+ * @param {Uint8Array} echo 8 bajtow
+ * @returns {Uint8Array}
+ */
+export function buildPairAcceptFrame(pub, echo) {
+    if (pub.length !== 32) throw new Error("PAIR_ACCEPT: pub musi miec 32 bajty");
+    if (echo.length !== 8) throw new Error("PAIR_ACCEPT: echo musi miec 8 bajtow");
+    const f = new Uint8Array(41);
+    f[0] = FRAME_PAIR_ACCEPT;
+    f.set(pub, 1);
+    f.set(echo, 33);
+    return f;
+}
+
+/**
+ * MSG: 0x03 || licznik(8B BE) || ct || tag(16B).
+ * Licznik: bez znaku, <= Number.MAX_SAFE_INTEGER (2^53-1). Nadawca odmawia
+ * wysylki powyzej — to limit silniejszy niz specyfikacyjne 2^63
+ * (WIRE-v2 pkt. 5.4), wiec zgodny.
+ * @param {number} counter
+ * @param {Uint8Array} ctTag ciphertext || tag GCM
+ * @returns {Uint8Array}
+ */
+export function buildMsgFrame(counter, ctTag) {
+    if (!Number.isSafeInteger(counter) || counter < 0) {
+        throw new Error("MSG: licznik musi byc nieujemna liczba calkowita <= 2^53-1");
+    }
+    const f = new Uint8Array(9 + ctTag.length);
+    f[0] = FRAME_MSG;
+    let n = counter;
+    for (let i = 8; i >= 1; i--) {
+        f[i] = n % 256;
+        n = Math.floor(n / 256);
+    }
+    f.set(ctTag, 9);
+    return f;
+}
+
+/**
+ * RESET_NOTIFY: 0x04, pusta (jawna — wysylana, gdy kluczy NIE MA).
+ * @returns {Uint8Array}
+ */
+export function buildResetNotifyFrame() {
+    return new Uint8Array([FRAME_RESET_NOTIFY]);
+}
+
+/**
+ * WIPE_HISTORY (ramka wewnetrzna): 1 bajt 0x01. Historia obu stron,
+ * klucze nietkniete (semantyka v1). Bez reqId w przeciwienstwie do v1.
+ * @returns {Uint8Array}
+ */
+export function buildWipeHistoryInner() {
+    return new Uint8Array([INNER2_WIPE_HISTORY]);
+}
+
+/**
+ * UNPAIR (ramka wewnetrzna): 1 bajt 0x02. Material kluczowy kasowany
+ * po obu stronach; historia nietknieta.
+ * @returns {Uint8Array}
+ */
+export function buildUnpairInner() {
+    return new Uint8Array([INNER2_UNPAIR]);
+}
+
+/**
+ * Parsuje zlozona ramke v2 (po base32-decode).
+ * @param {Uint8Array} bytes
+ * @returns {null | {type: "offer", pub: Uint8Array}
+ *   | {type: "accept", pub: Uint8Array, echo: Uint8Array}
+ *   | {type: "msg", counter: number, ctTag: Uint8Array}
+ *   | {type: "reset"}} null gdy ramka niepoprawna.
+ */
+export function parseFrame2(bytes) {
+    if (bytes.length === 0) return null;
+    const type = bytes[0];
+    if (type === FRAME_PAIR_OFFER) {
+        if (bytes.length !== 33) return null;
+        return { type: "offer", pub: bytes.slice(1) };
+    }
+    if (type === FRAME_PAIR_ACCEPT) {
+        if (bytes.length !== 41) return null;
+        return { type: "accept", pub: bytes.slice(1, 33), echo: bytes.slice(33) };
+    }
+    if (type === FRAME_MSG) {
+        if (bytes.length < 1 + 8 + 16) return null; // min. pusty ct + tag
+        let counter = 0;
+        for (let i = 1; i <= 8; i++) counter = counter * 256 + bytes[i];
+        return { type: "msg", counter, ctTag: bytes.slice(9) };
+    }
+    if (type === FRAME_RESET_NOTIFY) {
+        if (bytes.length !== 1) return null;
+        return { type: "reset" };
+    }
+    return null;
+}
+
+// ---------------------------------------------------------------------------
+// Opancerzenie: ramka -> linie szeptu; naglowek linii (strona odbiorcza)
+// ---------------------------------------------------------------------------
+
+/**
+ * Opancerza bajty ramki w linie szeptu v2:
+ * MARKER2 + msgId + enc2(partIdx) + enc2(partCount) + fragment base32,
+ * fragment <= CHUNK_SIZE (WIRE-v2 pkt. 3.1).
+ * @param {Uint8Array} frameBytes
+ * @param {string} msgId 3 znaki alfabetu base32 ("AAA" dla ramek spoza sesji)
+ * @returns {string[]} payloady kolejnych szeptow
+ */
+export function armorPayload(frameBytes, msgId) {
+    if (typeof msgId !== "string" || msgId.length !== 3) {
+        throw new Error("armorPayload: msgId musi miec 3 znaki");
+    }
+    if (NON_ALPHA_RE.test(msgId)) {
+        throw new Error("armorPayload: msgId spoza alfabetu base32");
+    }
+    NON_ALPHA_RE.lastIndex = 0;
+    const b32 = base32Encode(frameBytes);
+    const partCount = Math.max(1, Math.ceil(b32.length / CHUNK_SIZE));
+    if (partCount > MAX_PARTS) throw new Error("armorPayload: ramka za dluga");
+    const lines = [];
+    for (let i = 1; i <= partCount; i++) {
+        const frag = b32.slice((i - 1) * CHUNK_SIZE, i * CHUNK_SIZE);
+        lines.push(MARKER2 + msgId + enc2(i) + enc2(partCount) + frag);
+    }
+    return lines;
+}
+
+/**
+ * Parsuje tekst szeptu jako naglowek fragmentu v2 (marker 123ABD).
+ * Marker v1 (123ABC) zwraca kind "none" — protokoly rozdzielone na drucie.
+ * @param {string} rawText
+ * @returns {{kind: "none"} | {kind: "invalid"} | {kind: "ok", msgId: string, partIdx: number, partCount: number, fragment: string}}
+ */
+export function matchHeader2(rawText) {
+    const tUpper = String(rawText).replace(/^\s+/, "").replace(/\s+$/, "").toUpperCase();
+    if (tUpper.indexOf(MARKER2) !== 0) return { kind: "none" };
+    if (tUpper.length < 13) return { kind: "invalid" };
+    const msgId = tUpper.slice(6, 9);
+    const partIdx = dec2(tUpper.slice(9, 11));
+    const partCount = dec2(tUpper.slice(11, 13));
+    const fragment = stripNonAlpha(tUpper.slice(13));
+    if (partCount < 1 || partCount > MAX_PARTS) return { kind: "invalid" };
+    if (partIdx < 1 || partIdx > partCount) return { kind: "invalid" };
+    return { kind: "ok", msgId, partIdx, partCount, fragment };
+}
