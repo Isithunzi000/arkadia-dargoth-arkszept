@@ -359,3 +359,51 @@ class TestV2UiMenu(unittest.TestCase):
                     "Wyczysc historie", "Powiadom o resecie", "Zweryfikowano"]:
             self.assertNotIn(bad, self.ts,
                              f"resztka starego paska akcji: {bad}")
+
+
+# ---------------------------------------------------------------------------
+# F3e: empty state onboarding (UI-v2 par. 7) + dostepnosc (par. 9)
+# ---------------------------------------------------------------------------
+
+class TestV2UiEmptyState(unittest.TestCase):
+    """Straznik F3e: onboarding niesparowanego, focus-visible, cele dotyku."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def test_empty_strings_verbatim(self):
+        # UI-v2 par. 7: teksty onboardingowe doslownie (polskie znaki, em-dash)
+        for s in ["Ta rozmowa nie jest jeszcze szyfrowana",
+                  "Szyfrowanie end-to-end — serwer gry nie widzi treści"]:
+            self.assertIn(s, self.ts, f"brak tekstu par. 7: {s}")
+
+    def test_empty_view_structure(self):
+        body = self.ts.split("function renderEmptyOnboarding")[1].split("\n}\n")[0]
+        for s in ['swIcon("lock-open")', "sw-empty-icon", "sw-empty-cta",
+                  "sw-empty-cap", '"Sparuj"', "pairTooltip(c)", "doPairClick"]:
+            self.assertIn(s, body, f"brak w renderEmptyOnboarding: {s}")
+
+    def test_empty_branch_gating(self):
+        rh = self.ts.split("function renderHistory")[1].split("\n}\n")[0]
+        self.assertIn("renderEmptyOnboarding(c)", rh,
+                      "renderHistory nie wywoluje empty state")
+        self.assertIn('"niesparowany"', rh,
+                      "empty state tylko dla stanu niesparowany")
+        self.assertIn("history.length === 0", rh,
+                      "empty state tylko przy pustej historii")
+
+    def test_focus_visible_css(self):
+        # UI-v2 par. 9: fokus klawiatury widoczny
+        self.assertIn(":focus-visible", self.ts, "brak stylu fokusu klawiatury")
+        i = self.ts.index(":focus-visible")
+        self.assertIn("outline", self.ts[i:i + 200],
+                      "focus-visible bez outline")
+
+    def test_touch_targets_32px(self):
+        # UI-v2 par. 9: cel dotyku >= 32px na elementach interaktywnych
+        for sel in ['".sw-btn{', '".sw-icon-btn{', '".sw-menu-item{',
+                    '".sw-menu-btn{', '".sw-shield{']:
+            i = self.ts.index(sel)
+            block = self.ts[i:i + 600].split("}")[0]
+            self.assertIn("32px", block, f"cel dotyku < 32px: {sel}")

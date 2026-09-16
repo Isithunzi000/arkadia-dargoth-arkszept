@@ -1008,13 +1008,13 @@ const STYLE_CSS =
     ".sw-select option{background-color:var(--sw-surface);color:var(--sw-text);}" +
     ".sw-textarea{resize:vertical;min-height:4.5rem;overflow-y:auto;font-family:inherit;}" +
     // CTA: tekst bg na akcencie (kontrast 7.49)
-    ".sw-btn{padding:0.3rem 0.75rem;border:none;border-radius:0.25rem;background-color:var(--sw-accent);color:var(--sw-bg);cursor:pointer;font-size:13px;font-weight:500;}" +
+    ".sw-btn{padding:0.3rem 0.75rem;border:none;border-radius:0.25rem;background-color:var(--sw-accent);color:var(--sw-bg);cursor:pointer;font-size:13px;font-weight:500;min-height:32px;}" +
     ".sw-btn:hover:not(:disabled){filter:brightness(0.92);}" +
     ".sw-btn:disabled{opacity:0.5;cursor:default;}" +
     // destrukcyjny: danger WYLACZNIE na tle bg (4.57; na surface byloby 4.12)
     ".sw-btn-danger{background-color:var(--sw-bg);color:var(--sw-danger);border:1px solid var(--sw-danger);}" +
     ".sw-btn-danger:hover:not(:disabled){filter:brightness(1.15);}" +
-    ".sw-icon-btn{padding:0.2rem 0.5rem;border:1px solid var(--sw-border);border-radius:0.25rem;background-color:var(--sw-surface-2);color:var(--sw-text);cursor:pointer;font-size:12px;line-height:1.2;}" +
+    ".sw-icon-btn{padding:0.2rem 0.5rem;border:1px solid var(--sw-border);border-radius:0.25rem;background-color:var(--sw-surface-2);color:var(--sw-text);cursor:pointer;font-size:12px;line-height:1.2;min-width:32px;min-height:32px;}" +
     ".sw-icon-btn:hover:not(:disabled){filter:brightness(1.15);}" +
     ".sw-icon-btn:disabled{opacity:0.5;cursor:default;}" +
     ".sw-pair{display:flex;flex-direction:column;gap:0.3rem;}" +
@@ -1079,7 +1079,7 @@ const STYLE_CSS =
     ".sw-menu-btn:hover{background-color:var(--sw-surface-2);}" +
     ".sw-menu-btn .sw-ic{width:20px;height:20px;}" +
     ".sw-menu{display:flex;flex-direction:column;gap:0.15rem;border:1px solid var(--sw-border);border-radius:0.25rem;background-color:var(--sw-bg);padding:0.3rem;}" +
-    ".sw-menu-item{display:flex;align-items:center;gap:0.4rem;width:100%;padding:0.4rem 0.6rem;border:none;border-radius:0.25rem;background:none;color:var(--sw-text);font-size:13px;text-align:left;cursor:pointer;box-sizing:border-box;}" +
+    ".sw-menu-item{display:flex;align-items:center;gap:0.4rem;width:100%;min-height:32px;padding:0.4rem 0.6rem;border:none;border-radius:0.25rem;background:none;color:var(--sw-text);font-size:13px;text-align:left;cursor:pointer;box-sizing:border-box;}" +
     ".sw-menu-item:hover{background-color:var(--sw-surface-2);}" +
     ".sw-menu-item.sw-menu-danger{color:var(--sw-danger);}" +
     ".sw-menu-sep{height:1px;background-color:var(--sw-border);margin:0.15rem 0;}" +
@@ -1088,7 +1088,16 @@ const STYLE_CSS =
     ".sw-help{display:flex;flex-direction:column;align-items:flex-start;gap:0.5rem;padding:0.4rem;font-size:12px;line-height:1.5;}" +
     ".sw-help h3{margin:0;font-size:13px;color:var(--sw-text);}" +
     ".sw-help p{margin:0;color:var(--sw-text-dim);}" +
-    ".sw-help-back{display:inline-flex;align-items:center;gap:0.3rem;}";
+    ".sw-help-back{display:inline-flex;align-items:center;gap:0.3rem;}" +
+    // empty state onboarding (par. 7): niesparowany + pusta historia
+    ".sw-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0.5rem;height:100%;padding:1.5rem 1rem;text-align:center;box-sizing:border-box;}" +
+    ".sw-empty-icon{color:var(--sw-text-dim);opacity:0.6;}" +
+    ".sw-empty-icon .sw-ic{width:48px;height:48px;}" +
+    ".sw-empty-text{color:var(--sw-text);font-size:0.95rem;}" +
+    ".sw-empty-cta{min-width:7.5rem;}" +
+    ".sw-empty-cap{color:var(--sw-text-dim);font-size:0.75rem;}" +
+    // dostepnosc (par. 9): fokus klawiatury zawsze widoczny
+    ".sw-root :focus-visible{outline:2px solid var(--sw-accent);outline-offset:1px;}";
 
 function injectStyle(): void {
     try {
@@ -1220,6 +1229,36 @@ function renderSasView(c: Contact): void {
     ui.history.appendChild(view);
 }
 
+// empty state onboarding (UI-v2 par. 7): duzy CTA na srodku obszaru historii
+function renderEmptyOnboarding(c: Contact): void {
+    if (!ui) return;
+    const view = document.createElement("div");
+    view.className = "sw-empty";
+
+    const icon = document.createElement("div");
+    icon.className = "sw-empty-icon";
+    icon.innerHTML = swIcon("lock-open");
+    view.appendChild(icon);
+
+    const text = document.createElement("div");
+    text.className = "sw-empty-text";
+    text.textContent = "Ta rozmowa nie jest jeszcze szyfrowana";
+    view.appendChild(text);
+
+    const cta = makeButton("sw-btn sw-empty-cta", "Sparuj", pairTooltip(c));
+    cta.addEventListener("click", () => {
+        doPairClick();
+    });
+    view.appendChild(cta);
+
+    const cap = document.createElement("div");
+    cap.className = "sw-empty-cap";
+    cap.textContent = "Szyfrowanie end-to-end — serwer gry nie widzi treści";
+    view.appendChild(cap);
+
+    ui.history.appendChild(view);
+}
+
 function renderHistory(): void {
     if (!ui) return;
     ui.history.replaceChildren();
@@ -1237,6 +1276,12 @@ function renderHistory(): void {
         c.machine.fp8
     ) {
         renderSasView(c);
+        ui.history.appendChild(ui.newBelow);
+        return;
+    }
+    // empty state onboarding (UI-v2 par. 7): niesparowany + pusta historia
+    if (c && c.machine.state === "niesparowany" && c.history.length === 0) {
+        renderEmptyOnboarding(c);
         ui.history.appendChild(ui.newBelow);
         return;
     }
