@@ -110,6 +110,11 @@ class TestV2EngineCut(unittest.TestCase):
         "Powiadom o resecie", "Zweryfikowano", "desync",
         "REASSEMBLY_MAX_BUFFERS_PER_CONTACT = 32",
         "maxBuffersPerBucket: REASSEMBLY_MAX_BUFFERS_PER_CONTACT",
+        # kontrakt silnika: clickUnpair/clickResetNotify zwracaja {frame},
+        # adapter MUSI destrukturyzowac (inaczej na drut leci zbrojony
+        # obiekt JS zamiast ramki - zlapane dwuinstancyjnie w repo testy)
+        "const { frame } = await c.machine.clickUnpair()",
+        "const { frame } = c.machine.clickResetNotify()",
     ]
     V1_BANNED_TS = [
         "PBKDF2", "passphrase", "deriveKeyMaterial", "keyInput", "applyKey",

@@ -1421,7 +1421,7 @@ async function doUnpairClick(): Promise<void> {
         stirEntropy("unpair");
         // ramka UNPAIR szyfrowana PRZED skasowaniem kluczy - inwariant 5.5
         // wymuszony przez silnik (clickUnpair: seal, dopiero potem teardown)
-        const frame = await c.machine.clickUnpair();
+        const { frame } = await c.machine.clickUnpair();
         if (frame) {
             const msgId = msgIdOfMsgFrame(frame);
             controlEcho.register(msgId, { kind: "unpair", contactName: c.name });
@@ -1452,7 +1452,7 @@ async function doResetNotifyClick(): Promise<void> {
     setBusy(true);
     try {
         stirEntropy("reset");
-        const frame = c.machine.clickResetNotify();
+        const { frame } = c.machine.clickResetNotify();
         controlEcho.register("AAA", { kind: "reset", contactName: c.name });
         const r = await sendFrameLines(c.dative, frame, "AAA");
         if (!r.ok) {
