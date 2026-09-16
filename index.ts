@@ -744,6 +744,7 @@ function handleIncoming(line: AnsiAwareBuffer, matches: RegExpMatchArray): AnsiA
                     ts: Date.now(),
                     dir: "in",
                     text: matches && matches[2] ? matches[2] : "",
+                    plain: true,
                 });
             }
             return line;
@@ -912,8 +913,67 @@ function isWindowOpen(): boolean {
 // Styling
 // ---------------------------------------------------------------------------
 
+// Tokeny UI-v2 (par. 5): jedno zrodlo prawdy - python guard parsuje ten
+// blok i liczy kontrasty WCAG (pary obowiazkowe >= 4.5; danger WYLACZNIE
+// na tle bg, bo na surface ma 4.12).
+const SW_TOKENS = {
+    bg: "#14161a",
+    surface: "#1d2026",
+    surface2: "#232730",
+    text: "#e6e8ec",
+    textDim: "#9aa0ab",
+    accent: "#d99a4e",
+    ok: "#6fbf73",
+    danger: "#d9534f",
+    border: "#2c313a",
+};
+
+// Uikit ikon UI-v2 (par. 6): 11 sztuk, siatka 24, obrys 1.5, currentColor,
+// zero zasobow zewnetrznych (inline SVG). Dargoth konsumuje 8; check/clock/
+// star leza na przyszle porty (par. 6 zastrzega komplet w jednym uikicie).
+const SW_ICON_PATHS: Record<string, string> = {
+    "lock-open":
+        '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.8-1.3"/>',
+    "lock-closed":
+        '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    "lock-slashed":
+        '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.9"/><path d="M4 4l16 16"/>',
+    "shield-exclaim":
+        '<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M12 8v5"/><path d="M12 16h.01"/>',
+    "shield-check":
+        '<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
+    "plus": '<path d="M12 5v14"/><path d="M5 12h14"/>',
+    "dots": '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
+    "arrow-back": '<path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/>',
+    "check": '<path d="M4 12l5 5L20 6"/>',
+    "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>',
+    "star": '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9 6.6 19.8l1.1-6.1L3.2 9.4l6.1-.8z"/>',
+};
+
+function swIcon(name: string, cls?: string): string {
+    const paths = SW_ICON_PATHS[name] || "";
+    return (
+        '<svg class="sw-ic' +
+        (cls ? " " + cls : "") +
+        '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+        paths +
+        "</svg>"
+    );
+}
+
+const SW_CSS_VARS =
+    "--sw-bg:" + SW_TOKENS.bg + ";" +
+    "--sw-surface:" + SW_TOKENS.surface + ";" +
+    "--sw-surface-2:" + SW_TOKENS.surface2 + ";" +
+    "--sw-text:" + SW_TOKENS.text + ";" +
+    "--sw-text-dim:" + SW_TOKENS.textDim + ";" +
+    "--sw-accent:" + SW_TOKENS.accent + ";" +
+    "--sw-ok:" + SW_TOKENS.ok + ";" +
+    "--sw-danger:" + SW_TOKENS.danger + ";" +
+    "--sw-border:" + SW_TOKENS.border + ";";
+
 const STYLE_CSS =
-    ".sw-root{display:flex;flex-direction:column;gap:0.5rem;flex:1 1 auto;min-height:0;min-width:0;box-sizing:border-box;padding:0.6rem;}" +
+    ".sw-root{" + SW_CSS_VARS + "display:flex;flex-direction:column;gap:0.5rem;flex:1 1 auto;min-height:0;min-width:0;box-sizing:border-box;padding:0.6rem;background-color:var(--sw-bg);color:var(--sw-text);}" +
     ".sw-root>*{flex:0 0 auto;}" +
     // The client mounts plugin content via a display:contents portal and two
     // unstyled wrapper divs, so its content-fill rule never reaches our body and
@@ -923,46 +983,59 @@ const STYLE_CSS =
     ".sw-row{display:flex;align-items:center;gap:0.4rem;}" +
     ".sw-row-spread{display:flex;align-items:center;justify-content:space-between;gap:0.4rem;}" +
     ".sw-grow{flex:1;min-width:0;}" +
-    ".sw-input,.sw-select,.sw-textarea{padding:0.3rem 0.5rem;border:1px solid var(--popup-border-control);border-radius:0.25rem;background-color:var(--popup-input-bg);color:var(--popup-input-text);font-size:13px;}" +
-    ".sw-input::placeholder,.sw-textarea::placeholder{color:var(--popup-text-faint);}" +
-    ".sw-input:focus,.sw-select:focus,.sw-textarea:focus{border-color:var(--popup-input-focus-border);outline:none;}" +
-    ".sw-select option{background-color:var(--popup-input-bg);color:var(--popup-input-text);}" +
+    ".sw-input,.sw-select,.sw-textarea{padding:0.3rem 0.5rem;border:1px solid var(--sw-border);border-radius:0.25rem;background-color:var(--sw-surface);color:var(--sw-text);font-size:13px;}" +
+    ".sw-input::placeholder,.sw-textarea::placeholder{color:var(--sw-text-dim);}" +
+    ".sw-input:focus,.sw-select:focus,.sw-textarea:focus{border-color:var(--sw-accent);outline:none;}" +
+    ".sw-select option{background-color:var(--sw-surface);color:var(--sw-text);}" +
     ".sw-textarea{resize:vertical;min-height:4.5rem;overflow-y:auto;font-family:inherit;}" +
-    ".sw-btn{padding:0.3rem 0.75rem;border:none;border-radius:0.25rem;background-color:var(--popup-accent-bg);color:var(--popup-accent);cursor:pointer;font-size:13px;}" +
-    ".sw-btn:hover:not(:disabled){background-color:var(--popup-accent-hover-bg);}" +
+    // CTA: tekst bg na akcencie (kontrast 7.49)
+    ".sw-btn{padding:0.3rem 0.75rem;border:none;border-radius:0.25rem;background-color:var(--sw-accent);color:var(--sw-bg);cursor:pointer;font-size:13px;font-weight:500;}" +
+    ".sw-btn:hover:not(:disabled){filter:brightness(0.92);}" +
     ".sw-btn:disabled{opacity:0.5;cursor:default;}" +
-    ".sw-btn-danger{background-color:var(--popup-danger-bg);color:var(--popup-danger);}" +
-    ".sw-btn-danger:hover:not(:disabled){background-color:var(--popup-danger-hover-bg);}" +
-    ".sw-icon-btn{padding:0.2rem 0.5rem;border:1px solid var(--popup-border-control);border-radius:0.25rem;background-color:var(--popup-control-bg);color:var(--popup-text);cursor:pointer;font-size:12px;line-height:1.2;}" +
-    ".sw-icon-btn:hover:not(:disabled){background-color:var(--popup-control-hover-bg);}" +
+    // destrukcyjny: danger WYLACZNIE na tle bg (4.57; na surface byloby 4.12)
+    ".sw-btn-danger{background-color:var(--sw-bg);color:var(--sw-danger);border:1px solid var(--sw-danger);}" +
+    ".sw-btn-danger:hover:not(:disabled){filter:brightness(1.15);}" +
+    ".sw-icon-btn{padding:0.2rem 0.5rem;border:1px solid var(--sw-border);border-radius:0.25rem;background-color:var(--sw-surface-2);color:var(--sw-text);cursor:pointer;font-size:12px;line-height:1.2;}" +
+    ".sw-icon-btn:hover:not(:disabled){filter:brightness(1.15);}" +
     ".sw-icon-btn:disabled{opacity:0.5;cursor:default;}" +
     ".sw-pair{display:flex;flex-direction:column;gap:0.3rem;}" +
-    ".sw-sas{font-family:monospace;font-size:13px;letter-spacing:0.08em;color:var(--popup-accent);font-weight:500;}" +
-    ".sw-history{position:relative;flex:1 1 auto;min-height:5rem;overflow-y:auto;border:1px solid var(--popup-border-subtle);border-radius:0.25rem;padding:0.4rem;}" +
-    ".sw-msg{margin-bottom:0.6rem;}" +
+    ".sw-sas{font-family:monospace;font-size:13px;letter-spacing:0.08em;color:var(--sw-accent);font-weight:500;}" +
+    ".sw-history{position:relative;flex:1 1 auto;min-height:5rem;overflow-y:auto;border:1px solid var(--sw-border);border-radius:0.25rem;padding:0.4rem;background-color:var(--sw-bg);}" +
+    // dymki UI-v2 (par. 1 strefa 3): promien 12px; wlasny na surface-2,
+    // przychodzacy na surface; wpisy info bez tla (nie sa dymkami)
+    ".sw-msg{margin-bottom:0.6rem;padding:0.4rem 0.6rem;border-radius:12px;border:1px solid var(--sw-border);background-color:var(--sw-surface);}" +
+    ".sw-msg-own{background-color:var(--sw-surface-2);}" +
+    ".sw-msg-info{background-color:transparent;border-color:transparent;padding-left:0;padding-right:0;}" +
     ".sw-msg-meta{display:flex;align-items:baseline;gap:0.5rem;margin-bottom:0.1rem;flex-wrap:wrap;}" +
-    ".sw-msg-time{color:var(--popup-text-subtle);font-size:11px;}" +
-    ".sw-dir-out{color:var(--popup-accent);font-size:12px;}" +
-    ".sw-dir-in{color:var(--popup-text-subtle);font-size:12px;}" +
+    ".sw-msg-time{color:var(--sw-text-dim);font-size:11px;}" +
+    // znacznik kanalu (UI-v2 par. 3.2): klodka = szyfrowana; ikona + tekst,
+    // nigdy sam kolor (par. 9)
+    ".sw-msg-chan{display:inline-flex;align-items:center;color:var(--sw-ok);}" +
+    ".sw-msg-chan .sw-ic{width:13px;height:13px;}" +
+    ".sw-dir-out{color:var(--sw-accent);font-size:12px;}" +
+    ".sw-dir-in{color:var(--sw-text-dim);font-size:12px;}" +
     ".sw-msg-mark{font-size:12px;}" +
+    // znacznik bledu w meta siedzi na dymku - chip na tle bg trzyma kontrast
+    ".sw-msg-meta .sw-c-error{background-color:var(--sw-bg);border-radius:0.25rem;padding:0 0.3rem;}" +
     ".sw-msg-body{font-size:13px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;}" +
-    ".sw-newbelow{position:absolute;left:50%;bottom:0.6rem;transform:translateX(-50%);display:inline-flex;align-items:center;gap:0.4rem;background-color:var(--popup-accent-bg);color:var(--popup-accent);border:1px solid var(--popup-input-focus-border);border-radius:999px;padding:0.3rem 0.8rem;font-size:12px;cursor:pointer;}" +
-    ".sw-newbelow-count{background-color:var(--popup-accent-hover-bg);border-radius:999px;padding:0 0.45rem;font-size:11px;}" +
-    ".sw-unread-lead{width:0.9rem;text-align:center;color:var(--popup-warning);font-weight:500;}" +
+    ".sw-newbelow{position:absolute;left:50%;bottom:0.6rem;transform:translateX(-50%);display:inline-flex;align-items:center;gap:0.4rem;background-color:var(--sw-accent);color:var(--sw-bg);border:1px solid var(--sw-accent);border-radius:999px;padding:0.3rem 0.8rem;font-size:12px;cursor:pointer;}" +
+    ".sw-newbelow-count{background-color:rgba(0,0,0,0.25);border-radius:999px;padding:0 0.45rem;font-size:11px;}" +
+    ".sw-unread-lead{width:0.9rem;text-align:center;color:var(--sw-accent);font-weight:500;}" +
     ".sw-status{font-size:12px;text-align:right;overflow-wrap:anywhere;}" +
-    ".sw-footer{text-align:right;margin-top:0.4rem;color:var(--popup-text-dim);font-size:11px;opacity:0.7;}" +
-    ".sw-check{display:inline-flex;align-items:center;gap:0.4rem;font-size:12px;color:var(--popup-text-subtle);cursor:pointer;}" +
-    ".sw-encrypt{display:inline-flex;align-items:center;gap:0.4rem;font-size:12px;font-weight:500;color:var(--popup-accent);cursor:pointer;border:1px solid var(--popup-input-focus-border);border-radius:0.25rem;padding:0.3rem 0.6rem;background-color:var(--popup-control-bg);}" +
-    ".sw-encrypt:has(input:not(:checked)){color:var(--popup-warning);border-color:var(--popup-warning);}" +
+    ".sw-footer{text-align:right;margin-top:0.4rem;color:var(--sw-text-dim);font-size:11px;opacity:0.7;}" +
+    ".sw-check{display:inline-flex;align-items:center;gap:0.4rem;font-size:12px;color:var(--sw-text-dim);cursor:pointer;}" +
+    ".sw-encrypt{display:inline-flex;align-items:center;gap:0.4rem;font-size:12px;font-weight:500;color:var(--sw-accent);cursor:pointer;border:1px solid var(--sw-accent);border-radius:0.25rem;padding:0.3rem 0.6rem;background-color:var(--sw-surface-2);}" +
+    ".sw-encrypt:has(input:not(:checked)){color:var(--sw-accent);border-color:var(--sw-accent);}" +
     ".sw-inline{display:flex;align-items:center;gap:0.4rem;margin-top:0.1rem;flex-wrap:wrap;}" +
-    ".sw-inline-text{font-size:12px;color:var(--popup-text-subtle);overflow-wrap:anywhere;}" +
+    ".sw-inline-text{font-size:12px;color:var(--sw-text-dim);overflow-wrap:anywhere;}" +
     ".sw-add{display:flex;flex-direction:column;gap:0.4rem;margin-top:0.1rem;}" +
     ".sw-add-inputs{display:flex;flex-wrap:wrap;gap:0.4rem;}" +
     ".sw-add-inputs .sw-input{flex:1 1 8rem;min-width:7rem;}" +
     ".sw-add-btns{display:flex;gap:0.4rem;}" +
-    ".sw-c-error{color:var(--popup-danger);}" +
-    ".sw-c-success{color:var(--popup-success);}" +
-    ".sw-c-info{color:var(--popup-accent);}";
+    ".sw-c-error{color:var(--sw-danger);}" +
+    ".sw-c-success{color:var(--sw-ok);}" +
+    ".sw-c-info{color:var(--sw-accent);}" +
+    ".sw-ic{width:16px;height:16px;display:inline-block;vertical-align:text-bottom;}";
 
 function injectStyle(): void {
     try {
@@ -1058,7 +1131,13 @@ function renderHistory(): void {
     if (c) {
         for (const e of c.history) {
             const msg = document.createElement("div");
-            msg.className = "sw-msg";
+            msg.className =
+                "sw-msg " +
+                (e.dir === "out"
+                    ? "sw-msg-own"
+                    : e.dir === "in"
+                      ? "sw-msg-in"
+                      : "sw-msg-info");
 
             const meta = document.createElement("div");
             meta.className = "sw-msg-meta";
@@ -1067,6 +1146,16 @@ function renderHistory(): void {
             time.className = "sw-msg-time";
             time.textContent = formatTs(e.ts);
             meta.appendChild(time);
+
+            // znacznik kanalu (UI-v2 par. 3.2): klodka = szyfrowana;
+            // jawna = brak ikony + znacznik (jawnie) - nigdy sam kolor
+            if ((e.dir === "out" || e.dir === "in") && !e.plain) {
+                const chan = document.createElement("span");
+                chan.className = "sw-msg-chan";
+                chan.title = "Wiadomosc szyfrowana";
+                chan.innerHTML = swIcon("lock-closed");
+                meta.appendChild(chan);
+            }
 
             if (e.dir === "out") {
                 const dir = document.createElement("span");
@@ -1079,17 +1168,17 @@ function renderHistory(): void {
                     mark.textContent = "(niedostarczono)";
                     meta.appendChild(mark);
                 }
-                if (e.plain) {
-                    const mark = document.createElement("span");
-                    mark.className = "sw-msg-mark sw-c-info";
-                    mark.textContent = "(jawnie)";
-                    meta.appendChild(mark);
-                }
             } else if (e.dir === "in") {
                 const dir = document.createElement("span");
                 dir.className = "sw-dir-in";
                 dir.textContent = "<- " + c.name;
                 meta.appendChild(dir);
+            }
+            if ((e.dir === "out" || e.dir === "in") && e.plain) {
+                const mark = document.createElement("span");
+                mark.className = "sw-msg-mark sw-c-info";
+                mark.textContent = "(jawnie)";
+                meta.appendChild(mark);
             }
 
             const body = document.createElement("div");
