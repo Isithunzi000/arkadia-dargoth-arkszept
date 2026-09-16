@@ -1,7 +1,7 @@
 # secret_whisper
 
 Szyfrowane szepty E2E (AES-256-GCM) między dwoma graczami.
-Klucz ustalasz z rozmówcą poza Arkadią, bezpiecznym kanałem, i wpisujesz ręcznie w każdej sesji.
+Klucze sesji ustalane są automatycznie przy parowaniu (X25519) — bez haseł do przepisywania. Wystarczy porównać z rozmówcą kody SAS poza grą.
 
 ## Instalacja
 
@@ -14,9 +14,14 @@ Klucz ustalasz z rozmówcą poza Arkadią, bezpiecznym kanałem, i wpisujesz rę
 ## Użycie
 
 - Okno: alias `/secret` albo wpis „Szyfrowane szepty" w menu klienta.
-- Dodaj kontakt (imię + celownik), wpisz wspólny klucz, pisz.
-- „Wyczysc historie" czyści historię u Ciebie i u rozmówcy.
-- Checkbox „Szyfruj szepty" przy kontakcie wyłącza szyfrowanie wychodzących (domyślnie włączony).
+- Dodaj kontakt: imię oraz celownik (forma „komu", np. `bartkowi`).
+- Menu ⋮ → **Sparuj** — rozmówca zobaczy baner oferty i kliknie **Akceptuj**.
+- Porównajcie kody SAS (4×4 cyfry) bezpiecznym kanałem poza grą i kliknijcie **Zweryfikuj** — to potwierdza, że nikt nie podmienił kluczy.
+- Piszcie — serwer gry widzi wyłącznie zaszyfrowane ramki.
+- **Wyczyść rozmowę** czyści historię u Ciebie i u rozmówcy.
+- **Usuń parowanie** rozłącza szyfrowanie; można sparować się ponownie w każdej chwili.
+- Checkbox „Szyfruj szepty" przy kontakcie wyłącza szyfrowanie wychodzących (domyślnie włączony; ustawienie chwilowe, po restarcie klienta wraca włączone).
+- Sparowanie przeżywa restart klienta — stan jest trzymany lokalnie.
 
 ## Znane ograniczenia
 
