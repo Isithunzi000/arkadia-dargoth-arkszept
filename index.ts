@@ -111,18 +111,17 @@ type LineRecord = {
 
 
 
-type InlineMode = null | "add" | "confirmDelete" | "confirmWipe";
+type InlineMode = null | "add" | "confirmDelete";
 
 type UiRefs = {
     root: HTMLElement;
     unreadLead: HTMLElement;
     select: HTMLSelectElement;
     shieldBtn: HTMLButtonElement;
-    addBtn: HTMLButtonElement;
-    delBtn: HTMLButtonElement;
+    menuBtn: HTMLButtonElement;
     contactInlineHost: HTMLElement;
+    menuHost: HTMLElement;
     bannerHost: HTMLElement;
-    pairHost: HTMLElement;
     history: HTMLElement;
     newBelow: HTMLElement;
     newBelowCount: HTMLElement;
@@ -130,8 +129,6 @@ type UiRefs = {
     encryptCheck: HTMLInputElement;
     enterCheck: HTMLInputElement;
     sendBtn: HTMLButtonElement;
-    clearBtn: HTMLButtonElement;
-    wipeInlineHost: HTMLElement;
     status: HTMLElement;
 };
 
@@ -661,7 +658,7 @@ async function handleControlFrame2(
 // dostaje wskazowke sciezki naprawczej (RESET_NOTIFY + ponowne parowanie).
 function reportDesync(c: Contact | null): void {
     printGame(
-        "secret_whisper: nie mozna odszyfrowac szeptu - mozliwy desync kluczy; uzyj 'Powiadom o resecie' i sparuj ponownie"
+        "secret_whisper: nie mozna odszyfrowac szeptu - mozliwy desync kluczy; uzyj 'Odzyskaj synchronizacje' i sparuj ponownie"
     );
     if (c) {
         c.desync = true; // zrodlo banera desync (strefa 2), RAM-only
@@ -669,11 +666,11 @@ function reportDesync(c: Contact | null): void {
             ts: Date.now(),
             dir: "info",
             kind: "error",
-            text: "Nie mozna odszyfrowac wiadomosci - mozliwy desync kluczy. Uzyj 'Powiadom o resecie' i sparuj ponownie.",
+            text: "Nie mozna odszyfrowac wiadomosci - mozliwy desync kluczy. Uzyj 'Odzyskaj synchronizacje' i sparuj ponownie.",
         });
         refreshPairUi(c);
         if (isActiveContact(c)) {
-            setStatus("Mozliwy desync kluczy - uzyj 'Powiadom o resecie'", "error");
+            setStatus("Mozliwy desync kluczy - uzyj 'Odzyskaj synchronizacje'", "error");
         }
     }
 }
@@ -1075,7 +1072,23 @@ const STYLE_CSS =
     ".sw-banner{display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;border:1px solid var(--sw-border);border-radius:0.25rem;background-color:var(--sw-surface-2);padding:0.4rem 0.6rem;font-size:12px;color:var(--sw-text);}" +
     ".sw-banner-warn{border-color:var(--sw-accent);border-left-width:3px;}" +
     ".sw-banner-text{flex:1 1 10rem;min-width:10rem;}" +
-    ".sw-banner .sw-ic{width:16px;height:16px;color:var(--sw-accent);flex:0 0 auto;}";
+    ".sw-banner .sw-ic{width:16px;height:16px;color:var(--sw-accent);flex:0 0 auto;}" +
+    // menu trojkropkowe (par. 1): jedyne zrodlo akcji; tlo bg trzyma kontrast
+    // danger (na surface-2 bylby <4.5)
+    ".sw-menu-btn{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0.25rem;border:1px solid transparent;border-radius:0.25rem;background:none;color:var(--sw-text);cursor:pointer;box-sizing:border-box;}" +
+    ".sw-menu-btn:hover{background-color:var(--sw-surface-2);}" +
+    ".sw-menu-btn .sw-ic{width:20px;height:20px;}" +
+    ".sw-menu{display:flex;flex-direction:column;gap:0.15rem;border:1px solid var(--sw-border);border-radius:0.25rem;background-color:var(--sw-bg);padding:0.3rem;}" +
+    ".sw-menu-item{display:flex;align-items:center;gap:0.4rem;width:100%;padding:0.4rem 0.6rem;border:none;border-radius:0.25rem;background:none;color:var(--sw-text);font-size:13px;text-align:left;cursor:pointer;box-sizing:border-box;}" +
+    ".sw-menu-item:hover{background-color:var(--sw-surface-2);}" +
+    ".sw-menu-item.sw-menu-danger{color:var(--sw-danger);}" +
+    ".sw-menu-sep{height:1px;background-color:var(--sw-border);margin:0.15rem 0;}" +
+    ".sw-menu-q{flex:1 1 auto;padding:0.4rem 0.6rem;font-size:13px;color:var(--sw-text);}" +
+    // overlay Pomocy w strefie historii (par. 7)
+    ".sw-help{display:flex;flex-direction:column;align-items:flex-start;gap:0.5rem;padding:0.4rem;font-size:12px;line-height:1.5;}" +
+    ".sw-help h3{margin:0;font-size:13px;color:var(--sw-text);}" +
+    ".sw-help p{margin:0;color:var(--sw-text-dim);}" +
+    ".sw-help-back{display:inline-flex;align-items:center;gap:0.3rem;}";
 
 function injectStyle(): void {
     try {
@@ -1141,9 +1154,6 @@ function updateControlsEnabled(): void {
     const canSend = hasContact && !busy && (paired || !encOn);
     ui.sendBtn.disabled = !canSend;
     ui.textarea.disabled = !canSend;
-    ui.clearBtn.disabled = !hasContact || !paired || busy;
-    ui.delBtn.disabled = !hasContact;
-    ui.addBtn.disabled = busy;
     ui.encryptCheck.disabled = !hasContact || busy;
 }
 
@@ -1214,6 +1224,11 @@ function renderHistory(): void {
     if (!ui) return;
     ui.history.replaceChildren();
     const c = activeContactName !== null ? contacts.get(activeContactName) || null : null;
+    if (helpOpen) {
+        renderHelpView();
+        ui.history.appendChild(ui.newBelow);
+        return;
+    }
     if (
         c &&
         sasViewOpen &&
@@ -1544,14 +1559,14 @@ function renderBanner(): void {
     }
 }
 
-function pairTooltip(state: string): string {
-    if (state === "sparowany") {
-        return "Ponowne parowanie (re-pair): nowa para kluczy, weryfikacja SAS od nowa";
+// Tooltip adaptacyjny przycisku "Sparuj" (UI-v2 par. 2 - formy obowiazkowe,
+// identyczne we wszystkich klientach)
+function pairTooltip(c: Contact): string {
+    if (c.desync) return "Wygeneruj nowe klucze i przywróć szyfrowanie";
+    if (c.machine.state === "sparowany") {
+        return "Wygeneruj nowe klucze szyfrowania (stare przestaną działać)";
     }
-    if (state === "oczekuje") {
-        return "Wyslij kolejna oferte (poprzednia czeka na akceptacje)";
-    }
-    return "Wyslij oferte parowania do rozmowcy";
+    return "Ustal szyfrowane połączenie z tym kontaktem";
 }
 
 // Czy silnik pozwolilby teraz na Akceptuj (regula LO-priority przy
@@ -1572,95 +1587,187 @@ function refreshPairUi(c: Contact): void {
     updateControlsEnabled();
 }
 
+// Od F3d: brak paska akcji - funkcja odswieza tarcze, baner i menu (nazwa
+// zostaje dla czytelnosci historii; akcje zyja w menu trojkropkowym i banerze)
 function renderPairZone(): void {
     if (!ui) return;
     renderShield();
     renderBanner();
-    ui.pairHost.replaceChildren();
+    renderMenu();
+}
+
+// ---------------------------------------------------------------------------
+// Menu trojkropkowe (UI-v2 par. 1): jedyne zrodlo prawdy o akcjach, wg stanu.
+// Destrukcyjne (Wyczyść rozmowę / Usuń parowanie) z potwierdzeniem inline
+// "Na pewno? [Tak][Nie]", pozycja na dole; Pomoc zawsze ostatnia.
+// ---------------------------------------------------------------------------
+
+let menuOpen = false;
+let pendingConfirm: null | "wipe" | "unpair" = null;
+let helpOpen = false;
+
+function closeMenu(): void {
+    menuOpen = false;
+    pendingConfirm = null;
+    renderMenu();
+}
+
+function toggleMenu(): void {
+    menuOpen = !menuOpen;
+    pendingConfirm = null;
+    if (menuOpen) cancelInline();
+    renderMenu();
+}
+
+function menuItem(label: string, title: string, cls: string, onClick: () => void): HTMLButtonElement {
+    const b = makeButton("sw-menu-item" + (cls ? " " + cls : ""), label, title);
+    b.addEventListener("click", onClick);
+    return b;
+}
+
+function renderMenu(): void {
+    if (!ui) return;
+    ui.menuHost.replaceChildren();
+    if (!menuOpen) return;
+    const menu = document.createElement("div");
+    menu.className = "sw-menu";
+
+    if (pendingConfirm) {
+        const q = document.createElement("span");
+        q.className = "sw-menu-q";
+        q.textContent = "Na pewno?";
+        const yes = makeButton("sw-btn sw-btn-danger", "Tak", "Potwierdz akcje");
+        const no = makeButton("sw-icon-btn", "Nie", "Anuluj");
+        yes.addEventListener("click", () => {
+            const action = pendingConfirm;
+            pendingConfirm = null;
+            menuOpen = false;
+            renderMenu();
+            if (action === "wipe") void runWipe();
+            else void doUnpairClick();
+        });
+        no.addEventListener("click", () => {
+            pendingConfirm = null;
+            renderMenu();
+        });
+        menu.appendChild(q);
+        menu.appendChild(yes);
+        menu.appendChild(no);
+        ui.menuHost.appendChild(menu);
+        return;
+    }
+
     const c = activeContact();
-    if (!c) return;
-    const m = c.machine;
-
-    const wrap = document.createElement("div");
-    wrap.className = "sw-pair";
-
-    const row = document.createElement("div");
-    row.className = "sw-row";
-
-    const pairBtn = makeButton("sw-btn", "Sparuj", pairTooltip(m.state));
-    pairBtn.addEventListener("click", () => {
-        void doPairClick();
-    });
-    row.appendChild(pairBtn);
-
-    if (canAcceptOffer(c)) {
-        const acceptBtn = makeButton("sw-btn", "Akceptuj", "Akceptuj otrzymana oferte parowania");
-        acceptBtn.addEventListener("click", () => {
-            void doAcceptClick();
-        });
-        row.appendChild(acceptBtn);
-    }
-
-    if (m.state === "sparowany") {
-        const unpairBtn = makeButton(
-            "sw-icon-btn",
-            "Usun parowanie",
-            "Kasuje klucze po obu stronach (wysyla zaszyfrowany UNPAIR)"
-        );
-        unpairBtn.addEventListener("click", () => {
-            void doUnpairClick();
-        });
-        row.appendChild(unpairBtn);
-    }
-
-    const resetBtn = makeButton(
-        "sw-icon-btn",
-        "Powiadom o resecie",
-        "Sciezka desync: jawny RESET_NOTIFY do rozmowcy + lokalne skasowanie stanu kontaktu"
+    menu.appendChild(
+        menuItem("Dodaj kontakt", "Dodaj nowy kontakt", "", () => {
+            closeMenu();
+            enterInline("add");
+        })
     );
-    resetBtn.addEventListener("click", () => {
-        void doResetNotifyClick();
-    });
-    row.appendChild(resetBtn);
-
-    const info = document.createElement("div");
-    info.className = "sw-inline-text";
-    if (m.state === "sparowany" && m.fp8) {
-        const verifyBtn = m.verified
-            ? null
-            : makeButton(
-                  "sw-icon-btn",
-                  "Zweryfikowano",
-                  "Potwierdz, ze kody SAS zgadzaja sie u obu stron (porownane poza gra)"
-              );
-        if (verifyBtn) {
-            verifyBtn.addEventListener("click", () => {
-                doVerifyClick();
-            });
-            row.appendChild(verifyBtn);
-        }
-        const sas = document.createElement("span");
-        sas.className = "sw-sas";
-        sas.textContent = "SAS: " + sasFromFp8(m.fp8);
-        info.appendChild(sas);
-        info.appendChild(
-            document.createTextNode(m.verified ? " (zweryfikowano)" : " - porownaj z rozmowca poza gra")
+    if (c) {
+        menu.appendChild(
+            menuItem("Usuń kontakt", "Usun kontakt z listy", "", () => {
+                closeMenu();
+                enterInline("confirmDelete");
+            })
         );
-        wrap.appendChild(row);
-        wrap.appendChild(info);
-    } else if (m.state === "oczekuje") {
-        info.textContent = "Oczekuje na akceptacje oferty...";
-        wrap.appendChild(row);
-        wrap.appendChild(info);
-    } else if (m.incoming) {
-        info.textContent = "Otrzymano oferte parowania - kliknij Akceptuj";
-        wrap.appendChild(row);
-        wrap.appendChild(info);
-    } else {
-        wrap.appendChild(row);
     }
+    const sep = document.createElement("div");
+    sep.className = "sw-menu-sep";
+    menu.appendChild(sep);
 
-    ui.pairHost.appendChild(wrap);
+    if (c) {
+        const m = c.machine;
+        const paired = m.state === "sparowany" && m.session.active;
+        if (c.desync) {
+            menu.appendChild(
+                menuItem("Odzyskaj synchronizację", "Wysyla RESET_NOTIFY do rozmowcy i kasuje lokalny stan", "", () => {
+                    closeMenu();
+                    void doResetNotifyClick();
+                })
+            );
+            menu.appendChild(
+                menuItem("Usuń parowanie", "Kasuje klucze po obu stronach (zaszyfrowany UNPAIR)", "sw-menu-danger", () => {
+                    pendingConfirm = "unpair";
+                    renderMenu();
+                })
+            );
+        } else if (paired) {
+            menu.appendChild(
+                menuItem("Sparuj", pairTooltip(c), "", () => {
+                    closeMenu();
+                    void doPairClick();
+                })
+            );
+            menu.appendChild(
+                menuItem("Zweryfikuj", "Otwiera widok kodow SAS", "", () => {
+                    closeMenu();
+                    sasViewOpen = true;
+                    renderHistory();
+                })
+            );
+            menu.appendChild(
+                menuItem("Wyczyść rozmowę", "Czysci historie u obu stron (zaszyfrowany WIPE)", "", () => {
+                    pendingConfirm = "wipe";
+                    renderMenu();
+                })
+            );
+            menu.appendChild(
+                menuItem("Usuń parowanie", "Kasuje klucze po obu stronach (zaszyfrowany UNPAIR)", "sw-menu-danger", () => {
+                    pendingConfirm = "unpair";
+                    renderMenu();
+                })
+            );
+        } else {
+            menu.appendChild(
+                menuItem("Sparuj", pairTooltip(c), "", () => {
+                    closeMenu();
+                    void doPairClick();
+                })
+            );
+        }
+    }
+    menu.appendChild(
+        menuItem("Pomoc", "Co robi parowanie, co to SAS, co robia akcje destrukcyjne", "", () => {
+            closeMenu();
+            helpOpen = true;
+            renderHistory();
+        })
+    );
+    ui.menuHost.appendChild(menu);
+}
+
+// Overlay Pomocy w strefie historii (UI-v2 par. 7): krotki, w popupie,
+// bez linkow zewnetrznych; powrot strzalka
+function renderHelpView(): void {
+    if (!ui) return;
+    const view = document.createElement("div");
+    view.className = "sw-help";
+
+    const back = makeButton("sw-icon-btn sw-help-back", "", "Wroc do rozmowy");
+    back.innerHTML = swIcon("arrow-back");
+    back.setAttribute("aria-label", "Wroc do rozmowy");
+    back.addEventListener("click", () => {
+        helpOpen = false;
+        renderHistory();
+    });
+    view.appendChild(back);
+
+    const h = document.createElement("h3");
+    h.textContent = "Pomoc";
+    view.appendChild(h);
+
+    const paras = [
+        "Sparowanie ustala wspólne klucze szyfrowania z rozmówcą (wymiana kluczy publicznych). Od tej chwili wiadomości są szyfrowane end-to-end — serwer gry nie widzi treści.",
+        "SAS to 16 cyfr wyliczonych z kluczy obu stron. Porównaj je z rozmówcą poza grą — zgodność potwierdza, że nikt nie podszywa się pod rozmowę.",
+        "Wyczyść rozmowę usuwa historię u obu stron. Usuń parowanie kasuje klucze — rozmowa przestaje być szyfrowana. Odzyskaj synchronizację naprawia rozjazd kluczy (desync).",
+    ];
+    for (const p of paras) {
+        const el = document.createElement("p");
+        el.textContent = p;
+        view.appendChild(el);
+    }
+    ui.history.appendChild(view);
 }
 
 // ---------------------------------------------------------------------------
@@ -1897,6 +2004,9 @@ function scheduleInitialScroll(): void {
 function switchTo(name: string): void {
     cancelInline();
     sasViewOpen = false;
+    helpOpen = false;
+    menuOpen = false;
+    pendingConfirm = null;
     activeContactName = name;
     if (!ui) return;
     renderContactsSelect();
@@ -1915,11 +2025,11 @@ function renderEmptyState(): void {
     if (!ui) return;
     renderContactsSelect();
     renderHistory();
-    ui.pairHost.replaceChildren();
+    renderPairZone();
     renderUnreadLead();
     renderNewBelow();
     updateControlsEnabled();
-    setStatus("Brak kontaktow - dodaj kontakt przyciskiem +");
+    setStatus("Brak kontaktow - otworz menu i wybierz Dodaj kontakt");
 }
 
 // ---------------------------------------------------------------------------
@@ -1929,7 +2039,6 @@ function renderEmptyState(): void {
 function clearInlineHosts(): void {
     if (!ui) return;
     ui.contactInlineHost.replaceChildren();
-    ui.wipeInlineHost.replaceChildren();
 }
 
 function cancelInline(): void {
@@ -1944,7 +2053,6 @@ function enterInline(mode: Exclude<InlineMode, null>): void {
     clearInlineHosts();
     if (mode === "add") buildAddInline();
     else if (mode === "confirmDelete") buildConfirmDeleteInline();
-    else if (mode === "confirmWipe") buildConfirmWipeInline();
     updateControlsEnabled();
 }
 
@@ -2032,29 +2140,6 @@ function buildConfirmDeleteInline(): void {
     wrap.appendChild(ok);
     wrap.appendChild(cancel);
     ui.contactInlineHost.appendChild(wrap);
-}
-
-function buildConfirmWipeInline(): void {
-    if (!ui) return;
-    const wrap = document.createElement("div");
-    wrap.className = "sw-inline";
-
-    const text = document.createElement("span");
-    text.className = "sw-inline-text sw-grow sw-c-info";
-    text.textContent = "Wyczyscic historie i powiadomic rozmowce?";
-
-    const ok = makeButton("sw-icon-btn", "Wyczysc");
-    const cancel = makeButton("sw-icon-btn", "Anuluj");
-
-    ok.onclick = () => {
-        void runWipe();
-    };
-    cancel.onclick = () => cancelInline();
-
-    wrap.appendChild(text);
-    wrap.appendChild(ok);
-    wrap.appendChild(cancel);
-    ui.wipeInlineHost.appendChild(wrap);
 }
 
 function normalizeName(s: string): string {
@@ -2284,22 +2369,26 @@ function buildContent(): HTMLElement {
         onShieldClick();
     });
 
-    const addBtn = makeButton("sw-icon-btn", "+", "Dodaj kontakt");
-    const delBtn = makeButton("sw-icon-btn", "x", "Usun kontakt");
+    // menu trojkropkowe (UI-v2 par. 1): jedyne zrodlo akcji
+    const menuBtn = makeButton("sw-menu-btn", "", "Menu akcji");
+    menuBtn.innerHTML = swIcon("dots");
+    menuBtn.setAttribute("aria-label", "Menu akcji");
+    menuBtn.addEventListener("click", () => {
+        toggleMenu();
+    });
 
     contactRow.appendChild(unreadLead);
     contactRow.appendChild(select);
     contactRow.appendChild(shieldBtn);
-    contactRow.appendChild(addBtn);
-    contactRow.appendChild(delBtn);
+    contactRow.appendChild(menuBtn);
+
+    // menu trojkropkowe rozwija sie pod naglowkiem (panel, nie warstwa)
+    const menuHost = document.createElement("div");
 
     const contactInlineHost = document.createElement("div");
 
     // Row 2: baner warunkowy (UI-v2 par. 1 strefa 2): desync / oferta / SAS
     const bannerHost = document.createElement("div");
-
-    // Row 3: strefa parowania (Sparuj / Akceptuj / SAS / Usun / Reset)
-    const pairHost = document.createElement("div");
 
     // Row 3: history
     const history = document.createElement("div");
@@ -2360,20 +2449,15 @@ function buildContent(): HTMLElement {
     sendRow.appendChild(sendLeft);
     sendRow.appendChild(sendBtn);
 
-    // Row 6: bottom bar
+    // Row 6: stopka statusu (strefa 5); akcje destrukcyjne zyja w menu
     const bottomRow = document.createElement("div");
     bottomRow.className = "sw-row-spread";
-
-    const clearBtn = makeButton("sw-btn sw-btn-danger", "Wyczysc historie");
 
     const status = document.createElement("div");
     status.className = "sw-status sw-grow";
     status.textContent = "";
 
-    bottomRow.appendChild(clearBtn);
     bottomRow.appendChild(status);
-
-    const wipeInlineHost = document.createElement("div");
 
     // Footer
     const footer = document.createElement("div");
@@ -2381,14 +2465,13 @@ function buildContent(): HTMLElement {
     footer.textContent = "v" + PLUGIN_VERSION + " | " + PLUGIN_BUILD_DATE;
 
     root.appendChild(contactRow);
+    root.appendChild(menuHost);
     root.appendChild(contactInlineHost);
     root.appendChild(bannerHost);
-    root.appendChild(pairHost);
     root.appendChild(history);
     root.appendChild(textarea);
     root.appendChild(sendRow);
     root.appendChild(bottomRow);
-    root.appendChild(wipeInlineHost);
     root.appendChild(footer);
 
     ui = {
@@ -2396,11 +2479,10 @@ function buildContent(): HTMLElement {
         unreadLead: unreadLead,
         select: select,
         shieldBtn: shieldBtn,
-        addBtn: addBtn,
-        delBtn: delBtn,
+        menuBtn: menuBtn,
         contactInlineHost: contactInlineHost,
+        menuHost: menuHost,
         bannerHost: bannerHost,
-        pairHost: pairHost,
         history: history,
         newBelow: newBelow,
         newBelowCount: newBelowCount,
@@ -2408,8 +2490,6 @@ function buildContent(): HTMLElement {
         encryptCheck: encryptCheck,
         enterCheck: enterCheck,
         sendBtn: sendBtn,
-        clearBtn: clearBtn,
-        wipeInlineHost: wipeInlineHost,
         status: status,
     };
 
@@ -2419,14 +2499,6 @@ function buildContent(): HTMLElement {
         switchTo(ui.select.value);
     });
 
-    addBtn.addEventListener("click", () => {
-        enterInline("add");
-    });
-
-    delBtn.addEventListener("click", () => {
-        if (activeContactName === null) return;
-        enterInline("confirmDelete");
-    });
 
     history.addEventListener("scroll", () => {
         onHistoryScroll();
@@ -2475,13 +2547,6 @@ function buildContent(): HTMLElement {
 
     sendBtn.addEventListener("click", () => {
         void sendText();
-    });
-
-    clearBtn.addEventListener("click", () => {
-        if (activeContactName === null) return;
-        const c = contacts.get(activeContactName);
-        if (!c || !c.machine.session.active) return;
-        enterInline("confirmWipe");
     });
 
     inlineMode = null;

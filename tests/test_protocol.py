@@ -107,7 +107,9 @@ class TestV2EngineCut(unittest.TestCase):
         "clickResetNotify", "makeKeygen2", "EntropyPool2", "armorPayload",
         "matchHeader2", "msgIdFromCounter", "parseFrame2", "sasFromFp8",
         "buildWipeHistoryInner", "MARKER2", "Sparuj", "Akceptuj",
-        "Powiadom o resecie", "Zweryfikowano", "desync",
+        # F3d: akcje zyja w menu/banerze pod etykietami UI-v2 (stare etykiety
+        # "Powiadom o resecie"/"Zweryfikowano" pilnuje TestV2UiMenu jako BANNED)
+        "Odzyskaj synchronizację", "Zweryfikuj", "desync",
         "REASSEMBLY_MAX_BUFFERS_PER_CONTACT = 32",
         "maxBuffersPerBucket: REASSEMBLY_MAX_BUFFERS_PER_CONTACT",
         # kontrakt silnika: clickUnpair/clickResetNotify zwracaja {frame},
@@ -320,3 +322,40 @@ class TestV2UiBanner(unittest.TestCase):
         # rozmowcy, akceptacja, unpair, reset-notify - co najmniej 4 miejsca
         self.assertGreaterEqual(self.ts.count("c.desync = false"), 4,
                                 "za malo sciezek czyszczenia flagi desync")
+
+
+# ---------------------------------------------------------------------------
+# F3d: menu ⋮ wg stanu (UI-v2 par. 1-2) + Pomoc-overlay + usuniecie paska akcji
+# ---------------------------------------------------------------------------
+
+class TestV2UiMenu(unittest.TestCase):
+    """Straznik F3d: menu trojkropkowe, potwierdzenia, Pomoc, smieci po v1."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def test_menu_present(self):
+        for s in ["function renderMenu(", "sw-menu", "menuOpen", "menuHost",
+                  "sw-menu-danger", "Na pewno?", '"Tak"', '"Nie"',
+                  "Dodaj kontakt", "Usuń kontakt", "Zweryfikuj",
+                  "Wyczyść rozmowę", "Usuń parowanie",
+                  "Odzyskaj synchronizację", "Pomoc"]:
+            self.assertIn(s, self.ts, f"brak elementu menu: {s}")
+
+    def test_pair_tooltips_verbatim(self):
+        # UI-v2 par. 2: tooltip adaptacyjny, obowiazkowy w tej samej formie
+        for s in ["Ustal szyfrowane połączenie z tym kontaktem",
+                  "Wygeneruj nowe klucze szyfrowania (stare przestaną działać)",
+                  "Wygeneruj nowe klucze i przywróć szyfrowanie"]:
+            self.assertIn(s, self.ts, f"brak tooltipu par. 2: {s}")
+
+    def test_help_overlay(self):
+        for s in ["sw-help", "helpOpen", "sw-help-back"]:
+            self.assertIn(s, self.ts, f"brak elementu Pomocy: {s}")
+
+    def test_old_actionbar_gone(self):
+        for bad in ["pairHost", "wipeInlineHost", "confirmWipe",
+                    "Wyczysc historie", "Powiadom o resecie", "Zweryfikowano"]:
+            self.assertNotIn(bad, self.ts,
+                             f"resztka starego paska akcji: {bad}")
