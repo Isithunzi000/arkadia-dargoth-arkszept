@@ -245,3 +245,40 @@ class TestV2UiFoundation(unittest.TestCase):
                       "brak znacznika kanalu (ikona klodki) przy wiadomosci")
         self.assertIn("sw-msg-own", self.ts, "brak klasy dymka wlasnego")
         self.assertIn("sw-msg-in", self.ts, "brak klasy dymka przychodzacego")
+
+
+# ---------------------------------------------------------------------------
+# F3b: tarcza stanu w naglowku + widok SAS (UI-v2 par. 3-4, WIRE-v2 L10)
+# ---------------------------------------------------------------------------
+
+class TestV2UiShield(unittest.TestCase):
+    """Straznik F3b: 4 stany tarczy, podwidok SAS, L10, kolory dymkow."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def test_shield_present(self):
+        for s in ["function renderShield(", "sw-shield", 'swIcon("lock-open")',
+                  'swIcon("shield-exclaim")', 'swIcon("shield-check")',
+                  'swIcon("lock-slashed")']:
+            self.assertIn(s, self.ts, f"brak elementu tarczy: {s}")
+
+    def test_sas_view(self):
+        for s in ["sw-sasview", 'swIcon("arrow-back")', "Porównaj z rozmówcą",
+                  "sasViewOpen", "sw-sas-back"]:
+            self.assertIn(s, self.ts, f"brak elementu widoku SAS: {s}")
+
+    def test_l10_checkbox_drives_shield(self):
+        # WIRE-v2 L10: checkbox MUSI zmieniac ikone naglowka - renderShield
+        # wywolany co najmniej w renderPairZone i w handlerze change checkboxa
+        self.assertGreaterEqual(
+            self.ts.count("renderShield()"), 2,
+            "renderShield() wywolany zbyt rzadko - L10 nie trzyma")
+
+    def test_bubble_colors_per_doc(self):
+        # UI-v2 par. 5: dymki WLASNE = surface, OBCE = surface-2
+        self.assertIn(".sw-msg-own{background-color:var(--sw-surface);}",
+                      self.ts, "dymek wlasny ma byc na surface (par. 5)")
+        self.assertIn(".sw-msg-in{background-color:var(--sw-surface-2);}",
+                      self.ts, "dymek obcy ma byc na surface-2 (par. 5)")

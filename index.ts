@@ -114,6 +114,7 @@ type UiRefs = {
     root: HTMLElement;
     unreadLead: HTMLElement;
     select: HTMLSelectElement;
+    shieldBtn: HTMLButtonElement;
     addBtn: HTMLButtonElement;
     delBtn: HTMLButtonElement;
     contactInlineHost: HTMLElement;
@@ -1004,7 +1005,9 @@ const STYLE_CSS =
     // dymki UI-v2 (par. 1 strefa 3): promien 12px; wlasny na surface-2,
     // przychodzacy na surface; wpisy info bez tla (nie sa dymkami)
     ".sw-msg{margin-bottom:0.6rem;padding:0.4rem 0.6rem;border-radius:12px;border:1px solid var(--sw-border);background-color:var(--sw-surface);}" +
-    ".sw-msg-own{background-color:var(--sw-surface-2);}" +
+    // UI-v2 par. 5: dymki WLASNE = surface, OBCE = surface-2
+    ".sw-msg-own{background-color:var(--sw-surface);}" +
+    ".sw-msg-in{background-color:var(--sw-surface-2);}" +
     ".sw-msg-info{background-color:transparent;border-color:transparent;padding-left:0;padding-right:0;}" +
     ".sw-msg-meta{display:flex;align-items:baseline;gap:0.5rem;margin-bottom:0.1rem;flex-wrap:wrap;}" +
     ".sw-msg-time{color:var(--sw-text-dim);font-size:11px;}" +
@@ -1035,7 +1038,18 @@ const STYLE_CSS =
     ".sw-c-error{color:var(--sw-danger);}" +
     ".sw-c-success{color:var(--sw-ok);}" +
     ".sw-c-info{color:var(--sw-accent);}" +
-    ".sw-ic{width:16px;height:16px;display:inline-block;vertical-align:text-bottom;}";
+    ".sw-ic{width:16px;height:16px;display:inline-block;vertical-align:text-bottom;}" +
+    // tarcza stanu w naglowku (UI-v2 par. 3): ikona + tooltip, nigdy sam kolor
+    ".sw-shield{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0.25rem;border:1px solid transparent;border-radius:0.25rem;background:none;cursor:pointer;box-sizing:border-box;}" +
+    ".sw-shield:hover{background-color:var(--sw-surface-2);}" +
+    ".sw-shield .sw-ic{width:20px;height:20px;}" +
+    ".sw-shield-dim{color:var(--sw-text-dim);}" +
+    ".sw-shield-warn{color:var(--sw-accent);}" +
+    ".sw-shield-ok{color:var(--sw-ok);}" +
+    // podwidok SAS w miejscu historii (par. 4): 4 grupy po 4 cyfry, mono, duzy kroj
+    ".sw-sasview{display:flex;flex-direction:column;align-items:flex-start;gap:0.6rem;padding:0.4rem;}" +
+    ".sw-sas-back{display:inline-flex;align-items:center;gap:0.3rem;}" +
+    ".sw-sasview .sw-sas{font-size:22px;letter-spacing:0.12em;}";
 
 function injectStyle(): void {
     try {
@@ -1124,10 +1138,67 @@ function renderContactsSelect(): void {
     }
 }
 
+// podwidok SAS (UI-v2 par. 4): strzalka wstecz + 4 grupy po 4 cyfry (mono,
+// duzy kroj) + CTA "Porownaj z rozmowca" tylko gdy niezweryfikowany (klik w
+// stan 2); stan 3 = podglad bez CTA
+function renderSasView(c: Contact): void {
+    if (!ui || !c.machine.fp8) return;
+    const view = document.createElement("div");
+    view.className = "sw-sasview";
+
+    const back = makeButton("sw-icon-btn sw-sas-back", "", "Wroc do rozmowy");
+    back.innerHTML = swIcon("arrow-back");
+    back.setAttribute("aria-label", "Wroc do rozmowy");
+    back.addEventListener("click", () => {
+        sasViewOpen = false;
+        renderHistory();
+    });
+    view.appendChild(back);
+
+    const sas = document.createElement("div");
+    sas.className = "sw-sas";
+    sas.textContent = sasFromFp8(c.machine.fp8);
+    view.appendChild(sas);
+
+    const cap = document.createElement("div");
+    cap.className = "sw-inline-text";
+    cap.textContent = c.machine.verified
+        ? "Kody SAS zweryfikowane."
+        : "Porownaj kody z rozmowca poza gra - zgodnosc potwierdza poufnosc polaczenia.";
+    view.appendChild(cap);
+
+    if (!c.machine.verified) {
+        const cta = makeButton(
+            "sw-btn",
+            "Porównaj z rozmówcą",
+            "Potwierdz, ze kody SAS zgadzaja sie u obu stron (WIRE-v2 pkt 8)"
+        );
+        cta.addEventListener("click", () => {
+            doVerifyClick();
+            sasViewOpen = false;
+            renderHistory();
+        });
+        view.appendChild(cta);
+    }
+
+    ui.history.appendChild(view);
+}
+
 function renderHistory(): void {
     if (!ui) return;
     ui.history.replaceChildren();
     const c = activeContactName !== null ? contacts.get(activeContactName) || null : null;
+    if (
+        c &&
+        sasViewOpen &&
+        c.machine.state === "sparowany" &&
+        c.machine.session.active &&
+        c.machine.fp8
+    ) {
+        renderSasView(c);
+        ui.history.appendChild(ui.newBelow);
+        return;
+    }
     if (c) {
         for (const e of c.history) {
             const msg = document.createElement("div");
@@ -1299,6 +1370,79 @@ function activeContact(): Contact | null {
     return contacts.get(activeContactName) || null;
 }
 
+// ---------------------------------------------------------------------------
+// Tarcza stanu szyfrowania (UI-v2 par. 3) + podwidok SAS (par. 4)
+// ---------------------------------------------------------------------------
+
+// podwidok SAS otwarty dla aktywnego kontaktu (RAM-only; switchTo/unpair zamyka)
+let sasViewOpen = false;
+
+// 4 stany (kolejnosc = priorytet): 4 lock-slashed (checkbox OFF, L10) >
+// 1 lock-open (brak parowania) > 2 shield-exclaim (niezweryfikowany) >
+// 3 shield-check (zweryfikowany). Ikona + klasa + tooltip - nigdy sam kolor.
+function renderShield(): void {
+    if (!ui) return;
+    const c = activeContact();
+    const btn = ui.shieldBtn;
+    if (!c) {
+        btn.style.display = "none";
+        return;
+    }
+    btn.style.display = "";
+    const m = c.machine;
+    const paired = m.state === "sparowany" && m.session.active;
+    let icon: string;
+    let cls: string;
+    let tip: string;
+    if (paired && !c.encryptOut) {
+        icon = "lock-slashed";
+        cls = "sw-shield-warn";
+        tip = "Szyfrowanie wstrzymane - wiadomosci wychodza jawnie";
+    } else if (!paired) {
+        icon = "lock-open";
+        cls = "sw-shield-dim";
+        tip = "Rozmowa nie jest szyfrowana";
+    } else if (!m.verified) {
+        icon = "shield-exclaim";
+        cls = "sw-shield-warn";
+        tip = "Sparowano - zweryfikuj kody SAS";
+    } else {
+        icon = "shield-check";
+        cls = "sw-shield-ok";
+        tip = "Polaczenie zweryfikowane";
+    }
+    btn.className = "sw-shield " + cls;
+    btn.title = tip;
+    btn.setAttribute("aria-label", tip);
+    // literaly ikon (guard F3b): 4 stany = 4 jawne wywolania uikitu
+    btn.innerHTML =
+        icon === "lock-slashed"
+            ? swIcon("lock-slashed")
+            : icon === "lock-open"
+              ? swIcon("lock-open")
+              : icon === "shield-exclaim"
+                ? swIcon("shield-exclaim")
+                : swIcon("shield-check");
+}
+
+function onShieldClick(): void {
+    const c = activeContact();
+    if (!c) return;
+    const m = c.machine;
+    const paired = m.state === "sparowany" && m.session.active;
+    if (paired && !c.encryptOut) {
+        setStatus("Szyfrowanie wstrzymane - wiadomosci wychodza jawnie", "info");
+        return;
+    }
+    if (!paired) {
+        // wyjasnienie + CTA: przycisk Sparuj w strefie parowania
+        setStatus("Ta rozmowa nie jest jeszcze szyfrowana - kliknij Sparuj", "info");
+        return;
+    }
+    sasViewOpen = true;
+    renderHistory();
+}
+
 function pairTooltip(state: string): string {
     if (state === "sparowany") {
         return "Ponowne parowanie (re-pair): nowa para kluczy, weryfikacja SAS od nowa";
@@ -1329,6 +1473,7 @@ function refreshPairUi(c: Contact): void {
 
 function renderPairZone(): void {
     if (!ui) return;
+    renderShield();
     ui.pairHost.replaceChildren();
     const c = activeContact();
     if (!c) return;
@@ -1528,6 +1673,7 @@ async function doUnpairClick(): Promise<void> {
             text: "Parowanie usuniete - klucze sesji skasowane",
         });
         setStatus("Parowanie usuniete", "info");
+        sasViewOpen = false;
         renderPairZone();
     } finally {
         setBusy(false);
@@ -1556,6 +1702,7 @@ async function doResetNotifyClick(): Promise<void> {
             text: "Wyslano powiadomienie o resecie - sparuj ponownie",
         });
         setStatus("Wyslano powiadomienie o resecie", "info");
+        sasViewOpen = false;
         renderPairZone();
     } finally {
         setBusy(false);
@@ -1644,6 +1791,7 @@ function scheduleInitialScroll(): void {
 
 function switchTo(name: string): void {
     cancelInline();
+    sasViewOpen = false;
     activeContactName = name;
     if (!ui) return;
     renderContactsSelect();
@@ -2025,11 +2173,18 @@ function buildContent(): HTMLElement {
     const select = document.createElement("select");
     select.className = "sw-select sw-grow";
 
+    // tarcza stanu szyfrowania (UI-v2 par. 3): klikalna ikona, 4 stany
+    const shieldBtn = makeButton("sw-shield sw-shield-dim", "", "Stan szyfrowania");
+    shieldBtn.addEventListener("click", () => {
+        onShieldClick();
+    });
+
     const addBtn = makeButton("sw-icon-btn", "+", "Dodaj kontakt");
     const delBtn = makeButton("sw-icon-btn", "x", "Usun kontakt");
 
     contactRow.appendChild(unreadLead);
     contactRow.appendChild(select);
+    contactRow.appendChild(shieldBtn);
     contactRow.appendChild(addBtn);
     contactRow.appendChild(delBtn);
 
@@ -2131,6 +2286,7 @@ function buildContent(): HTMLElement {
         root: root,
         unreadLead: unreadLead,
         select: select,
+        shieldBtn: shieldBtn,
         addBtn: addBtn,
         delBtn: delBtn,
         contactInlineHost: contactInlineHost,
@@ -2198,6 +2354,7 @@ function buildContent(): HTMLElement {
             c.encryptOut ? "success" : "info"
         );
         updateControlsEnabled();
+        renderShield(); // WIRE-v2 L10: checkbox zmienia ikone naglowka
     });
 
     enterCheck.addEventListener("change", () => {
