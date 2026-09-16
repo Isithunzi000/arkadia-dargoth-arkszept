@@ -18,6 +18,10 @@ Klucz ustalasz z rozmówcą poza Arkadią, bezpiecznym kanałem, i wpisujesz rę
 - „Wyczysc historie" czyści historię u Ciebie i u rozmówcy.
 - Checkbox „Szyfruj szepty" przy kontakcie wyłącza szyfrowanie wychodzących (domyślnie włączony).
 
+## Znane ograniczenia
+
+- Jawny (niezaszyfrowany) szept zaczynający się od sekwencji `123ABD` zostanie po stronie odbiorcy pominięty — ta sekwencja jest markerem ramek szyfrowanych, więc taka linia wygląda jak uszkodzony szyfrogram i nie trafia na ekran. Nie zaczynaj jawnych szeptów od `123ABD`.
+
 ## Aktualizacja — najpierw usuń starą wersję
 
 Import nowego ZIP-a nie nadpisuje starej wersji — tworzy duplikat.
