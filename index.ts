@@ -91,6 +91,9 @@ type Contact = {
     // Wylacza TYLKO szyfrowanie wychodzace; odbior i ramki kontrolne
     // dzialaja niezaleznie od tego checkboxa.
     encryptOut: boolean;
+    // RAM-only: stawiana przez reportDesync, kasowana przez pomyslny decrypt,
+    // re-pair, reset (obu stron) i unpair. Zrodlo banera desync (strefa 2).
+    desync: boolean;
 };
 
 type PendingSend = {
@@ -118,6 +121,7 @@ type UiRefs = {
     addBtn: HTMLButtonElement;
     delBtn: HTMLButtonElement;
     contactInlineHost: HTMLElement;
+    bannerHost: HTMLElement;
     pairHost: HTMLElement;
     history: HTMLElement;
     newBelow: HTMLElement;
@@ -555,6 +559,11 @@ function isActiveContact(c: Contact): boolean {
 function dispatchInner(contact: Contact, inner: Uint8Array, sender: string): void {
     const r = contact.machine.applyInner(inner);
     if (r.kind === "text") {
+        // pomyslny decrypt = klucze zgodne: kasuj flage desync (baner znika)
+        if (contact.desync) {
+            contact.desync = false;
+            refreshPairUi(contact);
+        }
         appendHistory(contact, { ts: Date.now(), dir: "in", text: r.text });
         // notka zamiast szyfrogramu; nadawca z regexa gry (rekord linii)
         printGame(noticeIncoming(sender !== "" ? sender : contact.name));
@@ -616,6 +625,7 @@ async function handleControlFrame2(
     if (frame.type === "accept" && frame.pub && frame.echo) {
         const r = await c.machine.rxAccept(frame.pub, frame.echo);
         if (r.kind === "ignored") return;
+        c.desync = false; // nowa sesja = synchronizacja odbudowana
         appendHistory(c, {
             ts: Date.now(),
             dir: "info",
@@ -636,6 +646,7 @@ async function handleControlFrame2(
     if (frame.type === "reset") {
         const r = c.machine.rxResetNotify();
         if (r.kind === "noop") return;
+        c.desync = false; // rozmowca skasowal stan - desync przestaje obowiazywac
         appendHistory(c, {
             ts: Date.now(),
             dir: "info",
@@ -653,12 +664,14 @@ function reportDesync(c: Contact | null): void {
         "secret_whisper: nie mozna odszyfrowac szeptu - mozliwy desync kluczy; uzyj 'Powiadom o resecie' i sparuj ponownie"
     );
     if (c) {
+        c.desync = true; // zrodlo banera desync (strefa 2), RAM-only
         appendHistory(c, {
             ts: Date.now(),
             dir: "info",
             kind: "error",
             text: "Nie mozna odszyfrowac wiadomosci - mozliwy desync kluczy. Uzyj 'Powiadom o resecie' i sparuj ponownie.",
         });
+        refreshPairUi(c);
         if (isActiveContact(c)) {
             setStatus("Mozliwy desync kluczy - uzyj 'Powiadom o resecie'", "error");
         }
@@ -689,6 +702,7 @@ async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void>
     // grace obsluguje sama Session2.open (stary odbiorczy zyje 120 s w RAM)
     const primary = sender !== "" ? findContactCi(sender) : null;
     let desync = false;
+    let desyncContact: Contact | null = null;
     if (primary) {
         const r = await primary.machine.session.open(bytes);
         if (r.kind === "ok") {
@@ -696,7 +710,10 @@ async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void>
             return;
         }
         if (r.kind === "dup") return; // powtorka / replay: cicho
-        if (primary.machine.state === "sparowany") desync = true;
+        if (primary.machine.state === "sparowany") {
+            desync = true;
+            desyncContact = primary;
+        }
     }
     for (const c of contacts.values()) {
         if (c === primary) continue;
@@ -707,12 +724,15 @@ async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void>
             return;
         }
         if (r.kind === "dup") return;
-        if (c.machine.state === "sparowany") desync = true;
+        if (c.machine.state === "sparowany") {
+            desync = true;
+            desyncContact = c;
+        }
     }
     // zaden klucz nie pasowal: fail-open - linie wracaja na ekran, zeby
     // szept nie przepadl bez sladu; przy sparowanym kontakcie notka desync
     reprintLines(recs);
-    if (desync) reportDesync(primary);
+    if (desync) reportDesync(desyncContact);
 }
 
 // ---------------------------------------------------------------------------
@@ -829,6 +849,7 @@ function newContact(name: string, dative: string): Contact {
         unseenCount: 0,
         scrollTop: -1,
         encryptOut: true,
+        desync: false,
     };
     c.machine = new ContactMachine2({
         generateKeyPair: generateKeyPair,
@@ -1049,7 +1070,12 @@ const STYLE_CSS =
     // podwidok SAS w miejscu historii (par. 4): 4 grupy po 4 cyfry, mono, duzy kroj
     ".sw-sasview{display:flex;flex-direction:column;align-items:flex-start;gap:0.6rem;padding:0.4rem;}" +
     ".sw-sas-back{display:inline-flex;align-items:center;gap:0.3rem;}" +
-    ".sw-sasview .sw-sas{font-size:22px;letter-spacing:0.12em;}";
+    ".sw-sasview .sw-sas{font-size:22px;letter-spacing:0.12em;}" +
+    // baner warunkowy (par. 1 strefa 2): pelna szerokosc; desync = amber
+    ".sw-banner{display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;border:1px solid var(--sw-border);border-radius:0.25rem;background-color:var(--sw-surface-2);padding:0.4rem 0.6rem;font-size:12px;color:var(--sw-text);}" +
+    ".sw-banner-warn{border-color:var(--sw-accent);border-left-width:3px;}" +
+    ".sw-banner-text{flex:1 1 10rem;min-width:10rem;}" +
+    ".sw-banner .sw-ic{width:16px;height:16px;color:var(--sw-accent);flex:0 0 auto;}";
 
 function injectStyle(): void {
     try {
@@ -1443,6 +1469,81 @@ function onShieldClick(): void {
     renderHistory();
 }
 
+// ---------------------------------------------------------------------------
+// Baner warunkowy (UI-v2 par. 1 strefa 2)
+// ---------------------------------------------------------------------------
+
+// Priorytet: desync > oferta > SAS do sprawdzenia. Desync = amber pelna
+// szerokosc z CTA "Odzyskaj synchronizację"; oferta = CTA Akceptuj
+// (skrzyzowane u strony LO: tylko info - regula silnika); SAS = CTA
+// Zweryfikuj otwierajace podwidok (pomijane przy checkbox OFF - tarcza
+// pokazuje wtedy stan 4).
+function renderBanner(): void {
+    if (!ui) return;
+    ui.bannerHost.replaceChildren();
+    const c = activeContact();
+    if (!c) return;
+    const m = c.machine;
+
+    const banner = document.createElement("div");
+    const text = document.createElement("span");
+    text.className = "sw-banner-text";
+
+    if (c.desync) {
+        banner.className = "sw-banner sw-banner-warn";
+        banner.innerHTML = swIcon("shield-exclaim");
+        text.textContent =
+            "Mozliwy desync kluczy - wiadomosci nie daja sie odszyfrowac. Odzyskaj synchronizacje i sparuj ponownie.";
+        banner.appendChild(text);
+        const cta = makeButton(
+            "sw-btn",
+            "Odzyskaj synchronizację",
+            "Wysyla jawny RESET_NOTIFY do rozmowcy i kasuje lokalny stan parowania"
+        );
+        cta.addEventListener("click", () => {
+            void doResetNotifyClick();
+        });
+        banner.appendChild(cta);
+        ui.bannerHost.appendChild(banner);
+        return;
+    }
+
+    if (m.incoming) {
+        if (canAcceptOffer(c)) {
+            banner.className = "sw-banner sw-banner-warn";
+            text.textContent =
+                "Oferta parowania od " + c.name + " - zaakceptuj, aby ustalic szyfrowane polaczenie.";
+            banner.appendChild(text);
+            const cta = makeButton("sw-btn", "Akceptuj", "Akceptuj otrzymana oferte parowania");
+            cta.addEventListener("click", () => {
+                void doAcceptClick();
+            });
+            banner.appendChild(cta);
+        } else {
+            // skrzyzowane oferty u strony LO: tylko info, bez CTA
+            banner.className = "sw-banner";
+            text.textContent = "Skrzyzowane oferty - czekaj na akceptacje wlasnej oferty.";
+            banner.appendChild(text);
+        }
+        ui.bannerHost.appendChild(banner);
+        return;
+    }
+
+    if (m.state === "sparowany" && m.session.active && !m.verified && c.encryptOut) {
+        banner.className = "sw-banner";
+        text.textContent = "Kody SAS do sprawdzenia - porownaj je z rozmowca poza gra.";
+        banner.appendChild(text);
+        const cta = makeButton("sw-btn", "Zweryfikuj", "Otwiera widok kodow SAS");
+        cta.addEventListener("click", () => {
+            sasViewOpen = true;
+            renderHistory();
+        });
+        banner.appendChild(cta);
+        ui.bannerHost.appendChild(banner);
+        return;
+    }
+}
+
 function pairTooltip(state: string): string {
     if (state === "sparowany") {
         return "Ponowne parowanie (re-pair): nowa para kluczy, weryfikacja SAS od nowa";
@@ -1474,6 +1575,7 @@ function refreshPairUi(c: Contact): void {
 function renderPairZone(): void {
     if (!ui) return;
     renderShield();
+    renderBanner();
     ui.pairHost.replaceChildren();
     const c = activeContact();
     if (!c) return;
@@ -1633,6 +1735,7 @@ async function doAcceptClick(): Promise<void> {
             setStatus(sent.reason || "Blad wysylki", "error");
             return;
         }
+        c.desync = false; // akceptacja = nowa sesja, desync przestaje obowiazywac
         appendHistory(c, {
             ts: Date.now(),
             dir: "info",
@@ -1673,6 +1776,7 @@ async function doUnpairClick(): Promise<void> {
             text: "Parowanie usuniete - klucze sesji skasowane",
         });
         setStatus("Parowanie usuniete", "info");
+        c.desync = false;
         sasViewOpen = false;
         renderPairZone();
     } finally {
@@ -1702,6 +1806,7 @@ async function doResetNotifyClick(): Promise<void> {
             text: "Wyslano powiadomienie o resecie - sparuj ponownie",
         });
         setStatus("Wyslano powiadomienie o resecie", "info");
+        c.desync = false;
         sasViewOpen = false;
         renderPairZone();
     } finally {
@@ -2190,7 +2295,10 @@ function buildContent(): HTMLElement {
 
     const contactInlineHost = document.createElement("div");
 
-    // Row 2: strefa parowania (Sparuj / Akceptuj / SAS / Usun / Reset)
+    // Row 2: baner warunkowy (UI-v2 par. 1 strefa 2): desync / oferta / SAS
+    const bannerHost = document.createElement("div");
+
+    // Row 3: strefa parowania (Sparuj / Akceptuj / SAS / Usun / Reset)
     const pairHost = document.createElement("div");
 
     // Row 3: history
@@ -2274,6 +2382,7 @@ function buildContent(): HTMLElement {
 
     root.appendChild(contactRow);
     root.appendChild(contactInlineHost);
+    root.appendChild(bannerHost);
     root.appendChild(pairHost);
     root.appendChild(history);
     root.appendChild(textarea);
@@ -2290,6 +2399,7 @@ function buildContent(): HTMLElement {
         addBtn: addBtn,
         delBtn: delBtn,
         contactInlineHost: contactInlineHost,
+        bannerHost: bannerHost,
         pairHost: pairHost,
         history: history,
         newBelow: newBelow,

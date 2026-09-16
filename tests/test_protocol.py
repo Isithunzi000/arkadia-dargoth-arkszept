@@ -282,3 +282,41 @@ class TestV2UiShield(unittest.TestCase):
                       self.ts, "dymek wlasny ma byc na surface (par. 5)")
         self.assertIn(".sw-msg-in{background-color:var(--sw-surface-2);}",
                       self.ts, "dymek obcy ma byc na surface-2 (par. 5)")
+
+
+# ---------------------------------------------------------------------------
+# F3c: baner warunkowy (UI-v2 par. 1 strefa 2) + flaga desync (RAM-only)
+# ---------------------------------------------------------------------------
+
+class TestV2UiBanner(unittest.TestCase):
+    """Straznik F3c: baner z priorytetem desync > oferta > SAS, flaga RAM."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def test_banner_present(self):
+        for s in ["function renderBanner(", "sw-banner", "bannerHost",
+                  "Odzyskaj synchronizację"]:
+            self.assertIn(s, self.ts, f"brak elementu banera: {s}")
+
+    def test_desync_flag_ram_only(self):
+        self.assertIn("desync: boolean", self.ts, "brak flagi desync w Contact")
+        self.assertIn("c.desync = true", self.ts, "reportDesync nie stawia flagi")
+        body = self.ts.split("function saveContacts")[1].split("\n}\n")[0]
+        self.assertNotIn("desync", body,
+                         "saveContacts persistuje flage desync (ma byc RAM-only)")
+
+    def test_banner_priority(self):
+        body = self.ts.split("function renderBanner")[1]
+        i_desync = body.index("c.desync")
+        i_offer = body.index("canAcceptOffer")
+        i_sas = body.index("m.verified")
+        self.assertLess(i_desync, i_offer, "priorytet: desync przed oferta")
+        self.assertLess(i_offer, i_sas, "priorytet: oferta przed SAS")
+
+    def test_desync_flag_cleared(self):
+        # sciezki czyszczace: pomyslny decrypt, re-pair (rxAccept), reset od
+        # rozmowcy, akceptacja, unpair, reset-notify - co najmniej 4 miejsca
+        self.assertGreaterEqual(self.ts.count("c.desync = false"), 4,
+                                "za malo sciezek czyszczenia flagi desync")
