@@ -108,3 +108,54 @@ class TestReopenScroll(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestHistoryFlexWins(unittest.TestCase):
+    """Defekt F-UI-1 (audyt e2e 2026-09-16): regula .sw-root>*{flex:0 0 auto}
+    (specyficznosc 0,1,1) nadpisywala .sw-history{flex:1 1 auto} (0,1,0),
+    wiec historia nie oddawala miejsca i przy domyslnej wysokosci okna
+    popupu (klient: 40% viewportu, clamp 250-500 px; 254 px przy 720p)
+    wiersz wysylki byl uciety w polowie, a stopka statusu niewidoczna.
+    Regula historii musi wygrywac specyficznoscia z regula gwiazdkowa
+    i pozwalac kurczyc sie do zera."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def test_history_override_rule_exists(self):
+        # override .sw-root>.sw-history (0,2,0) wygrywa z .sw-root>* (0,1,1)
+        self.assertIn(".sw-root>.sw-history{flex:1 1 auto;min-height:0;}",
+                      self.ts)
+
+    def test_override_after_star_rule(self):
+        star = self.ts.find(".sw-root>*{flex:0 0 auto;}")
+        over = self.ts.find(".sw-root>.sw-history{flex:1 1 auto;min-height:0;}")
+        self.assertGreater(star, -1, "regula gwiazdkowa nadal istnieje")
+        self.assertGreater(over, star,
+                           "override musi byc pozniej niz regula gwiazdkowa")
+
+    def test_root_scrolls_as_fallback(self):
+        # sztywne wiersze + baner (~282 px) przekraczaja minimalna wysokosc
+        # okna (250 px) — root ma scrollowac, nie pozwalac krawedzi okna ciac
+        m = re.search(r'"\.sw-root\{"[\s\S]{0,500}', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .sw-root")
+        self.assertIn("overflow-y:auto", m.group(0),
+                      "przy zbyt niskim oknie root scrolluje zamiast ciac")
+
+
+class TestContactSelectAccessibleName(unittest.TestCase):
+    """Defekt F-A11Y-1 (audyt e2e 2026-09-16): select wyboru kontaktu nie
+    mial zadnej dostepnej nazwy (ani aria-label, ani title, ani powiazanego
+    elementu label) - czytnik ekranu czytal go bez kontekstu."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def test_contact_select_has_aria_label(self):
+        m = re.search(r'select\.className = "sw-select sw-grow";[\s\S]{0,200}',
+                      self.ts)
+        self.assertIsNotNone(m, "nie znaleziono tworzenia selecta kontaktow")
+        self.assertIn("aria-label", m.group(0),
+                      "select kontaktow ma dostawac aria-label przy tworzeniu")

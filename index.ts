@@ -992,7 +992,11 @@ const SW_CSS_VARS =
     "--sw-border:" + SW_TOKENS.border + ";";
 
 const STYLE_CSS =
-    ".sw-root{" + SW_CSS_VARS + "display:flex;flex-direction:column;gap:0.5rem;flex:1 1 auto;min-height:0;min-width:0;box-sizing:border-box;padding:0.6rem;background-color:var(--sw-bg);color:var(--sw-text);}" +
+    // F-UI-1: przy minimalnej wysokosci okna (klient: clamp 250 px) sztywne
+    // wiersze + baner przekraczaja wysokosc kolumny — root musi wowczas
+    // scrollowac (fallback), zamiast pozwalac krawedzi okna ciac zawartosc;
+    // mniejszy gap obniza próg wejscia w scroll
+    ".sw-root{" + SW_CSS_VARS + "display:flex;flex-direction:column;gap:0.4rem;flex:1 1 auto;min-height:0;min-width:0;box-sizing:border-box;padding:0.6rem;overflow-y:auto;background-color:var(--sw-bg);color:var(--sw-text);}" +
     ".sw-root>*{flex:0 0 auto;}" +
     // The client mounts plugin content via a display:contents portal and two
     // unstyled wrapper divs, so its content-fill rule never reaches our body and
@@ -1020,6 +1024,11 @@ const STYLE_CSS =
     ".sw-pair{display:flex;flex-direction:column;gap:0.3rem;}" +
     ".sw-sas{font-family:monospace;font-size:13px;letter-spacing:0.08em;color:var(--sw-accent);font-weight:500;}" +
     ".sw-history{position:relative;flex:1 1 auto;min-height:5rem;overflow-y:auto;border:1px solid var(--sw-border);border-radius:0.25rem;padding:0.4rem;background-color:var(--sw-bg);}" +
+    // F-UI-1: override musi wygrywac specyficznoscia z .sw-root>*{flex:0 0 auto}
+    // (0,1,1) — inaczej historia nie oddaje miejsca i przy domyslnej wysokosci
+    // okna popupu (klient: 40% viewportu, clamp 250-500 px) dolne wiersze
+    // (pole szeptu, wiersz wysylki, stopka) sa ucinane przez krawedz okna.
+    ".sw-root>.sw-history{flex:1 1 auto;min-height:0;}" +
     // dymki UI-v2 (par. 1 strefa 3): promien 12px; wlasny na surface-2,
     // przychodzacy na surface; wpisy info bez tla (nie sa dymkami)
     ".sw-msg{margin-bottom:0.6rem;padding:0.4rem 0.6rem;border-radius:12px;border:1px solid var(--sw-border);background-color:var(--sw-surface);}" +
@@ -2407,6 +2416,9 @@ function buildContent(): HTMLElement {
 
     const select = document.createElement("select");
     select.className = "sw-select sw-grow";
+    // F-A11Y-1: dostepna nazwa dla czytnikow ekranu (select nie ma
+    // powiazanego label ani title)
+    select.setAttribute("aria-label", "Wybor kontaktu");
 
     // tarcza stanu szyfrowania (UI-v2 par. 3): klikalna ikona, 4 stany
     const shieldBtn = makeButton("sw-shield sw-shield-dim", "", "Stan szyfrowania");
