@@ -151,6 +151,15 @@ class TestF7UiFixes(unittest.TestCase):
         self.assertIsNotNone(root_rule, "nie znaleziono reguly .sw-root")
         self.assertIn("position:relative", root_rule.group(0),
                       "F-1b: korzen popupu jest kontekstem pozycjonowania")
+        menu_rule = re.search(r'"\.sw-menu\{[\s\S]{0,400}?\}"', self.ts)
+        self.assertIsNotNone(menu_rule, "nie znaleziono reguly .sw-menu")
+        for prop in ("max-height:100%", "overflow-y:auto"):
+            self.assertIn(prop, menu_rule.group(0),
+                          f"F-1b: menu ma scrollowac wewnetrznie ({prop})")
+        item_rule = re.search(r'"\.sw-menu-item\{[\s\S]{0,400}?\}"', self.ts)
+        self.assertIsNotNone(item_rule, "nie znaleziono reguly .sw-menu-item")
+        self.assertIn("min-height:32px", item_rule.group(0),
+                      "F-1b: cel dotyku pozycji menu musi zostac >= 32px")
 
 
 if __name__ == "__main__":

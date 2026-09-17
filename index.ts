@@ -1097,10 +1097,11 @@ const STYLE_CSS =
     ".sw-menu-btn{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0.25rem;border:1px solid transparent;border-radius:0.25rem;background:none;color:var(--sw-text);cursor:pointer;box-sizing:border-box;}" +
     ".sw-menu-btn:hover{background-color:var(--sw-surface-2);}" +
     ".sw-menu-btn .sw-ic{width:20px;height:20px;}" +
-    ".sw-menu{display:flex;flex-direction:column;gap:0.1rem;border:1px solid var(--sw-border);border-radius:0.25rem;background-color:var(--sw-bg);padding:0.3rem;pointer-events:auto;max-height:100%;overflow-y:auto;box-shadow:0 0.5rem 1.2rem rgba(0,0,0,0.45);}" +
-    // F-1b: pozycje kompaktowe, zeby cale menu (7 pozycji) miescilo sie
-    // w kadrze nawet przy domyslnym (malym) rozmiarze popupu klienta
-    ".sw-menu-item{display:flex;align-items:center;gap:0.4rem;width:100%;min-height:26px;padding:0.25rem 0.6rem;border:none;border-radius:0.25rem;background:none;color:var(--sw-text);font-size:13px;text-align:left;cursor:pointer;box-sizing:border-box;}" +
+    // F-1b: nakladka kryje historie; gdy okno jest za niskie na wszystkie
+    // pozycje (7 x 32 px celu dotyku), menu scrolluje wewnetrznie zamiast
+    // ucinac pozycje o krawedz panelu (pointer-events:auto, bo host ma none)
+    ".sw-menu{display:flex;flex-direction:column;gap:0.15rem;border:1px solid var(--sw-border);border-radius:0.25rem;background-color:var(--sw-bg);padding:0.3rem;pointer-events:auto;max-height:100%;overflow-y:auto;box-shadow:0 0.5rem 1.2rem rgba(0,0,0,0.45);}" +
+    ".sw-menu-item{display:flex;align-items:center;gap:0.4rem;width:100%;min-height:32px;padding:0.4rem 0.6rem;border:none;border-radius:0.25rem;background:none;color:var(--sw-text);font-size:13px;text-align:left;cursor:pointer;box-sizing:border-box;}" +
     ".sw-menu-item:hover{background-color:var(--sw-surface-2);}" +
     ".sw-menu-item.sw-menu-danger{color:var(--sw-danger);}" +
     ".sw-menu-sep{height:1px;background-color:var(--sw-border);margin:0.15rem 0;}" +
