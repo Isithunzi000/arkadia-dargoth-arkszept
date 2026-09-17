@@ -106,18 +106,66 @@ class TestReopenScroll(unittest.TestCase):
                            "scroll ma isc po otwarciu, nie przed")
 
 
+
+class TestF7UiFixes(unittest.TestCase):
+    """Fala F7 (2026-09-17, zielone swiatlo po audycie 4):
+    F-2: checkbox szyfrowania musi przerenderowac strefe parowania
+         (baner znika po OFF i wraca po ON),
+    F-3: etykieta przycisku wysylki z pelnymi ogonkami,
+    F-4: teksty z imionami bez odmiany przypadkow (wzorzec "Imie:")."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def test_f2_checkbox_rerenders_pair_zone(self):
+        # handler change checkboxa: sam renderShield() zostawial stary baner
+        m = re.search(
+            r'encryptCheck\.addEventListener\("change"[\s\S]{0,700}?\}\);',
+            self.ts)
+        self.assertIsNotNone(m, "nie znaleziono handlera change checkboxa")
+        self.assertIn("renderPairZone()", m.group(0),
+                      "F-2: handler musi przerenderowywac baner")
+
+    def test_f3_send_button_diacritics(self):
+        self.assertIn('"Wyślij"', self.ts)
+        self.assertNotIn('"Wyslij"', self.ts,
+                         "F-3: wariant bez ogonka ma zniknac")
+
+    def test_f4_name_texts_case_free(self):
+        for s in ['"Sparowano: "', '"Oferta parowania: "',
+                  '"Wysłano ofertę parowania: "']:
+            self.assertIn(s, self.ts, f"F-4: brak nowego tekstu: {s}")
+        for s in ['"Sparowano z "', '"Oferta parowania od "',
+                  '"Otrzymano ofertę parowania od "',
+                  '"Wysłano ofertę parowania do "']:
+            self.assertNotIn(s, self.ts, f"F-4: stary tekst ma zniknac: {s}")
+
+    def test_f1b_menu_is_overlay(self):
+        # F-1b: menu musi byc warstwa nad trescia, zeby nie bylo przycinane
+        self.assertIn(".sw-menu-host{position:absolute", self.ts,
+                      "F-1b: host menu musi byc warstwa absolutna")
+        self.assertIn('menuHost.className = "sw-menu-host"', self.ts,
+                      "F-1b: host menu musi miec klase sw-menu-host")
+        root_rule = re.search(r'"\.sw-root\{"[\s\S]{0,400}?\}"', self.ts)
+        self.assertIsNotNone(root_rule, "nie znaleziono reguly .sw-root")
+        self.assertIn("position:relative", root_rule.group(0),
+                      "F-1b: korzen popupu jest kontekstem pozycjonowania")
+
+
 if __name__ == "__main__":
     unittest.main()
 
 
 class TestHistoryFlexWins(unittest.TestCase):
-    """Defekt F-UI-1 (audyt e2e 2026-09-16): regula .sw-root>*{flex:0 0 auto}
-    (specyficznosc 0,1,1) nadpisywala .sw-history{flex:1 1 auto} (0,1,0),
-    wiec historia nie oddawala miejsca i przy domyslnej wysokosci okna
-    popupu (klient: 40% viewportu, clamp 250-500 px; 254 px przy 720p)
-    wiersz wysylki byl uciety w polowie, a stopka statusu niewidoczna.
-    Regula historii musi wygrywac specyficznoscia z regula gwiazdkowa
-    i pozwalac kurczyc sie do zera."""
+    """F-UI-1 (2026-09-16) + F-1 z audytu 4 (2026-09-17): regula historii
+    musi wygrywac specyficznoscia z gwiazdkowa .sw-root>*{flex:0 0 auto}
+    i rosna na wolne miejsce, ALE min-height:0 z F-UI-1 zwijal historie
+    do ~13 px przy domyslnej wysokosci okna (klient: 40% viewportu,
+    clamp 250-500 px), przez co widok kodu bezpieczenstwa, dymki, CTA
+    Sparuj i pigulka byly praktycznie niewidoczne. Zamiast zera:
+    min-height:5 rem, a przy zbyt niskim oknie scrolluje caly root
+    (overflow-y:auto) - dolne wiersze sa osiagalne, nie ucinane."""
 
     @classmethod
     def setUpClass(cls):
@@ -125,12 +173,23 @@ class TestHistoryFlexWins(unittest.TestCase):
 
     def test_history_override_rule_exists(self):
         # override .sw-root>.sw-history (0,2,0) wygrywa z .sw-root>* (0,1,1)
-        self.assertIn(".sw-root>.sw-history{flex:1 1 auto;min-height:0;}",
+        self.assertIn(".sw-root>.sw-history{flex:1 1 auto;min-height:5rem;}",
                       self.ts)
+
+    def test_history_never_collapses_to_zero(self):
+        # F-1: regula min-height:0 na historii byla zrodlem defektu
+        self.assertNotIn(".sw-history{flex:1 1 auto;min-height:0;}", self.ts)
+
+    def test_textarea_min_height_compact(self):
+        # F-1: pole tekstowe ma byc kompaktowe (2.5 rem zamiast 4.5 rem),
+        # zeby w oknie 250-500 px zostalo miejsce na historie
+        m = re.search(r'"\.sw-textarea\{[^}]*\}"', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .sw-textarea")
+        self.assertIn("min-height:2.5rem", m.group(0))
 
     def test_override_after_star_rule(self):
         star = self.ts.find(".sw-root>*{flex:0 0 auto;}")
-        over = self.ts.find(".sw-root>.sw-history{flex:1 1 auto;min-height:0;}")
+        over = self.ts.find(".sw-root>.sw-history{flex:1 1 auto;min-height:5rem;}")
         self.assertGreater(star, -1, "regula gwiazdkowa nadal istnieje")
         self.assertGreater(over, star,
                            "override musi byc pozniej niz regula gwiazdkowa")

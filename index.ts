@@ -606,7 +606,7 @@ async function handleControlFrame2(
             ts: Date.now(),
             dir: "info",
             kind: "info",
-            text: "Otrzymano ofertę parowania od " + c.name,
+            text: "Oferta parowania: " + c.name,
         });
         if (r.crossed && !r.canAccept) {
             appendHistory(c, {
@@ -632,10 +632,10 @@ async function handleControlFrame2(
                     ? "Ponowne parowanie z " +
                       c.name +
                       " — porównaj kod bezpieczeństwa (weryfikacja skasowana)"
-                    : "Sparowano z " + c.name + " — porównaj kod bezpieczeństwa",
+                    : "Sparowano: " + c.name + " — porównaj kod bezpieczeństwa",
         });
         if (isActiveContact(c)) {
-            setStatus("Sparowano z " + c.name + " — porównaj kod bezpieczeństwa", "success");
+            setStatus("Sparowano: " + c.name + " — porównaj kod bezpieczeństwa", "success");
         }
         refreshPairUi(c);
         return;
@@ -996,7 +996,12 @@ const STYLE_CSS =
     // wiersze + baner przekraczaja wysokosc kolumny — root musi wowczas
     // scrollowac (fallback), zamiast pozwalac krawedzi okna ciac zawartosc;
     // mniejszy gap obniza próg wejscia w scroll
-    ".sw-root{" + SW_CSS_VARS + "display:flex;flex-direction:column;gap:0.4rem;flex:1 1 auto;min-height:0;min-width:0;box-sizing:border-box;padding:0.6rem;overflow-y:auto;background-color:var(--sw-bg);color:var(--sw-text);}" +
+    ".sw-root{" + SW_CSS_VARS + "position:relative;display:flex;flex-direction:column;gap:0.4rem;flex:1 1 auto;min-height:0;min-width:0;box-sizing:border-box;padding:0.6rem;overflow-y:auto;background-color:var(--sw-bg);color:var(--sw-text);}" +
+    // F-1b: menu jako nakladka pod paskiem kontaktu (dropdown), nie wiersz
+    // w ukladzie — przy domyslnej wysokosci okna (288 px) wersja w-flow
+    // ucinala "Usun parowanie" i chowala "Pomoc"; nakladka kryje historie
+    // i przy braku miejsca scrolluje wewnetrznie zamiast ucinac pozycje
+    ".sw-menu-host{position:absolute;top:2.7rem;left:0.6rem;right:0.6rem;bottom:0.3rem;z-index:30;pointer-events:none;}" +
     ".sw-root>*{flex:0 0 auto;}" +
     // The client mounts plugin content via a display:contents portal and two
     // unstyled wrapper divs, so its content-fill rule never reaches our body and
@@ -1010,7 +1015,9 @@ const STYLE_CSS =
     ".sw-input::placeholder,.sw-textarea::placeholder{color:var(--sw-text-dim);}" +
     ".sw-input:focus,.sw-select:focus,.sw-textarea:focus{border-color:var(--sw-accent);outline:none;}" +
     ".sw-select option{background-color:var(--sw-surface);color:var(--sw-text);}" +
-    ".sw-textarea{resize:vertical;min-height:4.5rem;overflow-y:auto;font-family:inherit;}" +
+    // F-1: kompaktowe pole tekstowe (2.5 rem), zeby w niskim oknie zostalo
+    // miejsce na historie; uzytkownik moze je rozciagnac (resize:vertical)
+    ".sw-textarea{resize:vertical;min-height:2.5rem;overflow-y:auto;font-family:inherit;}" +
     // CTA: tekst bg na akcencie (kontrast 7.49)
     ".sw-btn{padding:0.3rem 0.75rem;border:none;border-radius:0.25rem;background-color:var(--sw-accent);color:var(--sw-bg);cursor:pointer;font-size:13px;font-weight:500;min-height:32px;}" +
     ".sw-btn:hover:not(:disabled){filter:brightness(0.92);}" +
@@ -1024,11 +1031,14 @@ const STYLE_CSS =
     ".sw-pair{display:flex;flex-direction:column;gap:0.3rem;}" +
     ".sw-sas{font-family:monospace;font-size:13px;letter-spacing:0.08em;color:var(--sw-accent);font-weight:500;}" +
     ".sw-history{position:relative;flex:1 1 auto;min-height:5rem;overflow-y:auto;border:1px solid var(--sw-border);border-radius:0.25rem;padding:0.4rem;background-color:var(--sw-bg);}" +
-    // F-UI-1: override musi wygrywac specyficznoscia z .sw-root>*{flex:0 0 auto}
-    // (0,1,1) — inaczej historia nie oddaje miejsca i przy domyslnej wysokosci
-    // okna popupu (klient: 40% viewportu, clamp 250-500 px) dolne wiersze
-    // (pole szeptu, wiersz wysylki, stopka) sa ucinane przez krawedz okna.
-    ".sw-root>.sw-history{flex:1 1 auto;min-height:0;}" +
+    // F-UI-1 + F-1 (audyt 4): override musi wygrywac specyficznoscia z
+    // .sw-root>*{flex:0 0 auto} (0,1,1), zeby historia rosla na wolne
+    // miejsce, ale nigdy ponizej 5 rem — przy domyslnej wysokosci okna
+    // (klient: 40% viewportu, clamp 250-500 px) min-height:0 zwijal
+    // historie do ~13 px i ukrywal widok kodu bezpieczenstwa, dymki,
+    // CTA Sparuj i pigulke. Gdy okno jest za niskie, scrolluje caly
+    // .sw-root (overflow-y:auto), wiec dolne wiersze sa osiagalne.
+    ".sw-root>.sw-history{flex:1 1 auto;min-height:5rem;}" +
     // dymki UI-v2 (par. 1 strefa 3): promien 12px; wlasny na surface-2,
     // przychodzacy na surface; wpisy info bez tla (nie sa dymkami)
     ".sw-msg{margin-bottom:0.6rem;padding:0.4rem 0.6rem;border-radius:12px;border:1px solid var(--sw-border);background-color:var(--sw-surface);}" +
@@ -1087,8 +1097,10 @@ const STYLE_CSS =
     ".sw-menu-btn{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0.25rem;border:1px solid transparent;border-radius:0.25rem;background:none;color:var(--sw-text);cursor:pointer;box-sizing:border-box;}" +
     ".sw-menu-btn:hover{background-color:var(--sw-surface-2);}" +
     ".sw-menu-btn .sw-ic{width:20px;height:20px;}" +
-    ".sw-menu{display:flex;flex-direction:column;gap:0.15rem;border:1px solid var(--sw-border);border-radius:0.25rem;background-color:var(--sw-bg);padding:0.3rem;}" +
-    ".sw-menu-item{display:flex;align-items:center;gap:0.4rem;width:100%;min-height:32px;padding:0.4rem 0.6rem;border:none;border-radius:0.25rem;background:none;color:var(--sw-text);font-size:13px;text-align:left;cursor:pointer;box-sizing:border-box;}" +
+    ".sw-menu{display:flex;flex-direction:column;gap:0.1rem;border:1px solid var(--sw-border);border-radius:0.25rem;background-color:var(--sw-bg);padding:0.3rem;pointer-events:auto;max-height:100%;overflow-y:auto;box-shadow:0 0.5rem 1.2rem rgba(0,0,0,0.45);}" +
+    // F-1b: pozycje kompaktowe, zeby cale menu (7 pozycji) miescilo sie
+    // w kadrze nawet przy domyslnym (malym) rozmiarze popupu klienta
+    ".sw-menu-item{display:flex;align-items:center;gap:0.4rem;width:100%;min-height:26px;padding:0.25rem 0.6rem;border:none;border-radius:0.25rem;background:none;color:var(--sw-text);font-size:13px;text-align:left;cursor:pointer;box-sizing:border-box;}" +
     ".sw-menu-item:hover{background-color:var(--sw-surface-2);}" +
     ".sw-menu-item.sw-menu-danger{color:var(--sw-danger);}" +
     ".sw-menu-sep{height:1px;background-color:var(--sw-border);margin:0.15rem 0;}" +
@@ -1581,7 +1593,7 @@ function renderBanner(): void {
         if (canAcceptOffer(c)) {
             banner.className = "sw-banner sw-banner-warn";
             text.textContent =
-                "Oferta parowania od " + c.name + " — zaakceptuj, aby ustalić szyfrowane połączenie.";
+                "Oferta parowania: " + c.name + " — zaakceptuj, aby ustalić szyfrowane połączenie.";
             banner.appendChild(text);
             const cta = makeButton("sw-btn", "Akceptuj", "Akceptuj otrzymaną ofertę parowania");
             cta.addEventListener("click", () => {
@@ -1858,7 +1870,7 @@ async function doPairClick(): Promise<void> {
             ts: Date.now(),
             dir: "info",
             kind: "info",
-            text: "Wysłano ofertę parowania do " + c.name,
+            text: "Wysłano ofertę parowania: " + c.name,
         });
         setStatus("Wysłano ofertę parowania — czekaj na akceptację", "info");
         renderPairZone();
@@ -1901,7 +1913,7 @@ async function doAcceptClick(): Promise<void> {
             ts: Date.now(),
             dir: "info",
             kind: "success",
-            text: "Sparowano z " + c.name + " — porównaj kod bezpieczeństwa",
+            text: "Sparowano: " + c.name + " — porównaj kod bezpieczeństwa",
         });
         setStatus("Sparowano — porównaj kod bezpieczeństwa z rozmówcą", "success");
         renderPairZone();
@@ -2439,8 +2451,10 @@ function buildContent(): HTMLElement {
     contactRow.appendChild(shieldBtn);
     contactRow.appendChild(menuBtn);
 
-    // menu trojkropkowe rozwija sie pod naglowkiem (panel, nie warstwa)
+    // F-1b: menu rozwija sie jako warstwa (overlay) nad trescia popupu,
+    // zeby nigdy nie zostalo przyciete przez maly rozmiar panelu klienta
     const menuHost = document.createElement("div");
+    menuHost.className = "sw-menu-host";
 
     const contactInlineHost = document.createElement("div");
 
@@ -2501,7 +2515,7 @@ function buildContent(): HTMLElement {
     sendLeft.appendChild(encryptLabel);
     sendLeft.appendChild(enterLabel);
 
-    const sendBtn = makeButton("sw-btn", "Wyslij");
+    const sendBtn = makeButton("sw-btn", "Wyślij");
 
     sendRow.appendChild(sendLeft);
     sendRow.appendChild(sendBtn);
@@ -2593,7 +2607,9 @@ function buildContent(): HTMLElement {
             c.encryptOut ? "success" : "info"
         );
         updateControlsEnabled();
-        renderShield(); // WIRE-v2 L10: checkbox zmienia ikone naglowka
+        // F-2: renderPairZone (tarcza L10 + baner + menu) - sam renderShield
+        // zostawial baner "Zweryfikuj" po wylaczeniu szyfrowania
+        renderPairZone();
     });
 
     enterCheck.addEventListener("change", () => {
