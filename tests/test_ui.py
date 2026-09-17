@@ -10,10 +10,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class TestOpenScrollRetry(unittest.TestCase):
-    """Fala 6: otwarcie popupu zawsze scrolluje do dolu (najnowsze
-    wiadomosci). Layout moze dojsc async po pierwszym rAF, wiec scroll
-    jest ponawiany, az scrollHeight sie ustabilizuje - z twardym
-    ograniczeniem liczby prob."""
+    """Fala 6: otwarcie popupu scrolluje do dolu historii wiadomosci
+    (najnowsze); fala F8 (F-5b): dla empty state cel = gora (onboarding
+    czytany od gory, CTA sticky). Layout moze dojsc async po pierwszym
+    rAF, wiec scroll jest ponawiany, az scrollHeight sie ustabilizuje -
+    z twardym ograniczeniem liczby prob."""
 
     @classmethod
     def setUpClass(cls):
@@ -26,7 +27,9 @@ class TestOpenScrollRetry(unittest.TestCase):
         m = re.search(r"function scheduleInitialScroll[\s\S]*?\n\}\n", self.ts)
         self.assertIsNotNone(m)
         body = m.group(0)
-        self.assertIn("scrollHistoryToBottom()", body, "otwarcie ma isc na dol")
+        # F-5b: cel scrolla = dol dla wiadomosci, gora dla empty state
+        self.assertIn("scrollHistoryToTarget()", body,
+                      "otwarcie scrolluje do celu (dol wiadomosci / gora empty)")
         self.assertIn("scrollHeight", body, "warunek stabilizacji layoutu")
         self.assertIn("attempts", body, "licznik prob")
 
@@ -61,7 +64,7 @@ class TestScrollBeforeAttach(unittest.TestCase):
 
     def test_zero_height_returns_before_scrolling(self):
         zero_pos = self.body.find("scrollHeight === 0")
-        scroll_pos = self.body.find("scrollHistoryToBottom()")
+        scroll_pos = self.body.find("scrollHistoryToTarget()")
         self.assertGreater(zero_pos, -1)
         self.assertGreater(scroll_pos, zero_pos,
                            "galaz zerowej wysokosci ma byc przed scrollowaniem")
@@ -162,6 +165,75 @@ class TestF7UiFixes(unittest.TestCase):
                       "F-1b: cel dotyku pozycji menu musi zostac >= 32px")
 
 
+class TestF8UiFixes(unittest.TestCase):
+    """Fala F8 (2026-09-17, zielone swiatlo po audycie v2.0.3):
+    F-5: empty state ucinal naglowek od gory (flex center + height:100%
+         w scrollowanym kontenerze) - min-height:100% rosnie w dol,
+    F-6: CTA widoku SAS i empty state sticky na spodzie obszaru historii,
+    F-7: stopka + status w jednym sticky wierszu na spodzie roota."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def css(self, sel):
+        i = self.ts.index(f'"{sel}' + '{')
+        return self.ts[i:i + 600].split("}")[0]
+
+    def test_f5_empty_grows_down(self):
+        rule = self.css(".sw-empty")
+        self.assertIn("min-height:100%", rule,
+                      "F-5: empty state ma rosnac w dol, nie ucinac gory")
+        self.assertNotIn("height:100%", rule.replace("min-height:100%", ""),
+                         "F-5: sztywne height:100% ucinalo naglowek")
+
+    def test_f5_scroll_target_top(self):
+        # F-5b: min-height samo w sobie nie wystarczylo - swieze kontakty
+        # mialy scrollTop=-1 ("dol"), wiec historia z empty statem
+        # zjezdzala na sam dol i naglowek zostawal uciety. Empty state
+        # to onboarding czytany od gory: cel scrolla = 0.
+        self.assertIn("scrollHistoryToTarget", self.ts,
+                      "F-5b: cel scrolla zalezny od tresci historii")
+        i = self.ts.index("function scrollHistoryToTarget")
+        body = self.ts[i:i + 400]
+        self.assertIn('querySelector(".sw-empty")', body)
+        self.assertIn("scrollTop = empty ? 0", body)
+        j = self.ts.index("function applyScrollForActive")
+        self.assertIn("scrollHistoryToTarget()", self.ts[j:j + 500],
+                      "F-5b: applyScrollForActive dla empty state celuje w gore")
+
+    def test_f5_compact_icon(self):
+        # F-5c: przy domyslnym popupie (288 px) historia ma ok. 80 px -
+        # ikona 48 px + paddingi zjadaly caly viewport i naglowek byl
+        # uciety od dolu nawet przy scrollu na gorze. Ikona kompaktowa.
+        rule = self.css(".sw-empty-icon .sw-ic")
+        self.assertIn("width:28px", rule,
+                      "F-5c: ikona empty state kompaktowa, inaczej naglowek uciety")
+        self.assertNotIn("48px", rule)
+
+    def test_f6_sticky_ctas(self):
+        # SAS: CTA sticky na spodzie scrollportu historii (kod SAS zostaje
+        # czytelny od gory, akcja zawsze pod reka).
+        self.assertIn("position:sticky", self.css(".sw-sasview .sw-btn"),
+                      "F-6: CTA widoku SAS ma byc sticky")
+        # Empty state: sticky CTA nakladalo sie na naglowek przy 80 px
+        # viewporcie - tam CTA siedzi w naturalnym rytmie (naglowek, CTA),
+        # a ikona zjezdza na koniec (order), wiec akcja miesci sie w kadrze.
+        self.assertNotIn("position:sticky", self.css(".sw-empty-cta"),
+                         "F-6: CTA empty state bez sticky (overlap na naglowku)")
+        self.assertIn("order:5", self.css(".sw-empty-icon"),
+                      "F-6: ikona empty state po CTA, dzieki temu CTA w kadrze")
+
+    def test_f7_status_row_sticky(self):
+        rule = self.css(".sw-status-row")
+        self.assertIn("position:sticky", rule)
+        self.assertIn("bottom:0", rule)
+        self.assertIn("bottomRow.appendChild(footer)", self.ts,
+                      "F-7: stopka mieszka w wierszu statusu")
+        self.assertNotIn("root.appendChild(footer)", self.ts,
+                         "F-7: stopka nie jest osobnym wierszem roota")
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -191,10 +263,12 @@ class TestHistoryFlexWins(unittest.TestCase):
 
     def test_textarea_min_height_compact(self):
         # F-1: pole tekstowe ma byc kompaktowe (2.5 rem zamiast 4.5 rem),
-        # zeby w oknie 250-500 px zostalo miejsce na historie
+        # zeby w oknie 250-500 px zostalo miejsce na historie.
+        # F-8 (F-5c): dalsza kompaktja do 2.2 rem - wciaz miesci linie
+        # tekstu z paddingiem, a oddaje ~5 px historii na empty state.
         m = re.search(r'"\.sw-textarea\{[^}]*\}"', self.ts)
         self.assertIsNotNone(m, "nie znaleziono reguly .sw-textarea")
-        self.assertIn("min-height:2.5rem", m.group(0))
+        self.assertIn("min-height:2.2rem", m.group(0))
 
     def test_override_after_star_rule(self):
         star = self.ts.find(".sw-root>*{flex:0 0 auto;}")

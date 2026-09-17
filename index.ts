@@ -996,7 +996,7 @@ const STYLE_CSS =
     // wiersze + baner przekraczaja wysokosc kolumny — root musi wowczas
     // scrollowac (fallback), zamiast pozwalac krawedzi okna ciac zawartosc;
     // mniejszy gap obniza próg wejscia w scroll
-    ".sw-root{" + SW_CSS_VARS + "position:relative;display:flex;flex-direction:column;gap:0.4rem;flex:1 1 auto;min-height:0;min-width:0;box-sizing:border-box;padding:0.6rem;overflow-y:auto;background-color:var(--sw-bg);color:var(--sw-text);}" +
+    ".sw-root{" + SW_CSS_VARS + "position:relative;display:flex;flex-direction:column;gap:0.3rem;flex:1 1 auto;min-height:0;min-width:0;box-sizing:border-box;padding:0.6rem;overflow-y:auto;background-color:var(--sw-bg);color:var(--sw-text);}" +
     // F-1b: menu jako nakladka pod paskiem kontaktu (dropdown), nie wiersz
     // w ukladzie — przy domyslnej wysokosci okna (288 px) wersja w-flow
     // ucinala "Usun parowanie" i chowala "Pomoc"; nakladka kryje historie
@@ -1017,7 +1017,7 @@ const STYLE_CSS =
     ".sw-select option{background-color:var(--sw-surface);color:var(--sw-text);}" +
     // F-1: kompaktowe pole tekstowe (2.5 rem), zeby w niskim oknie zostalo
     // miejsce na historie; uzytkownik moze je rozciagnac (resize:vertical)
-    ".sw-textarea{resize:vertical;min-height:2.5rem;overflow-y:auto;font-family:inherit;}" +
+    ".sw-textarea{resize:vertical;min-height:2.2rem;overflow-y:auto;font-family:inherit;}" +
     // CTA: tekst bg na akcencie (kontrast 7.49)
     ".sw-btn{padding:0.3rem 0.75rem;border:none;border-radius:0.25rem;background-color:var(--sw-accent);color:var(--sw-bg);cursor:pointer;font-size:13px;font-weight:500;min-height:32px;}" +
     ".sw-btn:hover:not(:disabled){filter:brightness(0.92);}" +
@@ -1062,7 +1062,9 @@ const STYLE_CSS =
     ".sw-newbelow-count{background-color:rgba(0,0,0,0.25);border-radius:999px;padding:0 0.45rem;font-size:11px;}" +
     ".sw-unread-lead{width:0.9rem;text-align:center;color:var(--sw-accent);font-weight:500;}" +
     ".sw-status{font-size:12px;text-align:right;overflow-wrap:anywhere;}" +
-    ".sw-footer{text-align:right;margin-top:0.4rem;color:var(--sw-text-dim);font-size:11px;opacity:0.7;}" +
+    // wiersz statusu + stopka: jeden pasek przyklejony do dolu panelu (F-7)
+    ".sw-status-row{position:sticky;bottom:0;background-color:var(--sw-bg);}" +
+    ".sw-footer{text-align:right;margin-top:0;color:var(--sw-text-dim);font-size:11px;opacity:0.7;}" +
     ".sw-check{display:inline-flex;align-items:center;gap:0.4rem;font-size:12px;color:var(--sw-text-dim);cursor:pointer;}" +
     ".sw-encrypt{display:inline-flex;align-items:center;gap:0.4rem;font-size:12px;font-weight:500;color:var(--sw-accent);cursor:pointer;border:1px solid var(--sw-accent);border-radius:0.25rem;padding:0.3rem 0.6rem;background-color:var(--sw-surface-2);}" +
     ".sw-encrypt:has(input:not(:checked)){color:var(--sw-accent);border-color:var(--sw-accent);}" +
@@ -1087,6 +1089,8 @@ const STYLE_CSS =
     ".sw-sasview{display:flex;flex-direction:column;align-items:flex-start;gap:0.6rem;padding:0.4rem;}" +
     ".sw-sas-back{display:inline-flex;align-items:center;gap:0.3rem;}" +
     ".sw-sasview .sw-sas{font-size:22px;letter-spacing:0.12em;}" +
+    // CTA widoku SAS: przyklejone do dolu scrollportu historii (F-6)
+    ".sw-sasview .sw-btn{position:sticky;bottom:0.4rem;}" +
     // baner warunkowy (par. 1 strefa 2): pelna szerokosc; desync = amber
     ".sw-banner{display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;border:1px solid var(--sw-border);border-radius:0.25rem;background-color:var(--sw-surface-2);padding:0.4rem 0.6rem;font-size:12px;color:var(--sw-text);}" +
     ".sw-banner-warn{border-color:var(--sw-accent);border-left-width:3px;}" +
@@ -1112,10 +1116,14 @@ const STYLE_CSS =
     ".sw-help p{margin:0;color:var(--sw-text-dim);}" +
     ".sw-help-back{display:inline-flex;align-items:center;gap:0.3rem;}" +
     // empty state onboarding (par. 7): niesparowany + pusta historia
-    ".sw-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0.5rem;height:100%;padding:1.5rem 1rem;text-align:center;box-sizing:border-box;}" +
-    ".sw-empty-icon{color:var(--sw-text-dim);opacity:0.6;}" +
-    ".sw-empty-icon .sw-ic{width:48px;height:48px;}" +
-    ".sw-empty-text{color:var(--sw-text);font-size:0.95rem;}" +
+    ".sw-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0.35rem;min-height:100%;padding:0.4rem 1rem;text-align:center;box-sizing:border-box;}" +
+    // ikona na koncu (order): na krotkiej historii naglowek+CTA mieszcza sie
+    // w viewporcie, ikona i podpis sa przewijalnym akcentem (F-5)
+    ".sw-empty-icon{color:var(--sw-text-dim);opacity:0.6;order:5;}" +
+    // kompaktowa ikona: ikona+naglowek musza sie miescic w krotkiej historii
+    // (domyslny popup 288 px -> historia ok. 80 px), inaczej naglowek uciety
+    ".sw-empty-icon .sw-ic{width:28px;height:28px;}" +
+    ".sw-empty-text{color:var(--sw-text);font-size:0.9rem;}" +
     ".sw-empty-cta{min-width:7.5rem;}" +
     ".sw-empty-cap{color:var(--sw-text-dim);font-size:0.75rem;}" +
     // dostepnosc (par. 9): fokus klawiatury zawsze widoczny
@@ -1406,6 +1414,15 @@ function scrollHistoryToBottom(): void {
     ui.history.scrollTop = ui.history.scrollHeight;
 }
 
+// Cel scrolla po renderze (F-5): empty state to onboarding czytany od gory
+// (ikona + naglowek na gorze; CTA i tak jest sticky, wiec jest zawsze
+// widoczne), lista wiadomosci = zawsze dol (najnowsze).
+function scrollHistoryToTarget(): void {
+    if (!ui) return;
+    const empty = ui.history.querySelector(".sw-empty");
+    ui.history.scrollTop = empty ? 0 : ui.history.scrollHeight;
+}
+
 function appendHistory(contact: Contact, entry: HistoryEntry): void {
     // cap RAM: po przekroczeniu HISTORY_CAP najstarsze wpisy znikaja z popupu
     pushCapped(contact.history, entry, HISTORY_CAP);
@@ -1453,7 +1470,7 @@ function applyScrollForActive(): void {
     const c = activeContactName !== null ? contacts.get(activeContactName) || null : null;
     if (!c) return;
     if (c.scrollTop < 0) {
-        scrollHistoryToBottom();
+        scrollHistoryToTarget();
     } else {
         ui.history.scrollTop = c.scrollTop;
     }
@@ -2013,7 +2030,8 @@ function renderAll(): void {
 
 // The content node is not laid out yet when buildContent runs, so scrollHeight
 // reads as 0 and a single rAF can still fire before async layout (fonts etc).
-// Otwarcie okna = zawsze dol historii; scroll ponawiany, az scrollHeight sie
+// Otwarcie okna = dol historii wiadomosci (dla empty state: gora, F-5);
+// scroll ponawiany, az scrollHeight sie
 // ustabilizuje (layout skonczony), z twardym limitem prob.
 // Budzet musi pokryc wolny attach na obciazonych maszynach (CI): 25 prob
 // z opoznieniem 100 ms daje ok. 2,5 s na dolozenie body do DOM.
@@ -2050,7 +2068,7 @@ function scheduleInitialScroll(): void {
             }
             return;
         }
-        scrollHistoryToBottom();
+        scrollHistoryToTarget();
         const c = activeContactName !== null ? contacts.get(activeContactName) || null : null;
         if (c) {
             c.scrollTop = ui.history.scrollTop;
@@ -2521,20 +2539,22 @@ function buildContent(): HTMLElement {
     sendRow.appendChild(sendLeft);
     sendRow.appendChild(sendBtn);
 
-    // Row 6: stopka statusu (strefa 5); akcje destrukcyjne zyja w menu
+    // Row 6: pasek statusu (strefa 5): status + stopka w jednym wierszu (F-7);
+    // akcje destrukcyjne zyja w menu
     const bottomRow = document.createElement("div");
-    bottomRow.className = "sw-row-spread";
+    bottomRow.className = "sw-row-spread sw-status-row";
 
     const status = document.createElement("div");
     status.className = "sw-status sw-grow";
     status.textContent = "";
 
-    bottomRow.appendChild(status);
-
     // Footer
     const footer = document.createElement("div");
     footer.className = "sw-footer";
     footer.textContent = "v" + PLUGIN_VERSION + " | " + PLUGIN_BUILD_DATE;
+
+    bottomRow.appendChild(status);
+    bottomRow.appendChild(footer);
 
     root.appendChild(contactRow);
     root.appendChild(menuHost);
@@ -2544,7 +2564,6 @@ function buildContent(): HTMLElement {
     root.appendChild(textarea);
     root.appendChild(sendRow);
     root.appendChild(bottomRow);
-    root.appendChild(footer);
 
     ui = {
         root: root,
