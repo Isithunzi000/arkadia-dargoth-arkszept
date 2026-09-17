@@ -292,7 +292,7 @@ export class EchoTracker {
  * @returns {string}
  */
 export function noticeIncoming(sender) {
-    return String(sender) + " szepcze do Ciebie tajemnicza wiadomosc";
+    return String(sender) + " szepcze do Ciebie tajemniczą wiadomość";
 }
 
 /**
@@ -301,7 +301,7 @@ export function noticeIncoming(sender) {
  * @returns {string}
  */
 export function noticeEcho(dative) {
-    return "Szepczesz do " + String(dative) + " tajemnicza wiadomosc";
+    return "Szepczesz do " + String(dative) + " tajemniczą wiadomość";
 }
 
 /**

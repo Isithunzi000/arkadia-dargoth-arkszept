@@ -5,7 +5,7 @@
     "name": "secret_whisper",
     "version": "2.0.1",
     "author": "Isithunzi000",
-    "description": "Szyfrowane szepty E2E (AES-256-GCM) między dwoma graczami"
+    "description": "Prywatne, szyfrowane szepty między graczami — serwer gry nie widzi treści"
   },
   "folders": []
 }

@@ -28,16 +28,16 @@ class TestNoAckProtocol(unittest.TestCase):
 if __name__ == "__main__":
     unittest.main()
 
-NOTICE_IN = "szepcze do Ciebie tajemnicza wiadomosc"
+NOTICE_IN = "szepcze do Ciebie tajemniczą wiadomość"
 NOTICE_OUT = "Szepczesz do "
-NOTICE_TAIL = "tajemnicza wiadomosc"
+NOTICE_TAIL = "tajemniczą wiadomość"
 WAVE4_BANNED_TS = ["hideLineElement", "requestHideLine", "onRender",
                    "RenderableLine", "zaszyfrowana wiadomosc"]
 
 
 class TestSecretNotices(unittest.TestCase):
     """Fala 4: szyfrogram znika z ekranu i logow (return null w triggerze),
-    w zamian notka 'tajemnicza wiadomosc' - bez slowa 'zaszyfrowana',
+    w zamian notka 'tajemniczą wiadomość' - bez slowa 'zaszyfrowana',
     bo output.print laduje w logach sesji."""
 
     @classmethod
@@ -109,7 +109,7 @@ class TestV2EngineCut(unittest.TestCase):
         "buildWipeHistoryInner", "MARKER2", "Sparuj", "Akceptuj",
         # F3d: akcje zyja w menu/banerze pod etykietami UI-v2 (stare etykiety
         # "Powiadom o resecie"/"Zweryfikowano" pilnuje TestV2UiMenu jako BANNED)
-        "Odzyskaj synchronizację", "Zweryfikuj", "desync",
+        "Napraw szyfrowanie", "Zweryfikuj", "desync",
         "REASSEMBLY_MAX_BUFFERS_PER_CONTACT = 32",
         "maxBuffersPerBucket: REASSEMBLY_MAX_BUFFERS_PER_CONTACT",
         # kontrakt silnika: clickUnpair/clickResetNotify zwracaja {frame},
@@ -299,7 +299,7 @@ class TestV2UiBanner(unittest.TestCase):
 
     def test_banner_present(self):
         for s in ["function renderBanner(", "sw-banner", "bannerHost",
-                  "Odzyskaj synchronizację"]:
+                  "Napraw szyfrowanie"]:
             self.assertIn(s, self.ts, f"brak elementu banera: {s}")
 
     def test_desync_flag_ram_only(self):
@@ -340,7 +340,7 @@ class TestV2UiMenu(unittest.TestCase):
                   "sw-menu-danger", "Na pewno?", '"Tak"', '"Nie"',
                   "Dodaj kontakt", "Usuń kontakt", "Zweryfikuj",
                   "Wyczyść rozmowę", "Usuń parowanie",
-                  "Odzyskaj synchronizację", "Pomoc"]:
+                  "Napraw szyfrowanie", "Pomoc"]:
             self.assertIn(s, self.ts, f"brak elementu menu: {s}")
 
     def test_pair_tooltips_verbatim(self):
@@ -375,7 +375,7 @@ class TestV2UiEmptyState(unittest.TestCase):
     def test_empty_strings_verbatim(self):
         # UI-v2 par. 7: teksty onboardingowe doslownie (polskie znaki, em-dash)
         for s in ["Ta rozmowa nie jest jeszcze szyfrowana",
-                  "Szyfrowanie end-to-end — serwer gry nie widzi treści"]:
+                  "Szyfrowane od Ciebie do rozmówcy — serwer gry nie widzi treści"]:
             self.assertIn(s, self.ts, f"brak tekstu par. 7: {s}")
 
     def test_empty_view_structure(self):

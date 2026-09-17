@@ -62,7 +62,7 @@ oraz dokładnej treści każdej komendy. Wniosek protokołowe:
 
 **ZERO auto-send.** Każda ramka opuszcza klienta wyłącznie w wyniku
 świadomej akcji użytkownika: kliknięcie „Sparuj", „Akceptuj", „Wyślij",
-„Wyczyść rozmowę", „Usuń parowanie", „Powiadom o resecie". Żadnych
+„Wyczyść rozmowę", „Usuń parowanie", „Napraw szyfrowanie". Żadnych
 automatycznych odpowiedzi protokołowych (brak ACK, brak auto-RESET,
 brak auto-retry). Odebranie ramki, której nie da się przetworzyć,
 kończy się komunikatem w UI, nigdy wysyłką.
@@ -137,7 +137,7 @@ Uwagi projektowe:
   (griefing), ale nie złamie poufności — akceptowalne, udokumentowane.
 - Odebranie MSG, którego nie da się odszyfrować (brak kluczy albo zły
   tag po próbie także kluczem z grace): komunikat w UI + przycisk
-  „Powiadom o resecie" (świadome kliknięcie → RESET_NOTIFY + lokalne
+  „Napraw szyfrowanie" (świadome kliknięcie → RESET_NOTIFY + lokalne
   skasowanie stanu kontaktu). RESET_NOTIFY w stanie „niesparowany"
   to no-op.
 
@@ -372,7 +372,7 @@ stara sesja żywa), **P** = sparowany. Flaga `zweryfikowany` niezależna.
 |---|---|---|---|
 | **PAIR_OFFER** | pokaż ofertę; klik „Akceptuj" → PA(echo) → **P** | skrzyżowana: akceptować może tylko strona HI (klik → PA z pubem własnej oferty → **P**); strona LO czeka (UI: „Twoja oferta ma pierwszeństwo") | prośba o re-parowanie; klik „Akceptuj" → nowa sesja (liczniki 0, flaga kasowana, stary odbiorczy w grace); ignorowanie = stara sesja działa |
 | **PAIR_ACCEPT** | zignoruj (echo nieznane) | echo pasuje do oczekującej oferty → licz klucze z właściwego privu → **P**; echo nieznane → zignoruj | jeśli re-parowanie w toku → wymień klucze, stare odbiorcze w grace; inaczej zignoruj |
-| **MSG** | brak kluczy → UI „rozmówca ma nieaktualne klucze" + przycisk „Powiadom o resecie" | jak w N (legalnie nie powstaje przed PA — TCP porządkuje) | deszyfruj (bieżący, potem grace); zły tag po obu próbach → UI desync + przycisk „Powiadom o resecie" |
+| **MSG** | brak kluczy → UI „rozmówca ma nieaktualne klucze" + przycisk „Napraw szyfrowanie" | jak w N (legalnie nie powstaje przed PA — TCP porządkuje) | deszyfruj (bieżący, potem grace); zły tag po obu próbach → UI desync + przycisk „Napraw szyfrowanie" |
 | **RESET_NOTIFY** | no-op | no-op (oferta wygasa) | skasuj sesję (odbiorcza w grace) → **N** + nota w UI |
 
 Skrzyżowania „obaj naraz" — wszystkie zbieżne:
@@ -437,11 +437,11 @@ Identyczne we wszystkich klientach; zweryfikowane w kodzie v1:
 |---|---|
 | L1 | Linia z naszym markerem ZAWSZE znika z ekranu i z logów sesji — żaden fragment base32 nie trafia do logów. Dotyczy wszystkich ramek v2 (MSG, PAIR_*, RESET_NOTIFY) |
 | L2 | Marker obecny, nagłówek zdeformowany → linia też znika („szyfrogram nigdy na ekran ani do logów") |
-| L3 | Po złożeniu i odszyfrowaniu TEXT: treść do popupu + notka w grze „X szepcze do Ciebie tajemnicza wiadomosc" — świadomie bez słowa „zaszyfrowana" (printGame ląduje w logach) |
+| L3 | Po złożeniu i odszyfrowaniu TEXT: treść do popupu + notka w grze „X szepcze do Ciebie tajemniczą wiadomość" — świadomie bez słowa „zaszyfrowana" (printGame ląduje w logach) |
 | L4 | Jawny szept (bez markera) → linia nietknięta; jeśli nadawca to kontakt z wyłączonym szyfrowaniem → treść lustrzana do popupu (rozmowa w jednym miejscu) |
 | L5 | Deszyfracja niedoszła → fail-open: oryginalne linie wracają na ekran (reprint); nic nie ginie po cichu |
 | L6 | Timeout reassembly → zachowane części pokazywane, szept nie przepada bez śladu |
-| L7 | Echo własne z markerem: dopasowanie po msgId → status „delivered" w historii + notka „Szepczesz do X tajemnicza wiadomosc" raz na wiadomość (pozostałe echa fragmentów tłumione TtlSet), linia znika |
+| L7 | Echo własne z markerem: dopasowanie po msgId → status „delivered" w historii + notka „Szepczesz do X tajemniczą wiadomość" raz na wiadomość (pozostałe echa fragmentów tłumione TtlSet), linia znika |
 | L8 | Echo kontrolki (WIPE_HISTORY, UNPAIR, PAIR_*, RESET_NOTIFY) → cichy status „delivered", linia znika, zero notki |
 | L9 | Obce echo z markerem (nie z tej sesji) → zostaje widoczne, kolorowane całe — sygnał „czyjś szyfrowany ruch, nie nasz" |
 | L10 | Checkbox „Szyfruj szepty" per kontakt: OFF → wysyłka jawna przez grę (bez tunelu), wpis oznaczony „(jawnie)"; odbiór zaszyfrowanych działa niezależnie od checkboxa |
@@ -451,7 +451,7 @@ Delty v2 (rozszerzenia, nie zmiany):
 
 - D1: ramki parowania maskowane jak szyfrogram (L1); zamiast nich
   działa UI (oferta, notka „sparowano", notka o resecie),
-- D2: desync = reprint (L5) + notka + przycisk „Powiadom o resecie",
+- D2: desync = reprint (L5) + notka + przycisk „Napraw szyfrowanie",
 - D3: ramka wewnętrzna WIPE_HISTORY/UNPAIR po odszyfrowaniu — skutek
   czysto w popupie, zero śladu w grze,
 - D4: deszyfracja: najpierw kontakt po nadawcy (case-insensitive),

@@ -177,16 +177,16 @@ const controlEcho = new EchoTracker({
     clearTimeoutFn: (id: number) => window.clearTimeout(id),
     onDelivered: (meta: { kind: string } | null) => {
         if (meta && meta.kind === "wipe") {
-            setStatus("Wyslano zadanie wyczyszczenia - dostarczone do serwera", "success");
+            setStatus("Wysłano żądanie wyczyszczenia — dostarczone do serwera", "success");
         } else {
-            setStatus("Ramka kontrolna dostarczona do serwera", "success");
+            setStatus("Żądanie dostarczone do serwera", "success");
         }
     },
     onTimeout: (meta: { kind: string } | null) => {
         if (meta && meta.kind === "wipe") {
-            setStatus("Wyslano zadanie wyczyszczenia (brak potwierdzenia z serwera)", "info");
+            setStatus("Wysłano żądanie wyczyszczenia (brak potwierdzenia z serwera)", "info");
         } else {
-            setStatus("Ramka kontrolna wyslana (brak potwierdzenia z serwera)", "info");
+            setStatus("Żądanie wysłane (brak potwierdzenia z serwera)", "info");
         }
     },
 });
@@ -486,12 +486,12 @@ async function sendFrameLines(
     frame: Uint8Array,
     msgId: string
 ): Promise<{ ok: boolean; reason?: string }> {
-    if (!apiRef) return { ok: false, reason: "Blad wysylki" };
+    if (!apiRef) return { ok: false, reason: "Błąd wysyłki" };
     let lines: string[];
     try {
         lines = armorPayload(frame, msgId);
     } catch {
-        return { ok: false, reason: "Wiadomosc za dluga" };
+        return { ok: false, reason: "Wiadomość za długa" };
     }
     try {
         for (const line of lines) {
@@ -499,7 +499,7 @@ async function sendFrameLines(
         }
     } catch (err) {
         console.error("secret_whisper send error:", err);
-        return { ok: false, reason: "Blad wysylki" };
+        return { ok: false, reason: "Błąd wysyłki" };
     }
     return { ok: true };
 }
@@ -573,7 +573,7 @@ function dispatchInner(contact: Contact, inner: Uint8Array, sender: string): voi
             ts: Date.now(),
             dir: "info",
             kind: "info",
-            text: "Historia wyczyszczona na zadanie rozmowcy (" + tsWipe + ")",
+            text: "Historia wyczyszczona na żądanie rozmówcy (" + tsWipe + ")",
         });
         return;
     }
@@ -582,7 +582,7 @@ function dispatchInner(contact: Contact, inner: Uint8Array, sender: string): voi
             ts: Date.now(),
             dir: "info",
             kind: "info",
-            text: "Rozmowca usunal parowanie - klucze sesji skasowane",
+            text: "Rozmówca usunął parowanie — klucze sesji skasowane",
         });
         refreshPairUi(contact);
         return;
@@ -606,14 +606,14 @@ async function handleControlFrame2(
             ts: Date.now(),
             dir: "info",
             kind: "info",
-            text: "Otrzymano oferte parowania od " + c.name,
+            text: "Otrzymano ofertę parowania od " + c.name,
         });
         if (r.crossed && !r.canAccept) {
             appendHistory(c, {
                 ts: Date.now(),
                 dir: "info",
                 kind: "info",
-                text: "Skrzyzowane oferty - czekaj na akceptacje wlasnej oferty (priorytet strony LO)",
+                text: "Obie strony wysłały ofertę naraz — poczekaj, aż rozmówca zaakceptuje Twoją.",
             });
         }
         refreshPairUi(c);
@@ -631,11 +631,11 @@ async function handleControlFrame2(
                 r.kind === "repaired"
                     ? "Ponowne parowanie z " +
                       c.name +
-                      " - porownaj kody SAS (weryfikacja skasowana)"
-                    : "Sparowano z " + c.name + " - porownaj kody SAS",
+                      " — porównaj kod bezpieczeństwa (weryfikacja skasowana)"
+                    : "Sparowano z " + c.name + " — porównaj kod bezpieczeństwa",
         });
         if (isActiveContact(c)) {
-            setStatus("Sparowano z " + c.name + " - porownaj kody SAS", "success");
+            setStatus("Sparowano z " + c.name + " — porównaj kod bezpieczeństwa", "success");
         }
         refreshPairUi(c);
         return;
@@ -648,7 +648,7 @@ async function handleControlFrame2(
             ts: Date.now(),
             dir: "info",
             kind: "info",
-            text: "Rozmowca zglosil reset - parowanie i klucze skasowane",
+            text: "Rozmówca naprawił szyfrowanie — parowanie i klucze skasowane, sparujcie ponownie",
         });
         refreshPairUi(c);
     }
@@ -658,7 +658,7 @@ async function handleControlFrame2(
 // dostaje wskazowke sciezki naprawczej (RESET_NOTIFY + ponowne parowanie).
 function reportDesync(c: Contact | null): void {
     printGame(
-        "secret_whisper: nie mozna odszyfrowac szeptu - mozliwy desync kluczy; uzyj 'Odzyskaj synchronizacje' i sparuj ponownie"
+        "secret_whisper: nie można odszyfrować szeptu — klucze obu stron się rozminęły; kliknij „Napraw szyfrowanie” i sparuj ponownie"
     );
     if (c) {
         c.desync = true; // zrodlo banera desync (strefa 2), RAM-only
@@ -666,11 +666,11 @@ function reportDesync(c: Contact | null): void {
             ts: Date.now(),
             dir: "info",
             kind: "error",
-            text: "Nie mozna odszyfrowac wiadomosci - mozliwy desync kluczy. Uzyj 'Odzyskaj synchronizacje' i sparuj ponownie.",
+            text: "Nie można odszyfrować wiadomości — klucze obu stron się rozminęły. Kliknij „Napraw szyfrowanie” i sparuj ponownie.",
         });
         refreshPairUi(c);
         if (isActiveContact(c)) {
-            setStatus("Mozliwy desync kluczy - uzyj 'Odzyskaj synchronizacje'", "error");
+            setStatus("Klucze obu stron się rozminęły — kliknij „Napraw szyfrowanie”", "error");
         }
     }
 }
@@ -777,7 +777,7 @@ function handleIncoming(line: AnsiAwareBuffer, matches: RegExpMatchArray): AnsiA
         // klucz per nadawca: dwoje rozmowcow z tym samym msgId nie miesza buforow
         ingestFragment(bufferKey(rec.sender, hdr.msgId), hdr.partIdx, hdr.partCount, hdr.fragment, rec);
         // linia szyfrogramu znika (null = nie trafia na ekran ani do logow);
-        // po zlozeniu i deszyfrowaniu wskakuje notka "tajemnicza wiadomosc",
+        // po zlozeniu i deszyfrowaniu wskakuje notka "tajemniczą wiadomość",
         // przy awarii - re-print oryginalow
         return null;
     } catch (err) {
@@ -1200,9 +1200,9 @@ function renderSasView(c: Contact): void {
     const view = document.createElement("div");
     view.className = "sw-sasview";
 
-    const back = makeButton("sw-icon-btn sw-sas-back", "", "Wroc do rozmowy");
+    const back = makeButton("sw-icon-btn sw-sas-back", "", "Wróć do rozmowy");
     back.innerHTML = swIcon("arrow-back");
-    back.setAttribute("aria-label", "Wroc do rozmowy");
+    back.setAttribute("aria-label", "Wróć do rozmowy");
     back.addEventListener("click", () => {
         sasViewOpen = false;
         renderHistory();
@@ -1217,15 +1217,15 @@ function renderSasView(c: Contact): void {
     const cap = document.createElement("div");
     cap.className = "sw-inline-text";
     cap.textContent = c.machine.verified
-        ? "Kody SAS zweryfikowane."
-        : "Porownaj kody z rozmowca poza gra - zgodnosc potwierdza poufnosc polaczenia.";
+        ? "Kod bezpieczeństwa zweryfikowany."
+        : "Porównaj kod z rozmówcą poza grą — zgodność potwierdza poufność połączenia.";
     view.appendChild(cap);
 
     if (!c.machine.verified) {
         const cta = makeButton(
             "sw-btn",
             "Porównaj z rozmówcą",
-            "Potwierdz, ze kody SAS zgadzaja sie u obu stron (WIRE-v2 pkt 8)"
+            "Potwierdź, że kody zgadzają się u obu stron"
         );
         cta.addEventListener("click", () => {
             doVerifyClick();
@@ -1262,7 +1262,7 @@ function renderEmptyOnboarding(c: Contact): void {
 
     const cap = document.createElement("div");
     cap.className = "sw-empty-cap";
-    cap.textContent = "Szyfrowanie end-to-end — serwer gry nie widzi treści";
+    cap.textContent = "Szyfrowane od Ciebie do rozmówcy — serwer gry nie widzi treści";
     view.appendChild(cap);
 
     ui.history.appendChild(view);
@@ -1318,7 +1318,7 @@ function renderHistory(): void {
             if ((e.dir === "out" || e.dir === "in") && !e.plain) {
                 const chan = document.createElement("span");
                 chan.className = "sw-msg-chan";
-                chan.title = "Wiadomosc szyfrowana";
+                chan.title = "Wiadomość szyfrowana";
                 chan.innerHTML = swIcon("lock-closed");
                 meta.appendChild(chan);
             }
@@ -1492,7 +1492,7 @@ function renderShield(): void {
     if (paired && !c.encryptOut) {
         icon = "lock-slashed";
         cls = "sw-shield-warn";
-        tip = "Szyfrowanie wstrzymane - wiadomosci wychodza jawnie";
+        tip = "Szyfrowanie wyłączone — wiadomości wychodzą jawnie";
     } else if (!paired) {
         icon = "lock-open";
         cls = "sw-shield-dim";
@@ -1500,11 +1500,11 @@ function renderShield(): void {
     } else if (!m.verified) {
         icon = "shield-exclaim";
         cls = "sw-shield-warn";
-        tip = "Sparowano - zweryfikuj kody SAS";
+        tip = "Sparowano — zweryfikuj kod bezpieczeństwa";
     } else {
         icon = "shield-check";
         cls = "sw-shield-ok";
-        tip = "Polaczenie zweryfikowane";
+        tip = "Połączenie zweryfikowane";
     }
     btn.className = "sw-shield " + cls;
     btn.title = tip;
@@ -1526,12 +1526,12 @@ function onShieldClick(): void {
     const m = c.machine;
     const paired = m.state === "sparowany" && m.session.active;
     if (paired && !c.encryptOut) {
-        setStatus("Szyfrowanie wstrzymane - wiadomosci wychodza jawnie", "info");
+        setStatus("Szyfrowanie wyłączone — wiadomości wychodzą jawnie", "info");
         return;
     }
     if (!paired) {
         // wyjasnienie + CTA: przycisk Sparuj w strefie parowania
-        setStatus("Ta rozmowa nie jest jeszcze szyfrowana - kliknij Sparuj", "info");
+        setStatus("Ta rozmowa nie jest jeszcze szyfrowana — kliknij Sparuj", "info");
         return;
     }
     sasViewOpen = true;
@@ -1543,7 +1543,7 @@ function onShieldClick(): void {
 // ---------------------------------------------------------------------------
 
 // Priorytet: desync > oferta > SAS do sprawdzenia. Desync = amber pelna
-// szerokosc z CTA "Odzyskaj synchronizację"; oferta = CTA Akceptuj
+// szerokosc z CTA "Napraw szyfrowanie"; oferta = CTA Akceptuj
 // (skrzyzowane u strony LO: tylko info - regula silnika); SAS = CTA
 // Zweryfikuj otwierajace podwidok (pomijane przy checkbox OFF - tarcza
 // pokazuje wtedy stan 4).
@@ -1562,12 +1562,12 @@ function renderBanner(): void {
         banner.className = "sw-banner sw-banner-warn";
         banner.innerHTML = swIcon("shield-exclaim");
         text.textContent =
-            "Mozliwy desync kluczy - wiadomosci nie daja sie odszyfrowac. Odzyskaj synchronizacje i sparuj ponownie.";
+            "Nie można odszyfrować wiadomości — klucze obu stron się rozminęły. Kliknij „Napraw szyfrowanie” i sparuj ponownie.";
         banner.appendChild(text);
         const cta = makeButton(
             "sw-btn",
-            "Odzyskaj synchronizację",
-            "Wysyla jawny RESET_NOTIFY do rozmowcy i kasuje lokalny stan parowania"
+            "Napraw szyfrowanie",
+            "Wysyła do rozmówcy sygnał naprawy i kasuje parowanie po Twojej stronie"
         );
         cta.addEventListener("click", () => {
             void doResetNotifyClick();
@@ -1581,9 +1581,9 @@ function renderBanner(): void {
         if (canAcceptOffer(c)) {
             banner.className = "sw-banner sw-banner-warn";
             text.textContent =
-                "Oferta parowania od " + c.name + " - zaakceptuj, aby ustalic szyfrowane polaczenie.";
+                "Oferta parowania od " + c.name + " — zaakceptuj, aby ustalić szyfrowane połączenie.";
             banner.appendChild(text);
-            const cta = makeButton("sw-btn", "Akceptuj", "Akceptuj otrzymana oferte parowania");
+            const cta = makeButton("sw-btn", "Akceptuj", "Akceptuj otrzymaną ofertę parowania");
             cta.addEventListener("click", () => {
                 void doAcceptClick();
             });
@@ -1591,7 +1591,7 @@ function renderBanner(): void {
         } else {
             // skrzyzowane oferty u strony LO: tylko info, bez CTA
             banner.className = "sw-banner";
-            text.textContent = "Skrzyzowane oferty - czekaj na akceptacje wlasnej oferty.";
+            text.textContent = "Obie strony wysłały ofertę naraz — poczekaj, aż rozmówca zaakceptuje Twoją.";
             banner.appendChild(text);
         }
         ui.bannerHost.appendChild(banner);
@@ -1600,9 +1600,9 @@ function renderBanner(): void {
 
     if (m.state === "sparowany" && m.session.active && !m.verified && c.encryptOut) {
         banner.className = "sw-banner";
-        text.textContent = "Kody SAS do sprawdzenia - porownaj je z rozmowca poza gra.";
+        text.textContent = "Kod bezpieczeństwa do sprawdzenia — porównaj go z rozmówcą poza grą.";
         banner.appendChild(text);
-        const cta = makeButton("sw-btn", "Zweryfikuj", "Otwiera widok kodow SAS");
+        const cta = makeButton("sw-btn", "Zweryfikuj", "Otwiera widok kodu bezpieczeństwa");
         cta.addEventListener("click", () => {
             sasViewOpen = true;
             renderHistory();
@@ -1690,7 +1690,7 @@ function renderMenu(): void {
         const q = document.createElement("span");
         q.className = "sw-menu-q";
         q.textContent = "Na pewno?";
-        const yes = makeButton("sw-btn sw-btn-danger", "Tak", "Potwierdz akcje");
+        const yes = makeButton("sw-btn sw-btn-danger", "Tak", "Potwierdź akcję");
         const no = makeButton("sw-icon-btn", "Nie", "Anuluj");
         yes.addEventListener("click", () => {
             const action = pendingConfirm;
@@ -1720,7 +1720,7 @@ function renderMenu(): void {
     );
     if (c) {
         menu.appendChild(
-            menuItem("Usuń kontakt", "Usun kontakt z listy", "", () => {
+            menuItem("Usuń kontakt", "Usuń kontakt z listy", "", () => {
                 closeMenu();
                 enterInline("confirmDelete");
             })
@@ -1735,13 +1735,13 @@ function renderMenu(): void {
         const paired = m.state === "sparowany" && m.session.active;
         if (c.desync) {
             menu.appendChild(
-                menuItem("Odzyskaj synchronizację", "Wysyla RESET_NOTIFY do rozmowcy i kasuje lokalny stan", "", () => {
+                menuItem("Napraw szyfrowanie", "Wysyła do rozmówcy sygnał naprawy i kasuje parowanie po Twojej stronie", "", () => {
                     closeMenu();
                     void doResetNotifyClick();
                 })
             );
             menu.appendChild(
-                menuItem("Usuń parowanie", "Kasuje klucze po obu stronach (zaszyfrowany UNPAIR)", "sw-menu-danger", () => {
+                menuItem("Usuń parowanie", "Kasuje klucze szyfrowania po obu stronach", "sw-menu-danger", () => {
                     pendingConfirm = "unpair";
                     renderMenu();
                 })
@@ -1754,20 +1754,20 @@ function renderMenu(): void {
                 })
             );
             menu.appendChild(
-                menuItem("Zweryfikuj", "Otwiera widok kodow SAS", "", () => {
+                menuItem("Zweryfikuj", "Otwiera widok kodu bezpieczeństwa", "", () => {
                     closeMenu();
                     sasViewOpen = true;
                     renderHistory();
                 })
             );
             menu.appendChild(
-                menuItem("Wyczyść rozmowę", "Czysci historie u obu stron (zaszyfrowany WIPE)", "", () => {
+                menuItem("Wyczyść rozmowę", "Czyści historię rozmowy u Ciebie i u rozmówcy", "", () => {
                     pendingConfirm = "wipe";
                     renderMenu();
                 })
             );
             menu.appendChild(
-                menuItem("Usuń parowanie", "Kasuje klucze po obu stronach (zaszyfrowany UNPAIR)", "sw-menu-danger", () => {
+                menuItem("Usuń parowanie", "Kasuje klucze szyfrowania po obu stronach", "sw-menu-danger", () => {
                     pendingConfirm = "unpair";
                     renderMenu();
                 })
@@ -1782,7 +1782,7 @@ function renderMenu(): void {
         }
     }
     menu.appendChild(
-        menuItem("Pomoc", "Co robi parowanie, co to SAS, co robia akcje destrukcyjne", "", () => {
+        menuItem("Pomoc", "Co daje parowanie, po co kod bezpieczeństwa, jak działają akcje kasujące", "", () => {
             closeMenu();
             helpOpen = true;
             renderHistory();
@@ -1798,9 +1798,9 @@ function renderHelpView(): void {
     const view = document.createElement("div");
     view.className = "sw-help";
 
-    const back = makeButton("sw-icon-btn sw-help-back", "", "Wroc do rozmowy");
+    const back = makeButton("sw-icon-btn sw-help-back", "", "Wróć do rozmowy");
     back.innerHTML = swIcon("arrow-back");
-    back.setAttribute("aria-label", "Wroc do rozmowy");
+    back.setAttribute("aria-label", "Wróć do rozmowy");
     back.addEventListener("click", () => {
         helpOpen = false;
         renderHistory();
@@ -1812,9 +1812,9 @@ function renderHelpView(): void {
     view.appendChild(h);
 
     const paras = [
-        "Sparowanie ustala wspólne klucze szyfrowania z rozmówcą (wymiana kluczy publicznych). Od tej chwili wiadomości są szyfrowane end-to-end — serwer gry nie widzi treści.",
-        "SAS to 16 cyfr wyliczonych z kluczy obu stron. Porównaj je z rozmówcą poza grą — zgodność potwierdza, że nikt nie podszywa się pod rozmowę.",
-        "Wyczyść rozmowę usuwa historię u obu stron. Usuń parowanie kasuje klucze — rozmowa przestaje być szyfrowana. Odzyskaj synchronizację naprawia rozjazd kluczy (desync).",
+        "Sparowanie ustala wspólne klucze szyfrowania z rozmówcą. Od tej chwili wiadomości są szyfrowane — serwer gry nie widzi ich treści.",
+        "Kod bezpieczeństwa to 16 cyfr wyliczonych z kluczy obu stron. Porównaj go z rozmówcą poza grą — zgodność kodów potwierdza, że nikt się nie podszywa pod rozmowę.",
+        "„Wyczyść rozmowę” usuwa historię u obu stron. „Usuń parowanie” kasuje klucze — rozmowa przestaje być szyfrowana. „Napraw szyfrowanie” naprawia rozjazd kluczy.",
     ];
     for (const p of paras) {
         const el = document.createElement("p");
@@ -1834,7 +1834,7 @@ async function doPairClick(): Promise<void> {
     const c = activeContact();
     if (!c) return;
     if (!hasSubtle()) {
-        setStatus("Brak dostepnego szyfrowania w przegladarce", "error");
+        setStatus("Brak dostępnego szyfrowania w przeglądarce", "error");
         return;
     }
     setBusy(true);
@@ -1845,22 +1845,22 @@ async function doPairClick(): Promise<void> {
             frame = c.machine.clickPair().frame;
         } catch (err) {
             console.error("secret_whisper keygen error:", err);
-            setStatus("Za malo entropii - popisz w grze i sprobuj ponownie", "error");
+            setStatus("Nie udało się wygenerować kluczy — napisz coś w grze i spróbuj ponownie", "error");
             return;
         }
         controlEcho.register("AAA", { kind: "pair", contactName: c.name });
         const r = await sendFrameLines(c.dative, frame, "AAA");
         if (!r.ok) {
-            setStatus(r.reason || "Blad wysylki", "error");
+            setStatus(r.reason || "Błąd wysyłki", "error");
             return;
         }
         appendHistory(c, {
             ts: Date.now(),
             dir: "info",
             kind: "info",
-            text: "Wyslano oferte parowania do " + c.name,
+            text: "Wysłano ofertę parowania do " + c.name,
         });
-        setStatus("Wyslano oferte parowania - czekaj na akceptacje", "info");
+        setStatus("Wysłano ofertę parowania — czekaj na akceptację", "info");
         renderPairZone();
     } finally {
         setBusy(false);
@@ -1872,7 +1872,7 @@ async function doAcceptClick(): Promise<void> {
     const c = activeContact();
     if (!c) return;
     if (!hasSubtle()) {
-        setStatus("Brak dostepnego szyfrowania w przegladarce", "error");
+        setStatus("Brak dostępnego szyfrowania w przeglądarce", "error");
         return;
     }
     setBusy(true);
@@ -1883,7 +1883,7 @@ async function doAcceptClick(): Promise<void> {
             r = await c.machine.clickAccept();
         } catch (err) {
             console.error("secret_whisper keygen error:", err);
-            setStatus("Za malo entropii - popisz w grze i sprobuj ponownie", "error");
+            setStatus("Nie udało się wygenerować kluczy — napisz coś w grze i spróbuj ponownie", "error");
             return;
         }
         if (!r.ok) {
@@ -1893,7 +1893,7 @@ async function doAcceptClick(): Promise<void> {
         controlEcho.register("AAA", { kind: "pair", contactName: c.name });
         const sent = await sendFrameLines(c.dative, r.frame, "AAA");
         if (!sent.ok) {
-            setStatus(sent.reason || "Blad wysylki", "error");
+            setStatus(sent.reason || "Błąd wysyłki", "error");
             return;
         }
         c.desync = false; // akceptacja = nowa sesja, desync przestaje obowiazywac
@@ -1901,9 +1901,9 @@ async function doAcceptClick(): Promise<void> {
             ts: Date.now(),
             dir: "info",
             kind: "success",
-            text: "Sparowano z " + c.name + " - porownaj kody SAS",
+            text: "Sparowano z " + c.name + " — porównaj kod bezpieczeństwa",
         });
-        setStatus("Sparowano - porownaj kody SAS z rozmowca", "success");
+        setStatus("Sparowano — porównaj kod bezpieczeństwa z rozmówcą", "success");
         renderPairZone();
     } finally {
         setBusy(false);
@@ -1925,7 +1925,7 @@ async function doUnpairClick(): Promise<void> {
             controlEcho.register(msgId, { kind: "unpair", contactName: c.name });
             const r = await sendFrameLines(c.dative, frame, msgId);
             if (!r.ok) {
-                setStatus(r.reason || "Blad wysylki", "error");
+                setStatus(r.reason || "Błąd wysyłki", "error");
                 renderPairZone();
                 return;
             }
@@ -1934,9 +1934,9 @@ async function doUnpairClick(): Promise<void> {
             ts: Date.now(),
             dir: "info",
             kind: "info",
-            text: "Parowanie usuniete - klucze sesji skasowane",
+            text: "Parowanie usunięte — klucze sesji skasowane",
         });
-        setStatus("Parowanie usuniete", "info");
+        setStatus("Parowanie usunięte", "info");
         c.desync = false;
         sasViewOpen = false;
         renderPairZone();
@@ -1956,7 +1956,7 @@ async function doResetNotifyClick(): Promise<void> {
         controlEcho.register("AAA", { kind: "reset", contactName: c.name });
         const r = await sendFrameLines(c.dative, frame, "AAA");
         if (!r.ok) {
-            setStatus(r.reason || "Blad wysylki", "error");
+            setStatus(r.reason || "Błąd wysyłki", "error");
             renderPairZone();
             return;
         }
@@ -1964,9 +1964,9 @@ async function doResetNotifyClick(): Promise<void> {
             ts: Date.now(),
             dir: "info",
             kind: "info",
-            text: "Wyslano powiadomienie o resecie - sparuj ponownie",
+            text: "Wysłano żądanie naprawy — sparuj ponownie",
         });
-        setStatus("Wyslano powiadomienie o resecie", "info");
+        setStatus("Wysłano żądanie naprawy", "info");
         c.desync = false;
         sasViewOpen = false;
         renderPairZone();
@@ -1994,7 +1994,7 @@ function renderAll(): void {
     ui.enterCheck.checked = enterSends;
     updateControlsEnabled();
     if (contacts.size === 0) {
-        setStatus("Brak kontaktow - dodaj kontakt przyciskiem +");
+        setStatus("Brak kontaktów — otwórz menu ⋮ i wybierz „Dodaj kontakt”");
     }
 }
 
@@ -2083,7 +2083,7 @@ function renderEmptyState(): void {
     renderUnreadLead();
     renderNewBelow();
     updateControlsEnabled();
-    setStatus("Brak kontaktow - otworz menu i wybierz Dodaj kontakt");
+    setStatus("Brak kontaktów — otwórz menu ⋮ i wybierz „Dodaj kontakt”");
 }
 
 // ---------------------------------------------------------------------------
@@ -2121,7 +2121,7 @@ function buildAddInline(): void {
     const nameInput = document.createElement("input");
     nameInput.type = "text";
     nameInput.className = "sw-input";
-    nameInput.placeholder = "Imie";
+    nameInput.placeholder = "Imię";
     nameInput.autocomplete = "off";
 
     const dativeInput = document.createElement("input");
@@ -2182,9 +2182,9 @@ function buildConfirmDeleteInline(): void {
 
     const text = document.createElement("span");
     text.className = "sw-inline-text sw-grow sw-c-info";
-    text.textContent = "Usunac kontakt " + activeContactName + "?";
+    text.textContent = "Usunąć kontakt " + activeContactName + "?";
 
-    const ok = makeButton("sw-icon-btn", "Usun");
+    const ok = makeButton("sw-icon-btn", "Usuń");
     const cancel = makeButton("sw-icon-btn", "Anuluj");
 
     ok.onclick = () => confirmDeleteContact();
@@ -2209,12 +2209,12 @@ function confirmAddContact(rawName: string, rawDative: string, errEl: HTMLElemen
         return;
     }
     if (!NAME_RE.test(name)) {
-        errEl.textContent = "Imie: tylko litery ASCII a-z A-Z";
+        errEl.textContent = "Imię: tylko litery, bez polskich znaków i spacji (a–z)";
         errEl.style.display = "block";
         return;
     }
     if (!NAME_RE.test(dative)) {
-        errEl.textContent = "Celownik: tylko litery ASCII a-z A-Z";
+        errEl.textContent = "Celownik: tylko litery, bez polskich znaków i spacji (a–z)";
         errEl.style.display = "block";
         return;
     }
@@ -2223,7 +2223,7 @@ function confirmAddContact(rawName: string, rawDative: string, errEl: HTMLElemen
     if (existing) {
         cancelInline();
         switchTo(existing.name);
-        setStatus("Kontakt juz na liscie - przelaczono", "info");
+        setStatus("Kontakt już na liście — przełączono", "info");
         return;
     }
     contacts.set(normName, newContact(normName, dative.toLowerCase()));
@@ -2265,12 +2265,12 @@ async function runWipe(): Promise<void> {
         renderNewBelow();
         renderContactsSelect();
     }
-    setStatus("Wyslano zadanie wyczyszczenia do rozmowcy...", "info");
+    setStatus("Wysyłanie żądania wyczyszczenia do rozmówcy…", "info");
 
     try {
         const sealed = await c.machine.session.seal(buildWipeHistoryInner());
         if (!sealed.ok) {
-            setStatus(sealed.reason || "Blad wysylki zadania", "error");
+            setStatus(sealed.reason || "Błąd wysyłki żądania", "error");
             return;
         }
         const msgId = msgIdOfMsgFrame(sealed.frame);
@@ -2278,11 +2278,11 @@ async function runWipe(): Promise<void> {
         controlEcho.register(msgId, { kind: "wipe", contactName: c.name });
         const r = await sendFrameLines(c.dative, sealed.frame, msgId);
         if (!r.ok) {
-            setStatus(r.reason || "Blad wysylki zadania", "error");
+            setStatus(r.reason || "Błąd wysyłki żądania", "error");
         }
     } catch (err) {
         console.error("secret_whisper wipe error:", err);
-        setStatus("Blad wysylki zadania", "error");
+        setStatus("Błąd wysyłki żądania", "error");
     }
 }
 
@@ -2304,7 +2304,7 @@ async function sendText(): Promise<void> {
             await apiRef.command.send(whisperCommand(c.dative, m), false);
         } catch (err) {
             console.error("secret_whisper plain send error:", err);
-            setStatus("Blad wysylki", "error");
+            setStatus("Błąd wysyłki", "error");
             return;
         }
         pushCapped(c.history, { ts: Date.now(), dir: "out", text: m, plain: true }, HISTORY_CAP);
@@ -2323,7 +2323,7 @@ async function sendText(): Promise<void> {
     }
 
     if (!c.machine.session.active) {
-        setStatus("Brak parowania - kliknij Sparuj", "error");
+        setStatus("Brak parowania — kliknij Sparuj", "error");
         return;
     }
 
@@ -2337,18 +2337,18 @@ async function sendText(): Promise<void> {
         sealed = await c.machine.session.seal(inner);
     } catch (err) {
         console.error("secret_whisper seal error:", err);
-        setStatus("Blad szyfrowania", "error");
+        setStatus("Błąd szyfrowania", "error");
         return;
     }
     if (!sealed.ok) {
-        setStatus(sealed.reason || "Blad szyfrowania", "error");
+        setStatus(sealed.reason || "Błąd szyfrowania", "error");
         return;
     }
 
     const msgId = msgIdOfMsgFrame(sealed.frame);
     const result = await sendFrameLines(c.dative, sealed.frame, msgId);
     if (!result.ok) {
-        setStatus(result.reason || "Blad wysylki", "error");
+        setStatus(result.reason || "Błąd wysyłki", "error");
         return;
     }
     stirEntropy("send");
@@ -2418,7 +2418,7 @@ function buildContent(): HTMLElement {
     select.className = "sw-select sw-grow";
     // F-A11Y-1: dostepna nazwa dla czytnikow ekranu (select nie ma
     // powiazanego label ani title)
-    select.setAttribute("aria-label", "Wybor kontaktu");
+    select.setAttribute("aria-label", "Wybór kontaktu");
 
     // tarcza stanu szyfrowania (UI-v2 par. 3): klikalna ikona, 4 stany
     const shieldBtn = makeButton("sw-shield sw-shield-dim", "", "Stan szyfrowania");
@@ -2457,7 +2457,7 @@ function buildContent(): HTMLElement {
     const newBelowChevron = document.createElement("span");
     newBelowChevron.textContent = "v";
     const newBelowText = document.createElement("span");
-    newBelowText.textContent = "nowe ponizej";
+    newBelowText.textContent = "nowe poniżej";
     const newBelowCount = document.createElement("span");
     newBelowCount.className = "sw-newbelow-count";
     newBelowCount.textContent = "0";
@@ -2469,7 +2469,7 @@ function buildContent(): HTMLElement {
     // Row 4: textarea
     const textarea = document.createElement("textarea");
     textarea.className = "sw-textarea";
-    textarea.placeholder = "Tresc szeptu";
+    textarea.placeholder = "Treść szeptu";
 
     // Row 5: send controls
     const sendRow = document.createElement("div");
@@ -2480,7 +2480,7 @@ function buildContent(): HTMLElement {
 
     const encryptLabel = document.createElement("label");
     encryptLabel.className = "sw-encrypt";
-    encryptLabel.title = "Wylacza tylko szyfrowanie wychodzace; ustawienie chwilowe (po restarcie klienta zawsze wlaczone)";
+    encryptLabel.title = "Wyłącza tylko szyfrowanie wychodzące; ustawienie chwilowe (po restarcie klienta zawsze włączone)";
     const encryptCheck = document.createElement("input");
     encryptCheck.type = "checkbox";
     encryptCheck.checked = true;
@@ -2494,7 +2494,7 @@ function buildContent(): HTMLElement {
     const enterCheck = document.createElement("input");
     enterCheck.type = "checkbox";
     const enterText = document.createElement("span");
-    enterText.textContent = "Enter wysyla";
+    enterText.textContent = "Enter wysyła";
     enterLabel.appendChild(enterCheck);
     enterLabel.appendChild(enterText);
 
@@ -2588,8 +2588,8 @@ function buildContent(): HTMLElement {
         c.encryptOut = ui.encryptCheck.checked;
         setStatus(
             c.encryptOut
-                ? "Szyfrowanie szeptow wlaczone"
-                : "Szyfrowanie wylaczone - szepty wychodza jawnie",
+                ? "Szyfrowanie szeptów włączone"
+                : "Szyfrowanie wyłączone — szepty wychodzą jawnie",
             c.encryptOut ? "success" : "info"
         );
         updateControlsEnabled();
@@ -2682,7 +2682,7 @@ export async function init(api: PluginApi): Promise<PluginInfo> {
         name: "secret_whisper",
         version: PLUGIN_VERSION,
         author: "Isithunzi000",
-        description: "Szyfrowane szepty E2E (AES-256-GCM) między dwoma graczami",
+        description: "Prywatne, szyfrowane szepty między graczami — serwer gry nie widzi treści",
     };
 }
 

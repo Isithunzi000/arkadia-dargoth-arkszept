@@ -25,9 +25,9 @@ Założenia nadrzędne: spójność z konwencjami nowoczesnych komunikatorów (M
 - **Menu ⋮** (jedno źródło prawdy o akcjach, wg stanu):
   - niesparowany: Sparuj · Pomoc
   - sparowany: Sparuj (re-pair) · Zweryfikuj · Wyczyść rozmowę · Usuń parowanie (czerwone, na dole) · Pomoc
-  - desync: Odzyskaj synchronizację · Usuń parowanie · Pomoc
+  - desync: Napraw szyfrowanie · Usuń parowanie · Pomoc
 - **Akcje destrukcyjne** (Wyczyść rozmowę / Usuń parowanie): tylko w ⋮, potwierdzenie inline („Na pewno? [Tak][Nie]"), pozycja na dole menu.
-- **Banner desync**: pełna szerokość, amber, przycisk „Odzyskaj synchronizację" (v1: „Reset").
+- **Banner desync**: pełna szerokość, amber, przycisk „Napraw szyfrowanie" (v1: „Reset").
 
 ## 2. Przycisk „Sparuj"
 
@@ -83,8 +83,8 @@ Kontrast tekst/tło ≥ 4.5:1 dla wszystkich par powyżej (zweryfikować przy im
 
 ## 7. Stany puste / onboarding / pomoc
 
-- Kontakt niesparowany, pusta historia: środek obszaru = ikona kłódki (duża, dim) + „Ta rozmowa nie jest jeszcze szyfrowana" + CTA „Sparuj" + podpis „Szyfrowanie end-to-end — serwer gry nie widzi treści".
-- Menu ⋮ → „Pomoc" → krótki overlay w popupie (co robi parowanie, co to SAS, co robią Wyczyść/Usuń) — nie zewnętrzny link.
+- Kontakt niesparowany, pusta historia: środek obszaru = ikona kłódki (duża, dim) + „Ta rozmowa nie jest jeszcze szyfrowana" + CTA „Sparuj" + podpis „Szyfrowane od Ciebie do rozmówcy — serwer gry nie widzi treści".
+- Menu ⋮ → „Pomoc" → krótki overlay w popupie (co daje parowanie, po co kod bezpieczeństwa, jak działają akcje kasujące) — nie zewnętrzny link.
 
 ## 8. Zachowania v1 zachowane (nie ruszać w F3)
 

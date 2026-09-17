@@ -191,18 +191,18 @@ test("EchoTracker: timeout = brak potwierdzenia; clear() gasi timery", async () 
     assert.equal(calls.timedOut.length, 1, "po clear() zadnych nowych timeoutow");
 });
 
-// --- Fala 4: notki "tajemnicza wiadomosc" + TtlSet (tlumienie ech per msgId) ---
+// --- Fala 4: notki "tajemniczą wiadomość" + TtlSet (tlumienie ech per msgId) ---
 
-test("noticeIncoming: A szepcze do Ciebie tajemnicza wiadomosc", async () => {
+test("noticeIncoming: A szepcze do Ciebie tajemniczą wiadomość", async () => {
     const { noticeIncoming } = await import("../wire.js");
-    assert.equal(noticeIncoming("Adam"), "Adam szepcze do Ciebie tajemnicza wiadomosc");
-    assert.equal(noticeIncoming("Ewa"), "Ewa szepcze do Ciebie tajemnicza wiadomosc");
+    assert.equal(noticeIncoming("Adam"), "Adam szepcze do Ciebie tajemniczą wiadomość");
+    assert.equal(noticeIncoming("Ewa"), "Ewa szepcze do Ciebie tajemniczą wiadomość");
 });
 
-test("noticeEcho: Szepczesz do A tajemnicza wiadomosc", async () => {
+test("noticeEcho: Szepczesz do A tajemniczą wiadomość", async () => {
     const { noticeEcho } = await import("../wire.js");
-    assert.equal(noticeEcho("Adamowi"), "Szepczesz do Adamowi tajemnicza wiadomosc");
-    assert.equal(noticeEcho("Ewie"), "Szepczesz do Ewie tajemnicza wiadomosc");
+    assert.equal(noticeEcho("Adamowi"), "Szepczesz do Adamowi tajemniczą wiadomość");
+    assert.equal(noticeEcho("Ewie"), "Szepczesz do Ewie tajemniczą wiadomość");
 });
 
 async function makeTtlSet(ttlMs) {

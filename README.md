@@ -1,7 +1,7 @@
 # secret_whisper
 
-Szyfrowane szepty E2E (AES-256-GCM) między dwoma graczami.
-Klucze sesji ustalane są automatycznie przy parowaniu (X25519) — bez haseł do przepisywania. Wystarczy porównać z rozmówcą kody SAS poza grą.
+Szyfrowane szepty między graczami — serwer gry nie widzi treści.
+Klucze sesji ustalane są automatycznie przy parowaniu (X25519) — bez haseł do przepisywania. Wystarczy porównać z rozmówcą kod bezpieczeństwa poza grą.
 
 ## Instalacja
 
@@ -16,7 +16,7 @@ Klucze sesji ustalane są automatycznie przy parowaniu (X25519) — bez haseł d
 - Okno: alias `/secret` albo wpis „Szyfrowane szepty" w menu klienta.
 - Dodaj kontakt: imię oraz celownik (forma „komu", np. `bartkowi`).
 - Menu ⋮ → **Sparuj** — rozmówca zobaczy baner oferty i kliknie **Akceptuj**.
-- Porównajcie kody SAS (4×4 cyfry) bezpiecznym kanałem poza grą i kliknijcie **Zweryfikuj** — to potwierdza, że nikt nie podmienił kluczy.
+- Porównajcie kod bezpieczeństwa (4×4 cyfry) bezpiecznym kanałem poza grą i kliknijcie **Zweryfikuj** — to potwierdza, że nikt nie podmienił kluczy.
 - Piszcie — serwer gry widzi wyłącznie zaszyfrowane ramki.
 - **Wyczyść rozmowę** czyści historię u Ciebie i u rozmówcy.
 - **Usuń parowanie** rozłącza szyfrowanie; można sparować się ponownie w każdej chwili.
