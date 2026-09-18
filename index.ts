@@ -11,6 +11,7 @@ import {
     armorPayload,
     base32Decode,
     bufferKey,
+    buildTextTimedInner,
     buildWipeHistoryInner,
     compareBytes,
     makeKeygen2,
@@ -76,6 +77,11 @@ type HistoryEntry = {
     status?: SendStatus;
     kind?: StatusKind;
     plain?: boolean;
+    // znikajace wiadomosci (F9): ttlSec z ramki/toggle'a; revealed = tresc
+    // odslonieta klikiem; expiresAt = moment cichego usuniecia (null = placeholder)
+    ttlSec?: number;
+    revealed?: boolean;
+    expiresAt?: number | null;
 };
 
 type Contact = {
@@ -333,6 +339,43 @@ function machineStorageKey(contactName: string): string {
     return charPrefix() + LS_MACHINE_KEY_BASE + "." + contactName.toLowerCase();
 }
 
+// Znikajace wiadomosci (fala F9): przelacznik per kontakt, domyslnie
+// wylaczony (swiadomy opt-in); presety sztywne jak w komunikatorach -
+// maly popup, zero walidacji dowolnego czasu. Nieretroaktywne: dziala
+// tylko na wiadomosci wyslane po wlaczeniu.
+const TTL_PRESETS: number[] = [0, 30, 120, 600, 3600];
+const TTL_LABELS: Record<number, string> = {
+    0: "Wyłączone",
+    30: "30 sekund",
+    120: "2 minuty",
+    600: "10 minut",
+    3600: "1 godzina",
+};
+
+function ttlKey(contactName: string): string {
+    return charPrefix() + LS_MACHINE_KEY_BASE + "." + contactName.toLowerCase() + ".disappearing";
+}
+
+function loadTtlSec(contactName: string): number | null {
+    try {
+        const raw = localStorage.getItem(ttlKey(contactName));
+        if (raw === null) return null; // domyslnie wylaczone
+        const v = Number(raw);
+        return TTL_PRESETS.includes(v) && v > 0 ? v : null;
+    } catch {
+        return null;
+    }
+}
+
+function saveTtlSec(contactName: string, sec: number | null): void {
+    try {
+        if (sec === null) localStorage.removeItem(ttlKey(contactName));
+        else localStorage.setItem(ttlKey(contactName), String(sec));
+    } catch {
+        // ignore
+    }
+}
+
 function entropyStorageKey(): string {
     return charPrefix() + LS_ENTROPY_KEY_BASE;
 }
@@ -561,7 +604,9 @@ function dispatchInner(contact: Contact, inner: Uint8Array, sender: string): voi
             contact.desync = false;
             refreshPairUi(contact);
         }
-        appendHistory(contact, { ts: Date.now(), dir: "in", text: r.text });
+        // ttlSec tylko z ramki 0x03 (nieretroaktywnosc: wiadomosci sprzed
+        // wlaczenia przychodza jako zwykly TEXT bez metadanych czasu)
+        appendHistory(contact, { ts: Date.now(), dir: "in", text: r.text, ttlSec: r.ttlSec });
         // notka zamiast szyfrogramu; nadawca z regexa gry (rekord linii)
         printGame(noticeIncoming(sender !== "" ? sender : contact.name));
         return;
@@ -1126,6 +1171,20 @@ const STYLE_CSS =
     ".sw-empty-text{color:var(--sw-text);font-size:0.9rem;}" +
     ".sw-empty-cta{min-width:7.5rem;}" +
     ".sw-empty-cap{color:var(--sw-text-dim);font-size:0.75rem;}" +
+    // znikajace wiadomosci (fala F9): placeholder do klikniecia z przerywana
+    // ramka (odroznienie od zwyklej wiadomosci), podwidok presetow
+    ".sw-msg-timed{cursor:pointer;border:1px dashed var(--sw-border);border-radius:0.4rem;}" +
+    ".sw-msg-timed:hover{border-color:var(--sw-accent);}" +
+    ".sw-msg-timed-body{display:flex;align-items:center;gap:0.4rem;color:var(--sw-text-dim);font-style:italic;padding:0.15rem 0.2rem;}" +
+    ".sw-msg-timed-body .sw-ic{width:14px;height:14px;flex:0 0 auto;}" +
+    ".sw-msg-countdown{color:var(--sw-accent);}" +
+    ".sw-ttl{display:flex;flex-direction:column;align-items:stretch;gap:0.3rem;padding:0.4rem;}" +
+    ".sw-ttl-head{display:flex;align-items:center;gap:0.4rem;}" +
+    ".sw-ttl h3{margin:0;font-size:13px;color:var(--sw-text);}" +
+    ".sw-ttl p{margin:0 0 0.1rem;color:var(--sw-text-dim);font-size:12px;line-height:1.4;}" +
+    ".sw-ttl-item{display:flex;align-items:center;width:100%;min-height:28px;padding:0.3rem 0.6rem;border:1px solid var(--sw-border);border-radius:0.25rem;background:none;color:var(--sw-text);font-size:13px;text-align:left;cursor:pointer;box-sizing:border-box;}" +
+    ".sw-ttl-item:hover{background-color:var(--sw-surface-2);}" +
+    ".sw-ttl-current{border-color:var(--sw-accent);color:var(--sw-accent);}" +
     // dostepnosc (par. 9): fokus klawiatury zawsze widoczny
     ".sw-root :focus-visible{outline:2px solid var(--sw-accent);outline-offset:1px;}";
 
@@ -1298,6 +1357,14 @@ function renderHistory(): void {
         ui.history.appendChild(ui.newBelow);
         return;
     }
+    if (c && ttlMenuOpen) {
+        renderTtlView(c);
+        ui.history.appendChild(ui.newBelow);
+        // podwidok czytany od gory (jak empty state): naglowek i preset
+        // "Wylaczone" musza byc widoczne bez scrollowania
+        ui.history.scrollTop = 0;
+        return;
+    }
     if (
         c &&
         sasViewOpen &&
@@ -1367,6 +1434,19 @@ function renderHistory(): void {
                 mark.textContent = "(jawnie)";
                 meta.appendChild(mark);
             }
+            // znikajace wiadomosci (F9): meta odliczania dla wpisow
+            // z ustawionym terminem wygasniecia
+            if (e.expiresAt !== undefined && e.expiresAt !== null) {
+                const cd = document.createElement("span");
+                cd.className = "sw-msg-countdown";
+                cd.textContent = "zniknie za " + formatCountdown(e.expiresAt - Date.now());
+                meta.appendChild(cd);
+            }
+
+            // przychodzaca wiadomosc czasowa przed kliknieciem: placeholder
+            // (tresc ukryta, odliczanie startuje od odczytania, placeholder
+            // sam nigdy nie wygasa - bezpieczne przy AFK)
+            const timedHidden = !!(e.ttlSec && e.dir === "in" && !e.revealed);
 
             const body = document.createElement("div");
             body.className = "sw-msg-body";
@@ -1379,7 +1459,16 @@ function renderHistory(): void {
                           : "sw-c-info"
                 );
             }
-            body.textContent = e.text;
+            if (timedHidden) {
+                msg.classList.add("sw-msg-timed");
+                msg.title = "Kliknij, aby odczytać";
+                body.classList.add("sw-msg-timed-body");
+                body.innerHTML =
+                    swIcon("clock") + "<span>Znikająca wiadomość — kliknij, aby odczytać</span>";
+                msg.addEventListener("click", () => revealTimed(c, e));
+            } else {
+                body.textContent = e.text;
+            }
 
             msg.appendChild(meta);
             msg.appendChild(body);
@@ -1421,6 +1510,49 @@ function scrollHistoryToTarget(): void {
     if (!ui) return;
     const empty = ui.history.querySelector(".sw-empty");
     ui.history.scrollTop = empty ? 0 : ui.history.scrollHeight;
+}
+
+// Odliczanie w meta wiadomosci czasowej: M:SS, sekundy z zerem wiodacym.
+function formatCountdown(ms: number): string {
+    const s = Math.max(0, Math.ceil(ms / 1000));
+    return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+
+// Klik w placeholder: odsloniecie tresci, odliczanie startuje dopiero
+// teraz (AFK-safe); wlasne kopie licza od wyslania i tego nie uzywaja.
+function revealTimed(contact: Contact, e: HistoryEntry): void {
+    if (e.revealed || !e.ttlSec) return;
+    e.revealed = true;
+    e.expiresAt = Date.now() + e.ttlSec * 1000;
+    renderHistory();
+}
+
+// Sweep 1 s: wygasle wpisy znikaja po cichu (bez info w historii);
+// licznik nieprzeczytanych clampowany po kazdym usunieciu. Cykliczny
+// przerender aktywnego kontaktu, gdy na ekranie tyka odliczanie.
+function sweepExpired(): void {
+    const now = Date.now();
+    let activeTouched = false;
+    let activeTicks = false;
+    for (const c of contacts.values()) {
+        const hasTimed = c.history.some((e) => e.expiresAt !== undefined && e.expiresAt !== null);
+        if (!hasTimed) continue;
+        const before = c.history.length;
+        c.history = c.history.filter(
+            (e) => e.expiresAt === undefined || e.expiresAt === null || e.expiresAt > now
+        );
+        if (c.history.length !== before) {
+            c.unseenCount = Math.min(c.unseenCount, c.history.length);
+            if (c.name === activeContactName) activeTouched = true;
+        } else if (c.name === activeContactName) {
+            activeTicks = true;
+        }
+    }
+    if ((activeTouched || activeTicks) && isWindowOpen() && ui) {
+        renderHistory();
+        renderUnreadLead();
+        renderNewBelow();
+    }
 }
 
 function appendHistory(contact: Contact, entry: HistoryEntry): void {
@@ -1689,6 +1821,7 @@ function renderPairZone(): void {
 let menuOpen = false;
 let pendingConfirm: null | "wipe" | "unpair" = null;
 let helpOpen = false;
+let ttlMenuOpen = false;
 
 function closeMenu(): void {
     menuOpen = false;
@@ -1797,6 +1930,13 @@ function renderMenu(): void {
                 })
             );
             menu.appendChild(
+                menuItem("Znikające wiadomości", "Nowe wiadomości znikają po wybranym czasie od odczytania", "", () => {
+                    closeMenu();
+                    ttlMenuOpen = true;
+                    renderHistory();
+                })
+            );
+            menu.appendChild(
                 menuItem("Usuń parowanie", "Kasuje klucze szyfrowania po obu stronach", "sw-menu-danger", () => {
                     pendingConfirm = "unpair";
                     renderMenu();
@@ -1850,6 +1990,60 @@ function renderHelpView(): void {
         const el = document.createElement("p");
         el.textContent = p;
         view.appendChild(el);
+    }
+    ui.history.appendChild(view);
+}
+
+// Podwidok "Znikajace wiadomosci" w strefie historii (wzorce overlayu
+// Pomocy): piec sztywnych presetow, zaznaczony biezacy; zmiana dziala
+// od razu i tylko na wiadomosci wyslane po niej.
+function renderTtlView(c: Contact): void {
+    if (!ui) return;
+    const view = document.createElement("div");
+    view.className = "sw-ttl";
+
+    // naglowek w jednym wierszu (strzalka + tytul): na krotkim viewporcie
+    // pierwsze presety musza byc widoczne bez scrollowania
+    const head = document.createElement("div");
+    head.className = "sw-ttl-head";
+    const back = makeButton("sw-icon-btn sw-help-back", "", "Wróć do rozmowy");
+    back.innerHTML = swIcon("arrow-back");
+    back.setAttribute("aria-label", "Wróć do rozmowy");
+    back.addEventListener("click", () => {
+        ttlMenuOpen = false;
+        renderHistory();
+    });
+    head.appendChild(back);
+    const h = document.createElement("h3");
+    h.textContent = "Znikające wiadomości";
+    head.appendChild(h);
+    view.appendChild(head);
+
+    const note = document.createElement("p");
+    note.textContent = "Nowe wiadomości znikają po wybranym czasie od odczytania.";
+    view.appendChild(note);
+
+    const current = loadTtlSec(c.name) ?? 0;
+    for (const preset of TTL_PRESETS) {
+        const b = makeButton(
+            "sw-ttl-item" + (current === preset ? " sw-ttl-current" : ""),
+            TTL_LABELS[preset],
+            preset === 0
+                ? "Wiadomości nie znikają"
+                : "Nowe wiadomości znikają po czasie: " + TTL_LABELS[preset].toLowerCase()
+        );
+        b.setAttribute("aria-pressed", current === preset ? "true" : "false");
+        b.addEventListener("click", () => {
+            saveTtlSec(c.name, preset === 0 ? null : preset);
+            setStatus(
+                preset === 0
+                    ? "Znikające wiadomości wyłączone"
+                    : "Znikające wiadomości: " + TTL_LABELS[preset],
+                "info"
+            );
+            renderHistory();
+        });
+        view.appendChild(b);
     }
     ui.history.appendChild(view);
 }
@@ -2090,6 +2284,7 @@ function switchTo(name: string): void {
     cancelInline();
     sasViewOpen = false;
     helpOpen = false;
+    ttlMenuOpen = false;
     menuOpen = false;
     pendingConfirm = null;
     activeContactName = name;
@@ -2358,10 +2553,18 @@ async function sendText(): Promise<void> {
         return;
     }
 
+    // znikajace wiadomosci (F9): toggle per kontakt; wlaczony = ramka
+    // czasowa 0x03, wylaczony = zwykly TEXT (nieretroaktywnosc)
+    const ttlSec = loadTtlSec(c.name);
     const body = new TextEncoder().encode(m);
-    const inner = new Uint8Array(1 + body.length);
-    inner[0] = INNER2_TEXT;
-    inner.set(body, 1);
+    let inner: Uint8Array;
+    if (ttlSec !== null) {
+        inner = buildTextTimedInner(ttlSec, m);
+    } else {
+        inner = new Uint8Array(1 + body.length);
+        inner[0] = INNER2_TEXT;
+        inner.set(body, 1);
+    }
 
     let sealed: { ok: true; frame: Uint8Array } | { ok: false; reason: string };
     try {
@@ -2385,6 +2588,12 @@ async function sendText(): Promise<void> {
     stirEntropy("send");
 
     const entry: HistoryEntry = { ts: Date.now(), dir: "out", text: m, status: "pending" };
+    if (ttlSec !== null) {
+        // wlasna kopia znikajacej wiadomosci: tresc widoczna, liczy od wyslania
+        entry.ttlSec = ttlSec;
+        entry.revealed = true;
+        entry.expiresAt = Date.now() + ttlSec * 1000;
+    }
     pushCapped(c.history, entry, HISTORY_CAP);
     const contactName = c.name;
     const timer = window.setTimeout(() => {
@@ -2713,6 +2922,9 @@ export async function init(api: PluginApi): Promise<PluginInfo> {
         (line: AnsiAwareBuffer, matches: RegExpMatchArray) => handleEcho(line, matches),
         TAG
     );
+
+    // znikajace wiadomosci (F9): sweep wygaslonych wpisow co 1 s
+    window.setInterval(sweepExpired, 1000);
 
     return {
         name: "secret_whisper",

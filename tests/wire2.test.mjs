@@ -1083,3 +1083,56 @@ test("compareBytes: porzadek leksykograficzny bajt po bajcie", async () => {
     // krotszy prefiks przegrywa z dluzszym (jak w silniku)
     assert.ok(compareBytes(new Uint8Array([1, 2]), new Uint8Array([1, 2, 0])) < 0);
 });
+
+// ===========================================================================
+// F9: znikajace wiadomosci — ramka wewnetrzna TEXT_TIMED (0x03):
+// [0x03, ttl 4B uint32 BE sekundy, ...utf8]. applyInner zwraca
+// {kind:"text", text, ttlSec}; ttl poza zakresem presetow -> unknown
+// (konwencja: nieznane/nieprawidlowe kindy po cichu ignorowane).
+// ===========================================================================
+
+test("F9: INNER2_TEXT_TIMED = 0x03 (kolejny wolny kind po UNPAIR)", async () => {
+    const { INNER2_TEXT_TIMED } = await import("../wire.js");
+    assert.equal(INNER2_TEXT_TIMED, 0x03);
+});
+
+test("F9: buildTextTimedInner: [0x03, ttl 4B BE, utf8] + roundtrip A->B z ttlSec", async () => {
+    const { INNER2_TEXT_TIMED, buildTextTimedInner } = await import("../wire.js");
+    const inner = buildTextTimedInner(120, "hej tam");
+    assert.equal(inner[0], INNER2_TEXT_TIMED);
+    assert.equal(((inner[1] << 24) | (inner[2] << 16) | (inner[3] << 8) | inner[4]) >>> 0,
+                 120, "ttl jako uint32 big-endian");
+    assert.equal(inner.length, 5 + new TextEncoder().encode("hej tam").length,
+                 "naglowek 5B + tresc");
+
+    const A = makeMachine(makeGen([KP_A]));
+    const B = makeMachine(makeGen([KP_B]));
+    A.m.clickPair();
+    B.m.rxOffer(parseFrame2(A.m.lastOfferFrame).pub);
+    const acc = await B.m.clickAccept();
+    await A.m.rxAccept(parseFrame2(acc.frame).pub, parseFrame2(acc.frame).echo);
+
+    const sealed = await A.m.session.seal(inner);
+    const opened = await B.m.session.open(sealed.frame);
+    assert.equal(opened.kind, "ok");
+    const r = B.m.applyInner(opened.inner);
+    assert.equal(r.kind, "text");
+    assert.equal(r.text, "hej tam");
+    assert.equal(r.ttlSec, 120, "metadana czasu zycia przechodzi przez applyInner");
+});
+
+test("F9: applyInner TEXT_TIMED: granice ttl -> unknown; zwykly TEXT bez ttlSec", async () => {
+    const { buildTextTimedInner } = await import("../wire.js");
+    const A = makeMachine(makeGen([KP_A]));
+    // ttl = 0 — bez sensu na drucie (wylaczone nie leci jako ramka) -> unknown
+    assert.equal(A.m.applyInner(buildTextTimedInner(0, "x")).kind, "unknown",
+                 "ttl 0 odrzucone");
+    // ttl powyzej najdluzszego presetu (1 h) — poza kontraktem UI -> unknown
+    const tooBig = new Uint8Array([0x03, 0x00, 0x00, 0x8C, 0xA1, 0x78]); // 36001 + 'x'
+    assert.equal(A.m.applyInner(tooBig).kind, "unknown", "ttl > 3600 odrzucone");
+    // zwykly TEXT nie niesie metadanych czasu (nieretroaktywnosc po stronie
+    // odbiorcy: stare wiadomosci = zwykle ramki 0x00)
+    const plain = A.m.applyInner(textInner("hej"));
+    assert.equal(plain.kind, "text");
+    assert.equal("ttlSec" in plain, false, "zwykly TEXT bez metadanych czasu");
+});

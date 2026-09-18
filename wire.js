@@ -387,6 +387,7 @@ export const FRAME_RESET_NOTIFY = 0x04;
 export const INNER2_TEXT = 0x00;
 export const INNER2_WIPE_HISTORY = 0x01;
 export const INNER2_UNPAIR = 0x02;
+export const INNER2_TEXT_TIMED = 0x03;
 
 /**
  * msgId na drucie: 3 znaki base32 = dolne 15 bitow licznika wiadomosci
@@ -668,6 +669,31 @@ export function buildWipeHistoryInner() {
  */
 export function buildUnpairInner() {
     return new Uint8Array([INNER2_UNPAIR]);
+}
+
+/** Najdluzszy dozwolony czas zycia znikajacej wiadomosci (1 h). */
+export const TIMED_TEXT_MAX_TTL_SEC = 3600;
+
+/**
+ * TEXT_TIMED (ramka wewnetrzna): 0x03 + ttl 4B uint32 BE (sekundy)
+ * + tresc UTF-8. Znikajaca wiadomosc: odbiorca widzi placeholder do
+ * klikniecia, odliczanie startuje od odczytania (warstwa UI).
+ * ttl musi byc w zakresie 1..TIMED_TEXT_MAX_TTL_SEC.
+ * @param {number} ttlSec czas zycia w sekundach
+ * @param {string} text tresc
+ * @returns {Uint8Array}
+ */
+export function buildTextTimedInner(ttlSec, text) {
+    const body = new TextEncoder().encode(String(text));
+    const inner = new Uint8Array(5 + body.length);
+    inner[0] = INNER2_TEXT_TIMED;
+    const ttl = Number(ttlSec) >>> 0;
+    inner[1] = (ttl >>> 24) & 0xff;
+    inner[2] = (ttl >>> 16) & 0xff;
+    inner[3] = (ttl >>> 8) & 0xff;
+    inner[4] = ttl & 0xff;
+    inner.set(body, 5);
+    return inner;
 }
 
 /**
@@ -1292,12 +1318,18 @@ export class ContactMachine2 {
      * Efekt ramki wewnetrznej na stan kontaktu (wywolywane przez adapter
      * po Session2.open). WIPE_HISTORY nie rusza kluczy (semantyka v1).
      * @param {Uint8Array} inner
-     * @returns {{kind: "text", text: string} | {kind: "wipe"} | {kind: "unpair"} | {kind: "unknown"}}
+     * @returns {{kind: "text", text: string, ttlSec?: number} | {kind: "wipe"} | {kind: "unpair"} | {kind: "unknown"}}
      */
     applyInner(inner) {
         if (inner.length === 0) return { kind: "unknown" };
         if (inner[0] === INNER2_TEXT) {
             return { kind: "text", text: new TextDecoder().decode(inner.slice(1)) };
+        }
+        if (inner[0] === INNER2_TEXT_TIMED) {
+            if (inner.length < 5) return { kind: "unknown" };
+            const ttlSec = (((inner[1] << 24) | (inner[2] << 16) | (inner[3] << 8) | inner[4]) >>> 0);
+            if (ttlSec < 1 || ttlSec > TIMED_TEXT_MAX_TTL_SEC) return { kind: "unknown" };
+            return { kind: "text", text: new TextDecoder().decode(inner.slice(5)), ttlSec };
         }
         if (inner.length !== 1) return { kind: "unknown" };
         if (inner[0] === INNER2_WIPE_HISTORY) return { kind: "wipe" };

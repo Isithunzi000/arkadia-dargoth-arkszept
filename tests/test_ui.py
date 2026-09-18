@@ -234,6 +234,121 @@ class TestF8UiFixes(unittest.TestCase):
                          "F-7: stopka nie jest osobnym wierszem roota")
 
 
+class TestF9Disappearing(unittest.TestCase):
+    """Fala F9 (zielone swiatlo 2026-09-17): znikajace wiadomosci.
+    - przelacznik per kontakt, domyslnie wylaczony (swiadomy opt-in),
+    - presety stale: wylaczone / 30 s / 2 min / 10 min / 1 h, bez pola
+      dowolnego czasu (precedens WhatsApp: maly popup, zero walidacji),
+    - nieretroaktywne: dziala tylko na wiadomosci wyslane po wlaczeniu,
+    - przychodzaca wiadomosc czasowa = placeholder do klikniecia
+      (odliczanie od odczytania, bezpieczne przy AFK), placeholder sam
+      nigdy nie wygasa; wlasne kopie licza od wyslania,
+    - wygasniecie = ciche usuniecie wpisu (sweep 1 s),
+    - zero zargonu w UI: slowo "TTL" nie wolno pojawic sie w tekstach."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def css(self, sel):
+        i = self.ts.index(f'"{sel}' + '{')
+        return self.ts[i:i + 600].split("}")[0]
+
+    def test_menu_label_and_tooltip(self):
+        self.assertIn("Znikające wiadomości", self.ts,
+                      "F9: pozycja menu per kontakt")
+        self.assertIn("Nowe wiadomości znikają po wybranym czasie od odczytania",
+                      self.ts, "F9: tooltip wyjasnia zasade prostym jezykiem")
+
+    def test_presets_locked_no_custom_field(self):
+        # Piec sztywnych presetow; brak pola dowolnego czasu (maly popup,
+        # zero walidacji). 0 = wylaczone.
+        self.assertIn("[0, 30, 120, 600, 3600]", self.ts,
+                      "F9: presety 30 s / 2 min / 10 min / 1 h, sztywna lista")
+        for label in ("Wyłączone", "30 sekund", "2 minuty", "10 minut", "1 godzina"):
+            self.assertIn(label, self.ts, f"F9: etykieta presetu: {label}")
+
+    def test_default_off_persisted_per_contact(self):
+        # Klucz LS wg wzorca charPrefix + LS_BASE + "." + nazwa + ".disappearing";
+        # brak wpisu = wylaczone (swiadomy opt-in).
+        self.assertIn('".disappearing"', self.ts,
+                      "F9: stan przelacznika persystowany per kontakt")
+        i = self.ts.index("function loadTtlSec")
+        self.assertIn("return null", self.ts[i:i + 400],
+                      "F9: domyslnie wylaczone (brak wpisu = null)")
+
+    def test_placeholder_click_to_reveal(self):
+        # Placeholder nigdy nie wygasa; tresc ukryta do klikniecia;
+        # odliczanie startuje od odczytania.
+        self.assertIn("Znikająca wiadomość — kliknij, aby odczytać", self.ts,
+                      "F9: placeholder zamiast tresci do klikniecia")
+        self.assertIn('swIcon("clock")', self.ts,
+                      "F9: placeholder z ikona zegara (rezerwa SW_ICON_PATHS)")
+        i = self.ts.index("function revealTimed")
+        self.assertIn("expiresAt = Date.now() + e.ttlSec * 1000",
+                      self.ts[i:i + 500],
+                      "F9: odliczanie od klikniecia, nie od odebrania")
+
+    def test_countdown_format(self):
+        self.assertIn("zniknie za ", self.ts, "F9: meta odliczania")
+        i = self.ts.index("function formatCountdown")
+        body = self.ts[i:i + 300]
+        self.assertIn('padStart(2, "0")', body, "F9: sekundy z zerem wiodacym")
+        self.assertIn("Math.floor(s / 60)", body, "F9: format M:SS")
+
+    def test_css_placeholder(self):
+        rule = self.css(".sw-msg-timed")
+        self.assertIn("dashed", rule,
+                      "F9: placeholder z przerywana ramka (odroznienie od zwyklej)")
+        self.assertIn("cursor:pointer", rule, "F9: placeholder jest klikalny")
+
+    def test_status_feedback_texts(self):
+        self.assertIn('"Znikające wiadomości: "', self.ts,
+                      "F9: potwierdzenie wlaczenia z etykieta czasu")
+        self.assertIn('"Znikające wiadomości wyłączone"', self.ts,
+                      "F9: potwierdzenie wylaczenia")
+
+    def test_no_ttl_jargon_in_ui_strings(self):
+        # Regula tekstowa fali: zero skrotow technicznych w UI. Kazdy
+        # tekst musi istniec w kodzie i nie moze zawierac "TTL".
+        for s in ("Znikające wiadomości",
+                  "Znikająca wiadomość — kliknij, aby odczytać",
+                  "Znikające wiadomości wyłączone",
+                  "zniknie za "):
+            self.assertIn(s, self.ts, f"F9: tekst UI obecny: {s}")
+            self.assertNotIn("TTL", s)
+
+    def test_ttl_view_scrolls_top(self):
+        # Podwidok presetow czytany od gory (naglowek + "Wylaczone" na
+        # gorze); historia po renderze dziedziczy scroll z dolu listy
+        # wiadomosci, wiec widok musi jawnie celowac w gore.
+        i = self.ts.index("if (c && ttlMenuOpen)")
+        self.assertIn("scrollTop = 0", self.ts[i:i + 300],
+                      "F9: podwidok presetow scrollowany do gory")
+
+    def test_sweep_and_unseen_clamp(self):
+        # Sweep 1 s w init; wygasniecie = ciche usuniecie; licznik
+        # nieprzeczytanych nigdy powyzej dlugosci historii.
+        self.assertIn("function sweepExpired", self.ts, "F9: sweep wygaslonych")
+        i = self.ts.index("function sweepExpired")
+        self.assertIn("Math.min(c.unseenCount, c.history.length)",
+                      self.ts[i:i + 800],
+                      "F9: clamp unseenCount po usunieciu wygaslonych")
+        self.assertIn("window.setInterval(sweepExpired, 1000)", self.ts,
+                      "F9: sweep podpiety w init (1 s)")
+
+    def test_non_retroactive_and_own_copy_from_send(self):
+        # Przychodzace: ttlSec tylko z ramki 0x03 (wiadomosci sprzed
+        # wlaczenia przychodza jako zwykly TEXT bez ttlSec).
+        self.assertIn("ttlSec: r.ttlSec", self.ts,
+                      "F9: ttl przychodzi z ramki, nie z lokalnego toggle'a")
+        # Wlasne kopie: licza od wyslania (kotwica na sciezce szyfrowanej,
+        # nie na jawnej - tam entry ma plain: true).
+        i = self.ts.index('dir: "out", text: m, status: "pending"')
+        self.assertIn("expiresAt", self.ts[i:i + 400],
+                      "F9: wlasna kopia czasowa liczy od wyslania")
+
+
 if __name__ == "__main__":
     unittest.main()
 
