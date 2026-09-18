@@ -1136,3 +1136,70 @@ test("F9: applyInner TEXT_TIMED: granice ttl -> unknown; zwykly TEXT bez ttlSec"
     assert.equal(plain.kind, "text");
     assert.equal("ttlSec" in plain, false, "zwykly TEXT bez metadanych czasu");
 });
+
+// ===========================================================================
+// F10: usuwanie wiadomosci — ramka wewnetrzna DELETE (0x04):
+// [0x04, count u8, N x 4B uint32 BE liczniki]. applyInner zwraca
+// {kind:"delete", counters}; zdeformowana dlugosc / count 0 -> unknown.
+// open() doklada licznik ramki do wyniku ok (mapowanie wpisow historii).
+// ===========================================================================
+
+test("F10: INNER2_DELETE = 0x04 (kolejny wolny kind po TEXT_TIMED)", async () => {
+    const { INNER2_DELETE } = await import("../wire.js");
+    assert.equal(INNER2_DELETE, 0x04);
+});
+
+test("F10: buildDeleteInner: [0x04, count, liczniki 4B BE] + roundtrip applyInner", async () => {
+    const { INNER2_DELETE, buildDeleteInner } = await import("../wire.js");
+    const inner = buildDeleteInner([5, 300]);
+    assert.equal(inner[0], INNER2_DELETE);
+    assert.equal(inner[1], 2, "count u8");
+    assert.equal(inner.length, 2 + 2 * 4);
+    assert.equal(((inner[2] << 24) | (inner[3] << 16) | (inner[4] << 8) | inner[5]) >>> 0, 5);
+    assert.equal(((inner[6] << 24) | (inner[7] << 16) | (inner[8] << 8) | inner[9]) >>> 0, 300);
+
+    const A = makeMachine(makeGen([KP_A]));
+    const r = A.m.applyInner(inner);
+    assert.equal(r.kind, "delete");
+    assert.deepEqual(r.counters, [5, 300]);
+});
+
+test("F10: buildDeleteInner: walidacja (pusto / >64 / licznik > 2^32-1)", async () => {
+    const { buildDeleteInner } = await import("../wire.js");
+    assert.throws(() => buildDeleteInner([]), /pusta/);
+    assert.throws(() => buildDeleteInner(Array.from({ length: 65 }, (_, i) => i)), /64/);
+    assert.throws(() => buildDeleteInner([0x100000000]), /32/);
+});
+
+test("F10: applyInner DELETE: zdeformowana dlugosc i count 0 -> unknown", async () => {
+    const A = makeMachine(makeGen([KP_A]));
+    // count=2, ale tylko 1 licznik
+    assert.equal(A.m.applyInner(new Uint8Array([0x04, 2, 0, 0, 0, 5])).kind, "unknown");
+    // count=0
+    assert.equal(A.m.applyInner(new Uint8Array([0x04, 0])).kind, "unknown");
+    // ucieci w pol licznika
+    assert.equal(A.m.applyInner(new Uint8Array([0x04, 1, 0, 0])).kind, "unknown");
+});
+
+test("F10: Session2.open doklada licznik ramki do wyniku ok (kRecv i grace)", async () => {
+    const A = makeMachine(makeGen([KP_A]));
+    const B = makeMachine(makeGen([KP_B]));
+    A.m.clickPair();
+    B.m.rxOffer(parseFrame2(A.m.lastOfferFrame).pub);
+    const acc = await B.m.clickAccept();
+    await A.m.rxAccept(parseFrame2(acc.frame).pub, parseFrame2(acc.frame).echo);
+
+    const f0 = (await A.m.session.seal(textInner("zero"))).frame;
+    const f1 = (await A.m.session.seal(textInner("jeden"))).frame;
+    const o0 = await B.m.session.open(f0);
+    assert.equal(o0.kind, "ok");
+    assert.equal(o0.counter, 0, "licznik ramki w wyniku ok");
+    // grace: stary klucz odbiorczy degradowany do grace (rotacja kluczy);
+    // demoteRecvToGrace sam nie zeruje kRecv - robi to rotacja, symulujemy
+    B.m.session.demoteRecvToGrace();
+    B.m.session.kRecv = null;
+    const o1 = await B.m.session.open(f1);
+    assert.equal(o1.kind, "ok");
+    assert.equal(o1.via, "grace");
+    assert.equal(o1.counter, 1, "licznik tez na sciezce grace");
+});

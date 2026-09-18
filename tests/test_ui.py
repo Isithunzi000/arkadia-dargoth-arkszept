@@ -345,8 +345,77 @@ class TestF9Disappearing(unittest.TestCase):
         # Wlasne kopie: licza od wyslania (kotwica na sciezce szyfrowanej,
         # nie na jawnej - tam entry ma plain: true).
         i = self.ts.index('dir: "out", text: m, status: "pending"')
-        self.assertIn("expiresAt", self.ts[i:i + 400],
+        self.assertIn("expiresAt", self.ts[i:i + 700],
                       "F9: wlasna kopia czasowa liczy od wyslania")
+
+
+class TestF10Delete(unittest.TestCase):
+    """Fala F10 (zielone swiatlo objete planem F9+F10): usuwanie wiadomosci.
+    - akcja na wlasnym szyfrowanym dymku (ma licznik ramki): inline
+      potwierdzenie "Usun u siebie" / "Usun u obu stron" / "Anuluj",
+    - "Usun u obu stron" tylko dla wpisow z BIEZACEJ epoki sesji
+      (straznik fp8) i przy aktywnej sesji; ramka DELETE 0x04 leci
+      istniejaca sciezka echa (generyczny status),
+    - odbiorca: wpis zamieniany na nagrobek "Rozmowca usunal wiadomosc";
+      brak wpisu / inna epoka = cicho (idempotentne, replay-safe),
+    - wyscig DEL x TTL: wpis juz wygasl = nie ma czego usuwac."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def css(self, sel):
+        i = self.ts.index(f'"{sel}' + '{')
+        return self.ts[i:i + 600].split("}")[0]
+
+    def test_entry_counter_and_session_fp(self):
+        # Wpis historii niesie licznik ramki i odcisk epoki sesji.
+        i = self.ts.index("type HistoryEntry")
+        body = self.ts[i:i + 700]
+        self.assertIn("counter?: number", body, "F10: licznik ramki na wpisie")
+        self.assertIn("sessionFp?: string", body, "F10: odcisk epoki sesji")
+        # nadawca bierze licznik z zapieczetowanej ramki (parseFrame2 +
+        # wezwanie typu msg - union type wymaga zawężenia)
+        self.assertIn('sealedFrame.type === "msg") entry.counter = sealedFrame.counter',
+                      self.ts, "F10: licznik z parseFrame2 na sciezce wysylki")
+
+    def test_dispatch_delete_branch_and_tombstone(self):
+        self.assertIn('r.kind === "delete"', self.ts, "F10: galaz DELETE")
+        self.assertIn("Rozmówca usunął wiadomość", self.ts,
+                      "F10: nagrobek po stronie odbiorcy")
+
+    def test_epoch_guard_fp8(self):
+        # DELETE dziala tylko na wpisy biezacej epoki sesji (fp8).
+        self.assertIn("function fp8Hex", self.ts)
+        i = self.ts.index("function deleteIncoming")
+        self.assertIn("e.sessionFp !== fp", self.ts[i:i + 900],
+                      "F10: straznik epoki - cudze/stare wpisy nietkniete")
+
+    def test_delete_action_ui(self):
+        self.assertIn("sw-msg-del", self.css(".sw-msg-del"),
+                      "F10: CSS przycisku usuwania")
+        self.assertIn("Usuń wiadomość", self.ts, "F10: tooltip akcji")
+        for s in ("Usuń u siebie", "Usuń u obu stron", "Anuluj"):
+            self.assertIn(s, self.ts, f"F10: tekst potwierdzenia: {s}")
+        self.assertIn("sw-msg-confirm", self.ts, "F10: inline potwierdzenie")
+
+    def test_remote_delete_gated_on_current_session(self):
+        # "Usun u obu stron" wymaga zgodnosci epoki i aktywnej sesji.
+        i = self.ts.index("Usuń u obu stron")
+        self.assertIn("sessionFp === fp8Hex(", self.ts[max(0, i - 800):i + 300],
+                      "F10: zdalne kasowanie tylko w biezacej epoce sesji")
+
+    def test_unseen_clamp_on_delete(self):
+        i = self.ts.index("function deleteIncoming")
+        self.assertIn("Math.min(contact.unseenCount, contact.history.length)",
+                      self.ts[i:i + 1200],
+                      "F10: clamp licznika nieprzeczytanych po usunieciu")
+
+    def test_delete_uses_generic_echo(self):
+        # Ramka DELETE rejestrowana w controlEcho z kind "del" ->
+        # generyczny status ("Zadanie dostarczone do serwera"), zero
+        # nowego kodu sledzenia.
+        self.assertIn('kind: "del"', self.ts, "F10: echo generyczne")
 
 
 if __name__ == "__main__":

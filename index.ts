@@ -11,6 +11,7 @@ import {
     armorPayload,
     base32Decode,
     bufferKey,
+    buildDeleteInner,
     buildTextTimedInner,
     buildWipeHistoryInner,
     compareBytes,
@@ -82,6 +83,10 @@ type HistoryEntry = {
     ttlSec?: number;
     revealed?: boolean;
     expiresAt?: number | null;
+    // usuwanie wiadomosci (F10): licznik ramki MSG + odcisk epoki sesji
+    // (fp8 w hex); zdalne kasowanie tylko dla wpisow biezacej epoki
+    counter?: number;
+    sessionFp?: string;
 };
 
 type Contact = {
@@ -376,6 +381,15 @@ function saveTtlSec(contactName: string, sec: number | null): void {
     }
 }
 
+// Odcisk epoki sesji w hex (straznik usuwania F10): wpisy z poprzedniego
+// parowania maja inny fp8 i nie podlegaja zdalnemu kasowaniu.
+function fp8Hex(fp8: Uint8Array | null): string {
+    if (!fp8) return "";
+    return Array.from(fp8)
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+}
+
 function entropyStorageKey(): string {
     return charPrefix() + LS_ENTROPY_KEY_BASE;
 }
@@ -596,7 +610,7 @@ function isActiveContact(c: Contact): boolean {
 
 // Efekt ramki wewnetrznej: TYLKO popup (D3) - gra dostaje notke wylacznie
 // za tekst; ramki kontrolne dzialaja po cichu (linie zdjete juz w triggerze).
-function dispatchInner(contact: Contact, inner: Uint8Array, sender: string): void {
+function dispatchInner(contact: Contact, inner: Uint8Array, sender: string, counter: number): void {
     const r = contact.machine.applyInner(inner);
     if (r.kind === "text") {
         // pomyslny decrypt = klucze zgodne: kasuj flage desync (baner znika)
@@ -606,7 +620,14 @@ function dispatchInner(contact: Contact, inner: Uint8Array, sender: string): voi
         }
         // ttlSec tylko z ramki 0x03 (nieretroaktywnosc: wiadomosci sprzed
         // wlaczenia przychodza jako zwykly TEXT bez metadanych czasu)
-        appendHistory(contact, { ts: Date.now(), dir: "in", text: r.text, ttlSec: r.ttlSec });
+        appendHistory(contact, {
+            ts: Date.now(),
+            dir: "in",
+            text: r.text,
+            ttlSec: r.ttlSec,
+            counter: counter,
+            sessionFp: fp8Hex(contact.machine.fp8),
+        });
         // notka zamiast szyfrogramu; nadawca z regexa gry (rekord linii)
         printGame(noticeIncoming(sender !== "" ? sender : contact.name));
         return;
@@ -632,7 +653,41 @@ function dispatchInner(contact: Contact, inner: Uint8Array, sender: string): voi
         refreshPairUi(contact);
         return;
     }
+    if (r.kind === "delete") {
+        deleteIncoming(contact, r.counters);
+        return;
+    }
     // nieznany typ wewnetrzny (np. ramka z innej wersji): cicho polkniety
+}
+
+// Ramka DELETE (F10): zamienia wskazane wpisy na nagrobek info, ale tylko
+// z BIEZACEJ epoki sesji (straznik fp8) - wpisy sprzed re-pair sa
+// nietkniete. Brak wpisu = cicho (idempotentne, replay-safe; wyscig
+// DEL x TTL: wygasly wpis juz nie istnieje).
+function deleteIncoming(contact: Contact, counters: number[]): void {
+    const fp = fp8Hex(contact.machine.fp8);
+    const set = new Set(counters);
+    let removed = 0;
+    contact.history = contact.history.map((e) => {
+        if (e.counter === undefined || !set.has(e.counter)) return e;
+        if (e.sessionFp !== fp) return e; // inna epoka sesji - cicho
+        removed++;
+        return {
+            ts: Date.now(),
+            dir: "info",
+            kind: "info",
+            text: "Rozmówca usunął wiadomość",
+        } as HistoryEntry;
+    });
+    if (removed === 0) return;
+    contact.unseenCount = Math.min(contact.unseenCount, contact.history.length);
+    if (isWindowOpen() && ui && activeContactName === contact.name) {
+        renderHistory();
+    }
+    if (isWindowOpen() && ui) {
+        renderUnreadLead();
+        renderNewBelow();
+    }
 }
 
 // Ramki poza sesja (PAIR_OFFER / PAIR_ACCEPT / RESET_NOTIFY, msgId "AAA").
@@ -748,7 +803,7 @@ async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void>
     if (primary) {
         const r = await primary.machine.session.open(bytes);
         if (r.kind === "ok") {
-            dispatchInner(primary, r.inner, sender);
+            dispatchInner(primary, r.inner, sender, r.counter);
             return;
         }
         if (r.kind === "dup") return; // powtorka / replay: cicho
@@ -762,7 +817,7 @@ async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void>
         if (!c.machine.session.active && !c.machine.session.grace) continue;
         const r = await c.machine.session.open(bytes);
         if (r.kind === "ok") {
-            dispatchInner(c, r.inner, sender !== "" ? sender : c.name);
+            dispatchInner(c, r.inner, sender !== "" ? sender : c.name, r.counter);
             return;
         }
         if (r.kind === "dup") return;
@@ -1185,6 +1240,12 @@ const STYLE_CSS =
     ".sw-ttl-item{display:flex;align-items:center;width:100%;min-height:28px;padding:0.3rem 0.6rem;border:1px solid var(--sw-border);border-radius:0.25rem;background:none;color:var(--sw-text);font-size:13px;text-align:left;cursor:pointer;box-sizing:border-box;}" +
     ".sw-ttl-item:hover{background-color:var(--sw-surface-2);}" +
     ".sw-ttl-current{border-color:var(--sw-accent);color:var(--sw-accent);}" +
+    // usuwanie wiadomosci (fala F10): skromna akcja w meta + inline
+    // potwierdzenie w miejscu tresci dymka
+    ".sw-msg-del{margin-left:auto;padding:0 0.3rem;border:none;border-radius:0.2rem;background:none;color:var(--sw-text-dim);font-size:13px;line-height:1;cursor:pointer;}" +
+    ".sw-msg-del:hover{color:var(--sw-danger);background-color:var(--sw-surface-2);}" +
+    ".sw-msg-confirm{display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap;padding:0.2rem 0;}" +
+    ".sw-msg-confirm .sw-btn{min-height:28px;font-size:12px;}" +
     // dostepnosc (par. 9): fokus klawiatury zawsze widoczny
     ".sw-root :focus-visible{outline:2px solid var(--sw-accent);outline-offset:1px;}";
 
@@ -1442,6 +1503,21 @@ function renderHistory(): void {
                 cd.textContent = "zniknie za " + formatCountdown(e.expiresAt - Date.now());
                 meta.appendChild(cd);
             }
+            // usuwanie wiadomosci (F10): akcja tylko na wlasnych
+            // szyfrowanych dymkach z licznikiem ramki
+            if (e.dir === "out" && !e.plain && e.counter !== undefined) {
+                const del = document.createElement("button");
+                del.className = "sw-msg-del";
+                del.title = "Usuń wiadomość";
+                del.setAttribute("aria-label", "Usuń wiadomość");
+                del.textContent = "×";
+                del.addEventListener("click", (ev) => {
+                    ev.stopPropagation();
+                    delConfirmEntry = e;
+                    renderHistory();
+                });
+                meta.appendChild(del);
+            }
 
             // przychodzaca wiadomosc czasowa przed kliknieciem: placeholder
             // (tresc ukryta, odliczanie startuje od odczytania, placeholder
@@ -1471,7 +1547,39 @@ function renderHistory(): void {
             }
 
             msg.appendChild(meta);
-            msg.appendChild(body);
+            if (delConfirmEntry === e) {
+                // inline potwierdzenie usuwania w miejscu tresci dymka (F10)
+                const row = document.createElement("div");
+                row.className = "sw-msg-confirm";
+                const delLocal = makeButton("sw-btn", "Usuń u siebie", "Usuwa wiadomość tylko z Twojej historii");
+                delLocal.addEventListener("click", () => {
+                    delConfirmEntry = null;
+                    removeEntry(c, e);
+                });
+                row.appendChild(delLocal);
+                // zdalne kasowanie: tylko wpis biezacej epoki sesji i aktywna sesja
+                if (e.sessionFp === fp8Hex(c.machine.fp8) && c.machine.session.active) {
+                    const delRemote = makeButton(
+                        "sw-btn sw-btn-danger",
+                        "Usuń u obu stron",
+                        "Usuwa wiadomość u Ciebie i u rozmówcy"
+                    );
+                    delRemote.addEventListener("click", () => {
+                        delConfirmEntry = null;
+                        void doDeleteRemote(c, e);
+                    });
+                    row.appendChild(delRemote);
+                }
+                const cancel = makeButton("sw-icon-btn", "Anuluj", "Zostaw wiadomość");
+                cancel.addEventListener("click", () => {
+                    delConfirmEntry = null;
+                    renderHistory();
+                });
+                row.appendChild(cancel);
+                msg.appendChild(row);
+            } else {
+                msg.appendChild(body);
+            }
             ui.history.appendChild(msg);
         }
     }
@@ -1822,6 +1930,7 @@ let menuOpen = false;
 let pendingConfirm: null | "wipe" | "unpair" = null;
 let helpOpen = false;
 let ttlMenuOpen = false;
+let delConfirmEntry: HistoryEntry | null = null;
 
 function closeMenu(): void {
     menuOpen = false;
@@ -2285,6 +2394,7 @@ function switchTo(name: string): void {
     sasViewOpen = false;
     helpOpen = false;
     ttlMenuOpen = false;
+    delConfirmEntry = null;
     menuOpen = false;
     pendingConfirm = null;
     activeContactName = name;
@@ -2512,6 +2622,43 @@ async function runWipe(): Promise<void> {
     }
 }
 
+// Usun wpis lokalnie (F10): ciche usuniecie z historii, clamp licznika.
+function removeEntry(c: Contact, e: HistoryEntry): void {
+    c.history = c.history.filter((x) => x !== e);
+    c.unseenCount = Math.min(c.unseenCount, c.history.length);
+    if (isWindowOpen() && ui) {
+        renderHistory();
+        renderUnreadLead();
+        renderNewBelow();
+    }
+}
+
+// "Usun u obu stron" (F10): ramka DELETE leci istniejaca sciezka echa
+// (generyczny status); wpis znika lokalnie dopiero po pomyslnym wyslaniu.
+// Zero auto-send: jedyna ramka wystrzeliwana klikiem uzytkownika.
+async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
+    if (!apiRef || e.counter === undefined || !c.machine.session.active) return;
+    try {
+        const sealed = await c.machine.session.seal(buildDeleteInner([e.counter]));
+        if (!sealed.ok) {
+            setStatus(sealed.reason || "Błąd wysyłki żądania", "error");
+            return;
+        }
+        const msgId = msgIdOfMsgFrame(sealed.frame);
+        controlEcho.register(msgId, { kind: "del", contactName: c.name });
+        const r = await sendFrameLines(c.dative, sealed.frame, msgId);
+        if (!r.ok) {
+            setStatus(r.reason || "Błąd wysyłki żądania", "error");
+            return;
+        }
+        removeEntry(c, e);
+        setStatus("Wysłano żądanie usunięcia do rozmówcy…", "info");
+    } catch (err) {
+        console.error("secret_whisper delete error:", err);
+        setStatus("Błąd wysyłki żądania", "error");
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Sending text (from the plugin window)
 // ---------------------------------------------------------------------------
@@ -2588,6 +2735,10 @@ async function sendText(): Promise<void> {
     stirEntropy("send");
 
     const entry: HistoryEntry = { ts: Date.now(), dir: "out", text: m, status: "pending" };
+    // F10: licznik ramki + epoka sesji na wpisie (zdalne kasowanie)
+    const sealedFrame = parseFrame2(sealed.frame);
+    if (sealedFrame && sealedFrame.type === "msg") entry.counter = sealedFrame.counter;
+    entry.sessionFp = fp8Hex(c.machine.fp8);
     if (ttlSec !== null) {
         // wlasna kopia znikajacej wiadomosci: tresc widoczna, liczy od wyslania
         entry.ttlSec = ttlSec;

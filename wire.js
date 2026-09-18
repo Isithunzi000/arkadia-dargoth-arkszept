@@ -388,6 +388,7 @@ export const INNER2_TEXT = 0x00;
 export const INNER2_WIPE_HISTORY = 0x01;
 export const INNER2_UNPAIR = 0x02;
 export const INNER2_TEXT_TIMED = 0x03;
+export const INNER2_DELETE = 0x04;
 
 /**
  * msgId na drucie: 3 znaki base32 = dolne 15 bitow licznika wiadomosci
@@ -693,6 +694,40 @@ export function buildTextTimedInner(ttlSec, text) {
     inner[3] = (ttl >>> 8) & 0xff;
     inner[4] = ttl & 0xff;
     inner.set(body, 5);
+    return inner;
+}
+
+/** Maksymalnie tyle licznikow w jednej ramce DELETE. */
+export const DELETE_MAX_COUNTERS = 64;
+
+/**
+ * DELETE (ramka wewnetrzna): 0x04 + count u8 + N x 4B uint32 BE liczniki
+ * wiadomosci do usuniecia u odbiorcy. Odbiorca zamienia wpis na nagrobek;
+ * brak wpisu lub inna epoka sesji = po cichu ignorowane (idempotentne).
+ * @param {number[]} counters liczniki wiadomosci (1..64, kazdy <= 2^32-1)
+ * @returns {Uint8Array}
+ */
+export function buildDeleteInner(counters) {
+    if (!Array.isArray(counters) || counters.length === 0) {
+        throw new Error("DELETE: pusta lista licznikow");
+    }
+    if (counters.length > DELETE_MAX_COUNTERS) {
+        throw new Error("DELETE: maksymalnie 64 liczniki w jednej ramce");
+    }
+    for (const n of counters) {
+        if (!Number.isSafeInteger(n) || n < 0 || n > 0xffffffff) {
+            throw new Error("DELETE: licznik poza zakresem uint32");
+        }
+    }
+    const inner = new Uint8Array(2 + counters.length * 4);
+    inner[0] = INNER2_DELETE;
+    inner[1] = counters.length & 0xff;
+    counters.forEach((n, i) => {
+        inner[2 + i * 4] = (n >>> 24) & 0xff;
+        inner[3 + i * 4] = (n >>> 16) & 0xff;
+        inner[4 + i * 4] = (n >>> 8) & 0xff;
+        inner[5 + i * 4] = n & 0xff;
+    });
     return inner;
 }
 
@@ -1034,7 +1069,7 @@ export class Session2 {
      * Odszyfruj ramke MSG: najpierw klucz biezacy, przy zlym tagu — grace
      * (z wlasnym licznikiem, pkt. 5.6). Akceptacja tylko counter > lastRecv.
      * @param {Uint8Array} frameBytes
-     * @returns {Promise<{kind: "ok", inner: Uint8Array, via?: "grace"}
+     * @returns {Promise<{kind: "ok", inner: Uint8Array, counter: number, via?: "grace"}
      *   | {kind: "dup"} | {kind: "badtag"} | {kind: "badframe"}>}
      */
     async open(frameBytes) {
@@ -1048,7 +1083,7 @@ export class Session2 {
                 if (frame.counter <= this.lastRecv) return { kind: "dup" };
                 this.lastRecv = frame.counter;
                 this.persist(); // recv_counter po akceptacji (pkt. 11)
-                return { kind: "ok", inner: pt };
+                return { kind: "ok", inner: pt, counter: frame.counter };
             }
         }
         if (this.grace) {
@@ -1056,7 +1091,7 @@ export class Session2 {
             if (pt !== null) {
                 if (frame.counter <= this.grace.lastRecv) return { kind: "dup" };
                 this.grace.lastRecv = frame.counter; // grace RAM-only, bez zapisu
-                return { kind: "ok", inner: pt, via: "grace" };
+                return { kind: "ok", inner: pt, counter: frame.counter, via: "grace" };
             }
         }
         return { kind: "badtag" };
@@ -1318,7 +1353,7 @@ export class ContactMachine2 {
      * Efekt ramki wewnetrznej na stan kontaktu (wywolywane przez adapter
      * po Session2.open). WIPE_HISTORY nie rusza kluczy (semantyka v1).
      * @param {Uint8Array} inner
-     * @returns {{kind: "text", text: string, ttlSec?: number} | {kind: "wipe"} | {kind: "unpair"} | {kind: "unknown"}}
+     * @returns {{kind: "text", text: string, ttlSec?: number} | {kind: "wipe"} | {kind: "unpair"} | {kind: "delete", counters: number[]} | {kind: "unknown"}}
      */
     applyInner(inner) {
         if (inner.length === 0) return { kind: "unknown" };
@@ -1330,6 +1365,17 @@ export class ContactMachine2 {
             const ttlSec = (((inner[1] << 24) | (inner[2] << 16) | (inner[3] << 8) | inner[4]) >>> 0);
             if (ttlSec < 1 || ttlSec > TIMED_TEXT_MAX_TTL_SEC) return { kind: "unknown" };
             return { kind: "text", text: new TextDecoder().decode(inner.slice(5)), ttlSec };
+        }
+        if (inner[0] === INNER2_DELETE) {
+            if (inner.length < 2) return { kind: "unknown" };
+            const count = inner[1];
+            if (count < 1 || inner.length !== 2 + count * 4) return { kind: "unknown" };
+            const counters = [];
+            for (let i = 0; i < count; i++) {
+                const o = 2 + i * 4;
+                counters.push((((inner[o] << 24) | (inner[o + 1] << 16) | (inner[o + 2] << 8) | inner[o + 3]) >>> 0));
+            }
+            return { kind: "delete", counters };
         }
         if (inner.length !== 1) return { kind: "unknown" };
         if (inner[0] === INNER2_WIPE_HISTORY) return { kind: "wipe" };
