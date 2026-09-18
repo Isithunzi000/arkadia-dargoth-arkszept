@@ -31,7 +31,7 @@ import {
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "2.1.0";
+const PLUGIN_VERSION = "2.2.0";
 const PLUGIN_BUILD_DATE = "18-09-2026";
 
 const TAG = "secret_whisper";
@@ -1242,7 +1242,10 @@ const STYLE_CSS =
     ".sw-ttl-current{border-color:var(--sw-accent);color:var(--sw-accent);}" +
     // usuwanie wiadomosci (fala F10): skromna akcja w meta + inline
     // potwierdzenie w miejscu tresci dymka
-    ".sw-msg-del{margin-left:auto;padding:0 0.3rem;border:none;border-radius:0.2rem;background:none;color:var(--sw-text-dim);font-size:13px;line-height:1;cursor:pointer;}" +
+    // align-self:center + min-height:0: inaczej przycisk rozciaga sie na
+    // wysokosc wiersza meta (flex stretch) i audyt textFit flaguje "etykiete
+    // zlamana" - F10 fix po audycie 4.12
+    ".sw-msg-del{margin-left:auto;align-self:center;min-height:0;padding:0.1rem 0.3rem;border:none;border-radius:0.2rem;background:none;color:var(--sw-text-dim);font-size:13px;line-height:1;cursor:pointer;}" +
     ".sw-msg-del:hover{color:var(--sw-danger);background-color:var(--sw-surface-2);}" +
     ".sw-msg-confirm{display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap;padding:0.2rem 0;}" +
     ".sw-msg-confirm .sw-btn{min-height:28px;font-size:12px;}" +
