@@ -423,22 +423,27 @@ if __name__ == "__main__":
 
 
 class TestHistoryFlexWins(unittest.TestCase):
-    """F-UI-1 (2026-09-16) + F-1 z audytu 4 (2026-09-17): regula historii
-    musi wygrywac specyficznoscia z gwiazdkowa .sw-root>*{flex:0 0 auto}
-    i rosna na wolne miejsce, ALE min-height:0 z F-UI-1 zwijal historie
-    do ~13 px przy domyslnej wysokosci okna (klient: 40% viewportu,
-    clamp 250-500 px), przez co widok kodu bezpieczenstwa, dymki, CTA
-    Sparuj i pigulka byly praktycznie niewidoczne. Zamiast zera:
-    min-height:5 rem, a przy zbyt niskim oknie scrolluje caly root
-    (overflow-y:auto) - dolne wiersze sa osiagalne, nie ucinane."""
+    """F-UI-1 (2026-09-16) + F-1 z audytu 4 (2026-09-17) + F11 (2026-09-18):
+    regula historii musi wygrywac specyficznoscia z gwiazdkowa
+    .sw-root>*{flex:0 0 auto} i rosna na wolne miejsce, ALE min-height:0
+    z F-UI-1 zwijal historie do ~13 px przy domyslnej wysokosci okna
+    (klient: 40% viewportu, clamp 250-500 px), przez co widok kodu
+    bezpieczenstwa, dymki, CTA Sparuj i pigulka byly praktycznie
+    niewidoczne. F11: historia jest elementem kompresyjnym — sztywne
+    min 5 rem wypychalo rzad wysylki (checkboxy + "Wyslij") o ~34 px
+    pod dolna krawedz panelu przy domyslnym 640x288 z banerem SAS
+    (pomiar e2e, audit-7). Min-height:1.5 rem: kontrolki zawsze
+    widoczne, historia kurczy sie i przewija wlasnym scrollem; przy
+    zbyt niskim oknie scrolluje caly root (overflow-y:auto)."""
 
     @classmethod
     def setUpClass(cls):
         cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
 
     def test_history_override_rule_exists(self):
-        # override .sw-root>.sw-history (0,2,0) wygrywa z .sw-root>* (0,1,1)
-        self.assertIn(".sw-root>.sw-history{flex:1 1 auto;min-height:5rem;}",
+        # override .sw-root>.sw-history (0,2,0) wygrywa z .sw-root>* (0,1,1);
+        # F11: min 1.5 rem - historia kompresyjna, kontrolki zawsze na wierzchu
+        self.assertIn(".sw-root>.sw-history{flex:1 1 auto;min-height:1.5rem;}",
                       self.ts)
 
     def test_history_never_collapses_to_zero(self):
@@ -456,7 +461,7 @@ class TestHistoryFlexWins(unittest.TestCase):
 
     def test_override_after_star_rule(self):
         star = self.ts.find(".sw-root>*{flex:0 0 auto;}")
-        over = self.ts.find(".sw-root>.sw-history{flex:1 1 auto;min-height:5rem;}")
+        over = self.ts.find(".sw-root>.sw-history{flex:1 1 auto;min-height:1.5rem;}")
         self.assertGreater(star, -1, "regula gwiazdkowa nadal istnieje")
         self.assertGreater(over, star,
                            "override musi byc pozniej niz regula gwiazdkowa")
@@ -468,6 +473,61 @@ class TestHistoryFlexWins(unittest.TestCase):
         self.assertIsNotNone(m, "nie znaleziono reguly .sw-root")
         self.assertIn("overflow-y:auto", m.group(0),
                       "przy zbyt niskim oknie root scrolluje zamiast ciac")
+
+    def test_history_base_rule_compressible(self):
+        # F11: bazowa regula historii tez 1.5 rem (nie 5 rem) - inaczej
+        # sztywne minimum nadal wypycha rzad wysylki pod krawedz panelu
+        m = re.search(r'"\.sw-history\{[^}]*\}"', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .sw-history")
+        self.assertIn("min-height:1.5rem", m.group(0))
+
+    def test_status_single_line_ellipsis(self):
+        # F11: status jedna linia z ellipsis zamiast zawijania (overflow-
+        # wrap:anywhere lamal status do 2 linii na waskim oknie i zabieral
+        # ~14 px rzędowi wysylki); pelny tekst czytelny po powiekszeniu
+        m = re.search(r'"\.sw-status\{[^}]*\}"', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .sw-status")
+        rule = m.group(0)
+        self.assertIn("white-space:nowrap", rule)
+        self.assertIn("overflow:hidden", rule)
+        self.assertIn("text-overflow:ellipsis", rule)
+
+    def test_textarea_border_box(self):
+        # F11: min-height textarey obejmuje padding i border (border-box) -
+        # content-box dawal realne ~47 px zamiast ~35 px i zabieral miejsce
+        # rzędowi wysylki na waskich oknach
+        m = re.search(r'"\.sw-textarea\{[^}]*\}"', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .sw-textarea")
+        self.assertIn("box-sizing:border-box", m.group(0))
+
+
+class TestSasViewHidesBanner(unittest.TestCase):
+    """F11 (2026-09-18, audit-7 + macierz 04 + audit-1.06): przy kompresyjnej
+    historii (min 1.5 rem) otwarty widok kodu bezpieczenstwa dostawal
+    ~26 px przy banerze SAS - strzalka Wroc (32 px) i CTA Porownaj
+    nakladaly sie w tak waskim viewporcie i nie daly sie kliknac
+    (timeouty e2e). Baner SAS jest wtedy zbedny (jego CTA otwiera ten
+    widok), wiec renderBanner pomija go przy otwartym widoku SAS -
+    uwalniane jest ~52 px dla historii."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def test_banner_skipped_when_sas_view_open(self):
+        m = re.search(r'function renderBanner\(\): void \{[\s\S]{0,700}', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono renderBanner")
+        self.assertIn("if (sasViewOpen) return;", m.group(0),
+                      "renderBanner musi pomijac baner przy otwartym widoku SAS")
+
+    def test_sas_toggles_rerender_banner(self):
+        # kazde przelaczenie widoku SAS (otwarcie x3, zamkniecie x2) musi
+        # przerenderowac baner - inaczej baner zostalby ukryty/widoczny
+        # niezgodnie ze stanem
+        opens = len(re.findall(r'sasViewOpen = true;\s*\n\s*renderHistory\(\);\s*\n\s*renderBanner\(\);', self.ts))
+        closes = len(re.findall(r'sasViewOpen = false;\s*\n\s*renderHistory\(\);\s*\n\s*renderBanner\(\);', self.ts))
+        self.assertEqual(opens, 3, f"otwarcia widoku SAS z renderBanner: {opens}")
+        self.assertEqual(closes, 2, f"zamkniecia widoku SAS z renderBanner: {closes}")
 
 
 class TestContactSelectAccessibleName(unittest.TestCase):

@@ -1116,8 +1116,10 @@ const STYLE_CSS =
     ".sw-input:focus,.sw-select:focus,.sw-textarea:focus{border-color:var(--sw-accent);outline:none;}" +
     ".sw-select option{background-color:var(--sw-surface);color:var(--sw-text);}" +
     // F-1: kompaktowe pole tekstowe (2.5 rem), zeby w niskim oknie zostalo
-    // miejsce na historie; uzytkownik moze je rozciagnac (resize:vertical)
-    ".sw-textarea{resize:vertical;min-height:2.2rem;overflow-y:auto;font-family:inherit;}" +
+    // miejsce na historie; uzytkownik moze je rozciagnac (resize:vertical).
+    // F11: border-box - min-height obejmuje padding i border (content-box
+    // dawal realne ~47 px zamiast ~35 px i zabieral miejsce rzedowi wysylki)
+    ".sw-textarea{resize:vertical;min-height:2.2rem;overflow-y:auto;font-family:inherit;box-sizing:border-box;}" +
     // CTA: tekst bg na akcencie (kontrast 7.49)
     ".sw-btn{padding:0.3rem 0.75rem;border:none;border-radius:0.25rem;background-color:var(--sw-accent);color:var(--sw-bg);cursor:pointer;font-size:13px;font-weight:500;min-height:32px;}" +
     ".sw-btn:hover:not(:disabled){filter:brightness(0.92);}" +
@@ -1130,15 +1132,19 @@ const STYLE_CSS =
     ".sw-icon-btn:disabled{opacity:0.5;cursor:default;}" +
     ".sw-pair{display:flex;flex-direction:column;gap:0.3rem;}" +
     ".sw-sas{font-family:monospace;font-size:13px;letter-spacing:0.08em;color:var(--sw-accent);font-weight:500;}" +
-    ".sw-history{position:relative;flex:1 1 auto;min-height:5rem;overflow-y:auto;border:1px solid var(--sw-border);border-radius:0.25rem;padding:0.4rem;background-color:var(--sw-bg);}" +
-    // F-UI-1 + F-1 (audyt 4): override musi wygrywac specyficznoscia z
-    // .sw-root>*{flex:0 0 auto} (0,1,1), zeby historia rosla na wolne
-    // miejsce, ale nigdy ponizej 5 rem — przy domyslnej wysokosci okna
-    // (klient: 40% viewportu, clamp 250-500 px) min-height:0 zwijal
-    // historie do ~13 px i ukrywal widok kodu bezpieczenstwa, dymki,
-    // CTA Sparuj i pigulke. Gdy okno jest za niskie, scrolluje caly
-    // .sw-root (overflow-y:auto), wiec dolne wiersze sa osiagalne.
-    ".sw-root>.sw-history{flex:1 1 auto;min-height:5rem;}" +
+    ".sw-history{position:relative;flex:1 1 auto;min-height:1.5rem;overflow-y:auto;border:1px solid var(--sw-border);border-radius:0.25rem;padding:0.4rem;background-color:var(--sw-bg);}" +
+    // F-UI-1 + F-1 (audyt 4) + F11 (audyt 7): override musi wygrywac
+    // specyficznoscia z .sw-root>*{flex:0 0 auto} (0,1,1), zeby historia
+    // rosla na wolne miejsce. F11: historia jest elementem kompresyjnym
+    // — sztywne min 5 rem (F-1) wypychalo rzad wysylki (checkboxy +
+    // przycisk) o ~21 px pod dolna krawedz panelu przy domyslnym
+    // 640x288 z banerem SAS (klient: 40% viewportu, clamp 250-500 px).
+    // Min 1.5 rem: kontrolki zawsze widoczne, historia kurczy sie i
+    // przewija wlasnym scrollem; min-height:0 z F-UI-1 nadal zabronione
+    // (zwijal historie do ~13 px i ukrywal widok kodu bezpieczenstwa,
+    // dymki, CTA Sparuj i pigulke). Gdy okno jest za niskie, scrolluje
+    // caly .sw-root (overflow-y:auto), wiec dolne wiersze sa osiagalne.
+    ".sw-root>.sw-history{flex:1 1 auto;min-height:1.5rem;}" +
     // dymki UI-v2 (par. 1 strefa 3): promien 12px; wlasny na surface-2,
     // przychodzacy na surface; wpisy info bez tla (nie sa dymkami)
     ".sw-msg{margin-bottom:0.6rem;padding:0.4rem 0.6rem;border-radius:12px;border:1px solid var(--sw-border);background-color:var(--sw-surface);}" +
@@ -1161,7 +1167,9 @@ const STYLE_CSS =
     ".sw-newbelow{position:absolute;left:50%;bottom:0.6rem;transform:translateX(-50%);display:inline-flex;align-items:center;gap:0.4rem;background-color:var(--sw-accent);color:var(--sw-bg);border:1px solid var(--sw-accent);border-radius:999px;padding:0.3rem 0.8rem;font-size:12px;cursor:pointer;}" +
     ".sw-newbelow-count{background-color:rgba(0,0,0,0.25);border-radius:999px;padding:0 0.45rem;font-size:11px;}" +
     ".sw-unread-lead{width:0.9rem;text-align:center;color:var(--sw-accent);font-weight:500;}" +
-    ".sw-status{font-size:12px;text-align:right;overflow-wrap:anywhere;}" +
+    // F11: status jedna linia z ellipsis - overflow-wrap:anywhere lamal
+    // go do 2 linii na waskim oknie i zabieral ~18 px rzedowi wysylki
+    ".sw-status{font-size:12px;text-align:right;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}" +
     // wiersz statusu + stopka: jeden pasek przyklejony do dolu panelu (F-7)
     ".sw-status-row{position:sticky;bottom:0;background-color:var(--sw-bg);}" +
     ".sw-footer{text-align:right;margin-top:0;color:var(--sw-text-dim);font-size:11px;opacity:0.7;}" +
@@ -1350,6 +1358,7 @@ function renderSasView(c: Contact): void {
     back.addEventListener("click", () => {
         sasViewOpen = false;
         renderHistory();
+        renderBanner();
     });
     view.appendChild(back);
 
@@ -1375,6 +1384,7 @@ function renderSasView(c: Contact): void {
             doVerifyClick();
             sasViewOpen = false;
             renderHistory();
+            renderBanner();
         });
         view.appendChild(cta);
     }
@@ -1809,6 +1819,7 @@ function onShieldClick(): void {
     }
     sasViewOpen = true;
     renderHistory();
+    renderBanner();
 }
 
 // ---------------------------------------------------------------------------
@@ -1825,6 +1836,11 @@ function renderBanner(): void {
     ui.bannerHost.replaceChildren();
     const c = activeContact();
     if (!c) return;
+    // F11: otwarty widok kodu bezpieczenstwa zastepuje baner SAS (CTA
+    // banera otwiera ten widok, wiec baner jest wtedy zbedny) - uwalnia
+    // ~52 px dla kompresyjnej historii i kontrolki widoku (strzalka
+    // Wroc, CTA Porownaj) zostaja klikalne (audit-7, macierz 04)
+    if (sasViewOpen) return;
     const m = c.machine;
 
     const banner = document.createElement("div");
@@ -1879,6 +1895,7 @@ function renderBanner(): void {
         cta.addEventListener("click", () => {
             sasViewOpen = true;
             renderHistory();
+            renderBanner();
         });
         banner.appendChild(cta);
         ui.bannerHost.appendChild(banner);
@@ -2033,6 +2050,7 @@ function renderMenu(): void {
                     closeMenu();
                     sasViewOpen = true;
                     renderHistory();
+                    renderBanner();
                 })
             );
             menu.appendChild(
