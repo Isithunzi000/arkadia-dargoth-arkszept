@@ -30,8 +30,8 @@ import {
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "2.0.4";
-const PLUGIN_BUILD_DATE = "17-09-2026";
+const PLUGIN_VERSION = "2.1.0";
+const PLUGIN_BUILD_DATE = "18-09-2026";
 
 const TAG = "secret_whisper";
 const POPUP_ID = "secret_whisper";
