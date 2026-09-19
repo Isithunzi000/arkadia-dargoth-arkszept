@@ -14,7 +14,7 @@ Klucze sesji ustalane są automatycznie przy parowaniu (X25519) — bez haseł d
 ## Użycie
 
 - Okno: alias `/arkszept` albo wpis „Szyfrowane szepty" w menu klienta.
-- Dodaj kontakt: imię oraz celownik (forma „komu", np. `bartkowi`).
+- Dodaj kontakt: imię oraz dopełniacz (forma „kogo", np. `bartka`).
 - Menu ⋮ → **Sparuj** — rozmówca zobaczy baner oferty i kliknie **Akceptuj**.
 - Porównajcie kod bezpieczeństwa (4×4 cyfry) bezpiecznym kanałem poza grą i kliknijcie **Zweryfikuj** — to potwierdza, że nikt nie podmienił kluczy.
 - Piszcie — serwer gry widzi wyłącznie zaszyfrowane ramki.

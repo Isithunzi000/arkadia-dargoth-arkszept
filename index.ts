@@ -91,7 +91,7 @@ type HistoryEntry = {
 
 type Contact = {
     name: string;
-    dative: string;
+    genitive: string;
     // silnik WIRE-v2: maszyna stanow N/O/P + sesja (klucze kierunkowe,
     // liczniki, okno grace) - cala kryptografia i stan parowania zyja tutaj
     machine: ContactMachine2;
@@ -539,7 +539,7 @@ function loadEntropySnapshot():
 // ---------------------------------------------------------------------------
 
 async function sendFrameLines(
-    dative: string,
+    genitive: string,
     frame: Uint8Array,
     msgId: string
 ): Promise<{ ok: boolean; reason?: string }> {
@@ -552,7 +552,7 @@ async function sendFrameLines(
     }
     try {
         for (const line of lines) {
-            await apiRef.command.send(whisperCommand(dative, line), false);
+            await apiRef.command.send(whisperCommand(genitive, line), false);
         }
     } catch (err) {
         console.error("arkszept send error:", err);
@@ -925,7 +925,7 @@ function handleEcho(line: AnsiAwareBuffer, matches: RegExpMatchArray): AnsiAware
 }
 
 // ---------------------------------------------------------------------------
-// Persistence (lista kontaktow: tylko nazwa + celownik)
+// Persistence (lista kontaktow: tylko nazwa + dopelniacz)
 // ---------------------------------------------------------------------------
 
 function contactsKey(): string {
@@ -937,10 +937,10 @@ function contactsKey(): string {
     }
 }
 
-function newContact(name: string, dative: string): Contact {
+function newContact(name: string, genitive: string): Contact {
     const c: Contact = {
         name: name,
-        dative: dative,
+        genitive: genitive,
         machine: null as unknown as ContactMachine2,
         history: [],
         unseenCount: 0,
@@ -972,15 +972,15 @@ function loadContacts(): void {
     for (const item of parsed) {
         if (!item || typeof item !== "object") continue;
         const rawName = (item as { name?: unknown }).name;
-        const rawDative = (item as { dative?: unknown }).dative;
-        if (typeof rawName !== "string" || typeof rawDative !== "string") continue;
+        const rawGenitive = (item as { genitive?: unknown }).genitive;
+        if (typeof rawName !== "string" || typeof rawGenitive !== "string") continue;
         const name = normalizeName(trimEdges(rawName));
-        const dative = trimEdges(rawDative);
-        if (!NAME_RE.test(name) || !NAME_RE.test(dative)) continue;
+        const genitive = trimEdges(rawGenitive);
+        if (!NAME_RE.test(name) || !NAME_RE.test(genitive)) continue;
         const lc = name.toLowerCase();
         if (seen.has(lc)) continue;
         seen.add(lc);
-        contacts.set(name, newContact(name, dative.toLowerCase()));
+        contacts.set(name, newContact(name, genitive.toLowerCase()));
     }
 }
 
@@ -988,7 +988,7 @@ function saveContacts(): void {
     try {
         const list = Array.from(contacts.values()).map((c) => ({
             name: c.name,
-            dative: c.dative,
+            genitive: c.genitive,
         }));
         localStorage.setItem(contactsKey(), JSON.stringify(list));
     } catch {
@@ -2227,7 +2227,7 @@ async function doPairClick(): Promise<void> {
             return;
         }
         controlEcho.register("AAA", { kind: "pair", contactName: c.name });
-        const r = await sendFrameLines(c.dative, frame, "AAA");
+        const r = await sendFrameLines(c.genitive, frame, "AAA");
         if (!r.ok) {
             setStatus(r.reason || "Błąd wysyłki", "error");
             return;
@@ -2269,7 +2269,7 @@ async function doAcceptClick(): Promise<void> {
             return;
         }
         controlEcho.register("AAA", { kind: "pair", contactName: c.name });
-        const sent = await sendFrameLines(c.dative, r.frame, "AAA");
+        const sent = await sendFrameLines(c.genitive, r.frame, "AAA");
         if (!sent.ok) {
             setStatus(sent.reason || "Błąd wysyłki", "error");
             return;
@@ -2301,7 +2301,7 @@ async function doUnpairClick(): Promise<void> {
         if (frame) {
             const msgId = msgIdOfMsgFrame(frame);
             controlEcho.register(msgId, { kind: "unpair", contactName: c.name });
-            const r = await sendFrameLines(c.dative, frame, msgId);
+            const r = await sendFrameLines(c.genitive, frame, msgId);
             if (!r.ok) {
                 setStatus(r.reason || "Błąd wysyłki", "error");
                 renderPairZone();
@@ -2332,7 +2332,7 @@ async function doResetNotifyClick(): Promise<void> {
         stirEntropy("reset");
         const { frame } = c.machine.clickResetNotify();
         controlEcho.register("AAA", { kind: "reset", contactName: c.name });
-        const r = await sendFrameLines(c.dative, frame, "AAA");
+        const r = await sendFrameLines(c.genitive, frame, "AAA");
         if (!r.ok) {
             setStatus(r.reason || "Błąd wysyłki", "error");
             renderPairZone();
@@ -2505,14 +2505,14 @@ function buildAddInline(): void {
     nameInput.placeholder = "Imię";
     nameInput.autocomplete = "off";
 
-    const dativeInput = document.createElement("input");
-    dativeInput.type = "text";
-    dativeInput.className = "arkszept-input";
-    dativeInput.placeholder = "Celownik";
-    dativeInput.autocomplete = "off";
+    const genitiveInput = document.createElement("input");
+    genitiveInput.type = "text";
+    genitiveInput.className = "arkszept-input";
+    genitiveInput.placeholder = "Dopełniacz";
+    genitiveInput.autocomplete = "off";
 
     inputs.appendChild(nameInput);
-    inputs.appendChild(dativeInput);
+    inputs.appendChild(genitiveInput);
 
     const btns = document.createElement("div");
     btns.className = "arkszept-add-btns";
@@ -2526,7 +2526,7 @@ function buildAddInline(): void {
     err.style.display = "none";
 
     const submit = () => {
-        confirmAddContact(nameInput.value, dativeInput.value, err);
+        confirmAddContact(nameInput.value, genitiveInput.value, err);
     };
     const onKey = (ev: KeyboardEvent) => {
         if (ev.key === "Enter") {
@@ -2543,7 +2543,7 @@ function buildAddInline(): void {
     ok.onclick = submit;
     cancel.onclick = () => cancelInline();
     nameInput.addEventListener("keydown", onKey);
-    dativeInput.addEventListener("keydown", onKey);
+    genitiveInput.addEventListener("keydown", onKey);
 
     wrap.appendChild(inputs);
     wrap.appendChild(btns);
@@ -2582,10 +2582,10 @@ function normalizeName(s: string): string {
     return lower.charAt(0).toUpperCase() + lower.slice(1);
 }
 
-function confirmAddContact(rawName: string, rawDative: string, errEl: HTMLElement): void {
+function confirmAddContact(rawName: string, rawGenitive: string, errEl: HTMLElement): void {
     const name = trimEdges(rawName);
-    const dative = trimEdges(rawDative);
-    if (name === "" && dative === "") {
+    const genitive = trimEdges(rawGenitive);
+    if (name === "" && genitive === "") {
         cancelInline();
         return;
     }
@@ -2594,8 +2594,8 @@ function confirmAddContact(rawName: string, rawDative: string, errEl: HTMLElemen
         errEl.style.display = "block";
         return;
     }
-    if (!NAME_RE.test(dative)) {
-        errEl.textContent = "Celownik: tylko litery, bez polskich znaków i spacji (a–z)";
+    if (!NAME_RE.test(genitive)) {
+        errEl.textContent = "Dopełniacz: tylko litery, bez polskich znaków i spacji (a–z)";
         errEl.style.display = "block";
         return;
     }
@@ -2607,7 +2607,7 @@ function confirmAddContact(rawName: string, rawDative: string, errEl: HTMLElemen
         setStatus("Kontakt już na liście — przełączono", "info");
         return;
     }
-    contacts.set(normName, newContact(normName, dative.toLowerCase()));
+    contacts.set(normName, newContact(normName, genitive.toLowerCase()));
     saveContacts();
     cancelInline();
     switchTo(normName);
@@ -2657,7 +2657,7 @@ async function runWipe(): Promise<void> {
         const msgId = msgIdOfMsgFrame(sealed.frame);
         // echo serwera dopiero status "dostarczone" - sledzenie w controlEcho
         controlEcho.register(msgId, { kind: "wipe", contactName: c.name });
-        const r = await sendFrameLines(c.dative, sealed.frame, msgId);
+        const r = await sendFrameLines(c.genitive, sealed.frame, msgId);
         if (!r.ok) {
             setStatus(r.reason || "Błąd wysyłki żądania", "error");
         }
@@ -2691,7 +2691,7 @@ async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
         }
         const msgId = msgIdOfMsgFrame(sealed.frame);
         controlEcho.register(msgId, { kind: "del", contactName: c.name });
-        const r = await sendFrameLines(c.dative, sealed.frame, msgId);
+        const r = await sendFrameLines(c.genitive, sealed.frame, msgId);
         if (!r.ok) {
             setStatus(r.reason || "Błąd wysyłki żądania", "error");
             return;
@@ -2728,7 +2728,7 @@ async function sendText(): Promise<void> {
         // checkbox OFF: jawny szept przez gre (bez tunelu, bez markera);
         // parowanie nie jest wymagane, statusu dostarczenia nie sledzimy
         try {
-            await apiRef.command.send(whisperCommand(c.dative, m), false);
+            await apiRef.command.send(whisperCommand(c.genitive, m), false);
         } catch (err) {
             console.error("arkszept plain send error:", err);
             setStatus("Błąd wysyłki", "error");
@@ -2782,7 +2782,7 @@ async function sendText(): Promise<void> {
     }
 
     const msgId = msgIdOfMsgFrame(sealed.frame);
-    const result = await sendFrameLines(c.dative, sealed.frame, msgId);
+    const result = await sendFrameLines(c.genitive, sealed.frame, msgId);
     if (!result.ok) {
         setStatus(result.reason || "Błąd wysyłki", "error");
         return;

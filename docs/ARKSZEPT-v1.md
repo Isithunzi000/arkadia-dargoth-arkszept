@@ -79,7 +79,7 @@ wysyła — jest regulaminowo neutralne.
 
 ## 3. Transport
 
-- Jedyny kanał: tekst szeptów gry (`szepnij <celownik> <payload>`).
+- Jedyny kanał: tekst szeptów gry (`szepnij <dopełniacz> <payload>`).
   Żadnego GMCP w protokole — GMCP jest opcjonalny i różny między
   klientami; szepty tekstowe są uniwersalne. (GMCP wolno używać
   wyłącznie poza protokołem — np. UI doboru odbiorców VoS z drużyny,
@@ -109,10 +109,10 @@ wysyła — jest regulaminowo neutralne.
   dla `szepnij` (ta sama ścieżka wejściowa; weryfikacja przy pierwszym
   live-teście VoS/IoS).
 - **Sufit konstrukcyjny: 3800 znaków na całą komendę** (`szepnij ` +
-  celownik + spacja + linia) — margines ~296 B pod limitem, pokrywa
-  najdłuższe celowniki i format linii (decyzja ownera 2026-09-19).
+  dopełniacz + spacja + linia) — margines ~296 B pod limitem, pokrywa
+  najdłuższe dopełniacze i format linii (decyzja ownera 2026-09-19).
 - Fragment ≤ **3736 znaków base32 (CHUNK_SIZE)** — największa
-  wielokrotność 8 w budżecie (3800 − ~40 na celownik − 13 nagłówka,
+  wielokrotność 8 w budżecie (3800 − ~40 na dopełniacz − 13 nagłówka,
   w dół do pełnych bajtów base32). Linia na drucie: ≤3749 znaków.
   **Budżet surowy jednej linii: 3736 × 5/8 = 2335 B.**
 - `msgId`: 3 znaki base32 = dolne 15 bitów licznika wiadomości

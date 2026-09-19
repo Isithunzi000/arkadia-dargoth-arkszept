@@ -297,11 +297,11 @@ export function noticeIncoming(sender) {
 
 /**
  * Notka na ekran po stronie nadawcy (zamiast ech szyfrogramu).
- * @param {string} dative celownik z regexa gry ("Szepczesz do X:")
+ * @param {string} genitive dopelniacz z regexa gry ("Szepczesz do X:")
  * @returns {string}
  */
-export function noticeEcho(dative) {
-    return "Szepczesz do " + String(dative) + " tajemniczą wiadomość";
+export function noticeEcho(genitive) {
+    return "Szepczesz do " + String(genitive) + " tajemniczą wiadomość";
 }
 
 /**
@@ -358,12 +358,12 @@ export class TtlSet {
 /**
  * Komenda szeptu klienta gry. Uzywana zarowno dla szyfrogramu (payload
  * z markerem) jak i dla jawnego szeptu (checkbox "Szyfruj szepty" OFF).
- * @param {string} dative celownik odbiorcy
+ * @param {string} genitive dopelniacz odbiorcy
  * @param {string} payload tresc (jawna albo szyfrogram z markerem)
  * @returns {string}
  */
-export function whisperCommand(dative, payload) {
-    return "szepnij " + String(dative) + " " + String(payload);
+export function whisperCommand(genitive, payload) {
+    return "szepnij " + String(genitive) + " " + String(payload);
 }
 
 // ===========================================================================
