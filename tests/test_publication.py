@@ -58,4 +58,40 @@ class TestReleaseVersion(unittest.TestCase):
                          "PLUGIN_VERSION != plugin.json metadata.version")
 
     def test_version_is_release(self):
-        self.assertEqual(self.pj["metadata"]["version"], "2.6.0")
+        self.assertEqual(self.pj["metadata"]["version"], "2.6.1")
+
+
+class TestThirdPartyNotices(unittest.TestCase):
+    """F5: atrybucja komponentow trzecich (kodeki WASM w docs/arkszept-wasm).
+
+    Repo dystrybuuje cudze binaria (codec2 LGPL-2.1, libopus BSD-3-Clause,
+    glue Emscripten MIT), a fala VoS wsadzi je do ZIP-a - notices sa
+    obowiazkowe (LGPL wymaga tekstu licencji i wskazania zrodel)."""
+
+    def test_notices_file_exists_with_all_components(self):
+        p = ROOT / "THIRD-PARTY-NOTICES.md"
+        self.assertTrue(p.is_file(), "brak THIRD-PARTY-NOTICES.md w korzeniu repo")
+        t = p.read_text(encoding="utf-8")
+        for frag in ("Codec2", "LGPL-2.1", "libopus", "BSD-3-Clause",
+                     "Emscripten", "MIT"):
+            self.assertIn(frag, t, f"THIRD-PARTY-NOTICES.md: brak '{frag}'")
+        for url in ("github.com/drowe67/codec2", "opus-codec.org"):
+            self.assertIn(url, t, f"THIRD-PARTY-NOTICES.md: brak zrodla '{url}'")
+
+    def test_plugin_json_licenses(self):
+        pj = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))
+        lics = pj.get("licenses")
+        self.assertIsInstance(lics, list, "plugin.json: brak licenses[]")
+        flat = " ".join(f"{e.get('component', '')} {e.get('license', '')}" for e in lics)
+        for frag in ("AGPL-3.0", "Codec2", "LGPL-2.1", "libopus",
+                     "BSD-3-Clause", "Emscripten", "MIT"):
+            self.assertIn(frag, flat, f"plugin.json licenses: brak '{frag}'")
+
+    def test_notices_in_zip(self):
+        import subprocess
+        import zipfile
+        subprocess.run(["python3", "scripts/build_zip.py"], cwd=ROOT,
+                       check=True, capture_output=True)
+        with zipfile.ZipFile(ROOT / "dist" / "arkszept.zip") as zf:
+            self.assertIn("THIRD-PARTY-NOTICES.md", zf.namelist(),
+                          "ZIP bez THIRD-PARTY-NOTICES.md")

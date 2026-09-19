@@ -35,3 +35,10 @@ Import nowego ZIP-a nie nadpisuje starej wersji — tworzy duplikat.
 
 1. Opcje klienta → skrypty → usuń stary `arkszept`.
 2. Dopiero potem importuj nowy ZIP.
+
+## Licencje
+
+Plugin: **AGPL-3.0** (plik `LICENSE`). Komponenty osób trzecich (kodeki
+audio WASM w `docs/arkszept-wasm/`): Codec2 na LGPL-2.1, libopus na
+BSD-3-Clause, glue Emscripten na MIT — pełne atrybucje i teksty licencji
+w `THIRD-PARTY-NOTICES.md` (plik trafia też do paczki ZIP).

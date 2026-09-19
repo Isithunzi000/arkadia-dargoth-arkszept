@@ -2,7 +2,7 @@
 """Deterministyczny build paczki arkszept.zip dla edytora Dargoth/Delwing.
 
 Ten sam input -> identyczny SHA-256 bajt w bajt, niezaleznie od maszyny:
-  - stala lista plikow w stalej kolejnosci (index.ts, plugin.json),
+  - stala lista plikow w stalej kolejnosci (THIRD-PARTY-NOTICES.md + zrodla),
   - stale timestampy ZIP (2026-08-21 12:00:00),
   - ZIP_STORED (bez kompresji) -> wynik nie zalezy od wersji zlib,
   - stale atrybuty plikow.
@@ -17,7 +17,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FILES = ["index.ts", "plugin.json", "wire.js"]  # stala kolejnosc, alfabetyczna
+FILES = ["THIRD-PARTY-NOTICES.md", "index.ts", "plugin.json", "wire.js"]  # stala kolejnosc, alfabetyczna
 FIXED_DATE = (2026, 8, 21, 12, 0, 0)
 OUT_DIR = ROOT / "dist"
 OUT_FILE = OUT_DIR / "arkszept.zip"

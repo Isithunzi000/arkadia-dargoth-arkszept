@@ -35,7 +35,7 @@ import {
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "2.6.0";
+const PLUGIN_VERSION = "2.6.1";
 const PLUGIN_BUILD_DATE = "19-09-2026";
 
 const TAG = "arkszept";
