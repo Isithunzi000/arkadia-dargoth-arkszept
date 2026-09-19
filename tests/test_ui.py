@@ -455,9 +455,11 @@ class TestHistoryFlexWins(unittest.TestCase):
         # zeby w oknie 250-500 px zostalo miejsce na historie.
         # F-8 (F-5c): dalsza kompaktja do 2.2 rem - wciaz miesci linie
         # tekstu z paddingiem, a oddaje ~5 px historii na empty state.
+        # F12: 1.6 rem - puste pole trzyma dokladnie 1 linie (rows=1),
+        # autoGrow rozciaga je do max 5 rem dopiero przy pisaniu
         m = re.search(r'"\.sw-textarea\{[^}]*\}"', self.ts)
         self.assertIsNotNone(m, "nie znaleziono reguly .sw-textarea")
-        self.assertIn("min-height:2.2rem", m.group(0))
+        self.assertIn("min-height:1.6rem", m.group(0))
 
     def test_override_after_star_rule(self):
         star = self.ts.find(".sw-root>*{flex:0 0 auto;}")
@@ -499,6 +501,118 @@ class TestHistoryFlexWins(unittest.TestCase):
         m = re.search(r'"\.sw-textarea\{[^}]*\}"', self.ts)
         self.assertIsNotNone(m, "nie znaleziono reguly .sw-textarea")
         self.assertIn("box-sizing:border-box", m.group(0))
+
+
+class TestF12LayoutBudget(unittest.TestCase):
+    """F12 (2026-09-18): budzet pikseli z progami. Pomiar na realnym
+    kliencie (audit-7, v2.2.1): przy domyslnym oknie 640x288 (body
+    ~251.8 px) elementy stale zjadaly ~167.6 px (66.6%), a historia
+    z banerem SAS miala 26.5-38.8 px (jedna ucieta linia). Fala
+    kompresuje elementy stale do ergonomicznych progow (tekst >=11 px,
+    kontrolki paska 28 px, CTA banera 24 px - podloga WCAG 2.2 SC 2.5.8,
+    pozycje menu zostaja 32 px), a historia dostaje reszte flexa.
+    Drugi stopien: .sw-compact ponizej 240 px wysokosci roota."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def test_textarea_autogrow_css(self):
+        # puste pole 1 linia (1.6 rem), autoGrow do max 5 rem
+        m = re.search(r'"\.sw-textarea\{[^}]*\}"', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .sw-textarea")
+        self.assertIn("min-height:1.6rem", m.group(0))
+        self.assertIn("max-height:5rem", m.group(0))
+
+    def test_empty_hosts_no_gaps(self):
+        # puste hosty (np. baner ukryty) nie moga zostawiac szczelin
+        # po gap/padding; zakres: tylko div (textarea tez pasuje do :empty)
+        self.assertIn('".sw-root>div:empty{display:none}"', self.ts)
+
+    def test_controls_28px(self):
+        # kontrolki paska: 28 px (WCAG 2.2 SC 2.5.8 dopuszcza 24 px;
+        # ~8 px zysku dla historii na kazdej kontrolce)
+        m = re.search(r'"\.sw-shield\{[^}]*\}"', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .sw-shield")
+        self.assertIn("width:28px;height:28px", m.group(0))
+        m = re.search(r'"\.sw-menu-btn\{[^}]*\}"', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .sw-menu-btn")
+        self.assertIn("width:28px;height:28px", m.group(0))
+        self.assertIn('".sw-select{height:28px;box-sizing:border-box;}"', self.ts)
+
+    def test_send_button_28px(self):
+        m = re.search(r'"\.sw-btn\{[^}]*\}"', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .sw-btn")
+        self.assertIn("min-height:28px", m.group(0))
+
+    def test_root_budget_tighter(self):
+        # ciaśniejszy budzet roota: gap 0.3->0.25 rem, padding 0.6->0.45 rem
+        m = re.search(r'"\.sw-root\{"[\s\S]{0,400}', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .sw-root")
+        self.assertIn("gap:0.25rem", m.group(0))
+        self.assertIn("padding:0.45rem", m.group(0))
+
+    def test_menu_host_offset_tracks_budget(self):
+        # nakladka menu: top = padding roota 7.2 + pasek 28 + margines 4
+        # = 39.2 px = 2.45 rem (przy 2.7 rem nakladka zostawiala szczeline)
+        m = re.search(r'"\.sw-menu-host\{[^}]*\}"', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .sw-menu-host")
+        self.assertIn("top:2.45rem", m.group(0))
+        self.assertIn("left:0.45rem;right:0.45rem", m.group(0))
+
+    def test_banner_single_line_ellipsis(self):
+        # baner jedna linia: bez zawijania, tekst z ellipsis (46.8 px -> 34 px)
+        m = re.search(r'"\.sw-banner\{[^}]*\}"', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .sw-banner")
+        self.assertIn("flex-wrap:nowrap", m.group(0))
+        self.assertIn("padding:0.25rem 0.5rem", m.group(0))
+        m = re.search(r'"\.sw-banner-text\{[^}]*\}"', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .sw-banner-text")
+        rule = m.group(0)
+        self.assertIn("min-width:0", rule)
+        self.assertIn("white-space:nowrap", rule)
+        self.assertIn("text-overflow:ellipsis", rule)
+
+    def test_banner_cta_compact(self):
+        # CTA banera 24 px (podloga WCAG 2.2 SC 2.5.8) - nie 28 jak pasek
+        m = re.search(r'"\.sw-banner \.sw-btn\{[^}]*\}"', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .sw-banner .sw-btn")
+        self.assertIn("min-height:24px", m.group(0))
+
+    def test_banner_full_text_in_title(self):
+        # ellipsis ucina tekst - pelna tresc musi byc w title (tooltip);
+        # wszystkie 4 galezie renderBanner (desync/oferta/skrzyzowane/SAS)
+        count = self.ts.count("text.title = text.textContent;")
+        self.assertEqual(count, 4, f"text.title = text.textContent x{count}, oczekiwano 4")
+
+    def test_compact_mode_css(self):
+        # drugi stopien kompresji ponizej 240 px wysokosci roota
+        for rule in ['".sw-compact{gap:0.2rem;padding:0.35rem;}"',
+                     '".sw-compact .sw-banner{font-size:11px;}"',
+                     '".sw-compact .sw-textarea{max-height:3.4rem;}"',
+                     '".sw-compact .sw-status{font-size:11px;}"',
+                     '".sw-compact .sw-footer{font-size:10px;}"']:
+            self.assertIn(rule, self.ts, f"brak reguly: {rule}")
+
+    def test_compact_mode_observer(self):
+        # ResizeObserver: border-box (getBoundingClientRect), NIE
+        # contentRect - contentRect nie liczy paddingu, a .sw-compact
+        # zmienia padding -> petla sprzezenia i flapping wokol progu
+        self.assertRegex(self.ts,
+            r'classList\.toggle\("sw-compact", root\.getBoundingClientRect\(\)\.height < 240\)')
+        self.assertNotIn("e.contentRect.height < 240", self.ts)
+
+    def test_textarea_autogrow_js(self):
+        # autoGrow: definicja + 3 wywolania (input + obie sciezki sendText)
+        self.assertIn("function autoGrowTextarea(): void {", self.ts)
+        calls = len(re.findall(r'^\s*autoGrowTextarea\(\);', self.ts, re.M))
+        self.assertEqual(calls, 3, f"wywolania autoGrowTextarea: {calls}, oczekiwano 3")
+
+    def test_textarea_rows_1(self):
+        # domyslne rows=2 Chromium trzyma puste pole na 41.6 px mimo
+        # min-height:1.6rem (min-height to podloga, nie sufit) i psuje
+        # autoGrow (scrollHeight liczy 2 linie)
+        self.assertIn("textarea.rows = 1;", self.ts)
 
 
 class TestSasViewHidesBanner(unittest.TestCase):

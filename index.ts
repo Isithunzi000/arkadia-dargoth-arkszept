@@ -1096,12 +1096,17 @@ const STYLE_CSS =
     // wiersze + baner przekraczaja wysokosc kolumny — root musi wowczas
     // scrollowac (fallback), zamiast pozwalac krawedzi okna ciac zawartosc;
     // mniejszy gap obniza próg wejscia w scroll
-    ".sw-root{" + SW_CSS_VARS + "position:relative;display:flex;flex-direction:column;gap:0.3rem;flex:1 1 auto;min-height:0;min-width:0;box-sizing:border-box;padding:0.6rem;overflow-y:auto;background-color:var(--sw-bg);color:var(--sw-text);}" +
+    // F12: budzet pikseli - gap 0.25/padding 0.45 rem oddaja ~12 px historii
+    ".sw-root{" + SW_CSS_VARS + "position:relative;display:flex;flex-direction:column;gap:0.25rem;flex:1 1 auto;min-height:0;min-width:0;box-sizing:border-box;padding:0.45rem;overflow-y:auto;background-color:var(--sw-bg);color:var(--sw-text);}" +
     // F-1b: menu jako nakladka pod paskiem kontaktu (dropdown), nie wiersz
     // w ukladzie — przy domyslnej wysokosci okna (288 px) wersja w-flow
     // ucinala "Usun parowanie" i chowala "Pomoc"; nakladka kryje historie
     // i przy braku miejsca scrolluje wewnetrznie zamiast ucinac pozycje
-    ".sw-menu-host{position:absolute;top:2.7rem;left:0.6rem;right:0.6rem;bottom:0.3rem;z-index:30;pointer-events:none;}" +
+    // F12: top = padding 7.2 px + pasek 28 px + margines 4 px = 2.45 rem
+    ".sw-menu-host{position:absolute;top:2.45rem;left:0.45rem;right:0.45rem;bottom:0.3rem;z-index:30;pointer-events:none;}" +
+    // F12: puste hosty (ukryty baner, nieaktywny inline) nie zostawiaja
+    // szczelin po gap; zakres: div - textarea tez pasuje do :empty
+    ".sw-root>div:empty{display:none}" +
     ".sw-root>*{flex:0 0 auto;}" +
     // The client mounts plugin content via a display:contents portal and two
     // unstyled wrapper divs, so its content-fill rule never reaches our body and
@@ -1115,13 +1120,18 @@ const STYLE_CSS =
     ".sw-input::placeholder,.sw-textarea::placeholder{color:var(--sw-text-dim);}" +
     ".sw-input:focus,.sw-select:focus,.sw-textarea:focus{border-color:var(--sw-accent);outline:none;}" +
     ".sw-select option{background-color:var(--sw-surface);color:var(--sw-text);}" +
+    // F12: select paska na 28 px jak reszta kontrolek (budzet pikseli)
+    ".sw-select{height:28px;box-sizing:border-box;}" +
     // F-1: kompaktowe pole tekstowe (2.5 rem), zeby w niskim oknie zostalo
     // miejsce na historie; uzytkownik moze je rozciagnac (resize:vertical).
     // F11: border-box - min-height obejmuje padding i border (content-box
     // dawal realne ~47 px zamiast ~35 px i zabieral miejsce rzedowi wysylki)
-    ".sw-textarea{resize:vertical;min-height:2.2rem;overflow-y:auto;font-family:inherit;box-sizing:border-box;}" +
+    // F12: autoGrow - puste pole 1 linia (1.6 rem, rows=1), rosnie do 5 rem
+    // przy pisaniu; po wyslaniu wraca do 1 linii
+    ".sw-textarea{resize:vertical;min-height:1.6rem;max-height:5rem;overflow-y:auto;font-family:inherit;box-sizing:border-box;}" +
     // CTA: tekst bg na akcencie (kontrast 7.49)
-    ".sw-btn{padding:0.3rem 0.75rem;border:none;border-radius:0.25rem;background-color:var(--sw-accent);color:var(--sw-bg);cursor:pointer;font-size:13px;font-weight:500;min-height:32px;}" +
+    // F12: 28 px (podloga WCAG 2.2 SC 2.5.8 to 24 px) - budzet pikseli
+    ".sw-btn{padding:0.3rem 0.75rem;border:none;border-radius:0.25rem;background-color:var(--sw-accent);color:var(--sw-bg);cursor:pointer;font-size:13px;font-weight:500;min-height:28px;}" +
     ".sw-btn:hover:not(:disabled){filter:brightness(0.92);}" +
     ".sw-btn:disabled{opacity:0.5;cursor:default;}" +
     // destrukcyjny: danger WYLACZNIE na tle bg (4.57; na surface byloby 4.12)
@@ -1187,7 +1197,7 @@ const STYLE_CSS =
     ".sw-c-info{color:var(--sw-accent);}" +
     ".sw-ic{width:16px;height:16px;display:inline-block;vertical-align:text-bottom;}" +
     // tarcza stanu w naglowku (UI-v2 par. 3): ikona + tooltip, nigdy sam kolor
-    ".sw-shield{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0.25rem;border:1px solid transparent;border-radius:0.25rem;background:none;cursor:pointer;box-sizing:border-box;}" +
+    ".sw-shield{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0.25rem;border:1px solid transparent;border-radius:0.25rem;background:none;cursor:pointer;box-sizing:border-box;}" +
     ".sw-shield:hover{background-color:var(--sw-surface-2);}" +
     ".sw-shield .sw-ic{width:20px;height:20px;}" +
     ".sw-shield-dim{color:var(--sw-text-dim);}" +
@@ -1200,13 +1210,16 @@ const STYLE_CSS =
     // CTA widoku SAS: przyklejone do dolu scrollportu historii (F-6)
     ".sw-sasview .sw-btn{position:sticky;bottom:0.4rem;}" +
     // baner warunkowy (par. 1 strefa 2): pelna szerokosc; desync = amber
-    ".sw-banner{display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;border:1px solid var(--sw-border);border-radius:0.25rem;background-color:var(--sw-surface-2);padding:0.4rem 0.6rem;font-size:12px;color:var(--sw-text);}" +
+    // F12: baner jedna linia (~34 px zamiast 46.8) - nowrap + ellipsis,
+    // pelny tekst w title; CTA 24 px (podloga WCAG 2.2 SC 2.5.8)
+    ".sw-banner{display:flex;align-items:center;gap:0.5rem;flex-wrap:nowrap;border:1px solid var(--sw-border);border-radius:0.25rem;background-color:var(--sw-surface-2);padding:0.25rem 0.5rem;font-size:12px;color:var(--sw-text);}" +
     ".sw-banner-warn{border-color:var(--sw-accent);border-left-width:3px;}" +
-    ".sw-banner-text{flex:1 1 10rem;min-width:10rem;}" +
+    ".sw-banner-text{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}" +
+    ".sw-banner .sw-btn{min-height:24px;padding:0.15rem 0.5rem;font-size:12px;flex:0 0 auto;}" +
     ".sw-banner .sw-ic{width:16px;height:16px;color:var(--sw-accent);flex:0 0 auto;}" +
     // menu trojkropkowe (par. 1): jedyne zrodlo akcji; tlo bg trzyma kontrast
     // danger (na surface-2 bylby <4.5)
-    ".sw-menu-btn{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0.25rem;border:1px solid transparent;border-radius:0.25rem;background:none;color:var(--sw-text);cursor:pointer;box-sizing:border-box;}" +
+    ".sw-menu-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0.25rem;border:1px solid transparent;border-radius:0.25rem;background:none;color:var(--sw-text);cursor:pointer;box-sizing:border-box;}" +
     ".sw-menu-btn:hover{background-color:var(--sw-surface-2);}" +
     ".sw-menu-btn .sw-ic{width:20px;height:20px;}" +
     // F-1b: nakladka kryje historie; gdy okno jest za niskie na wszystkie
@@ -1258,7 +1271,14 @@ const STYLE_CSS =
     ".sw-msg-confirm{display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap;padding:0.2rem 0;}" +
     ".sw-msg-confirm .sw-btn{min-height:28px;font-size:12px;}" +
     // dostepnosc (par. 9): fokus klawiatury zawsze widoczny
-    ".sw-root :focus-visible{outline:2px solid var(--sw-accent);outline-offset:1px;}";
+    ".sw-root :focus-visible{outline:2px solid var(--sw-accent);outline-offset:1px;}" +
+    // F12: drugi stopien kompresji ponizej 240 px wysokosci roota
+    // (ResizeObserver, border-box) - tekst >=11 px, textarea max 3.4 rem
+    ".sw-compact{gap:0.2rem;padding:0.35rem;}" +
+    ".sw-compact .sw-banner{font-size:11px;}" +
+    ".sw-compact .sw-textarea{max-height:3.4rem;}" +
+    ".sw-compact .sw-status{font-size:11px;}" +
+    ".sw-compact .sw-footer{font-size:10px;}";
 
 function injectStyle(): void {
     try {
@@ -1852,6 +1872,7 @@ function renderBanner(): void {
         banner.innerHTML = swIcon("shield-exclaim");
         text.textContent =
             "Nie można odszyfrować wiadomości — klucze obu stron się rozminęły. Kliknij „Napraw szyfrowanie” i sparuj ponownie.";
+        text.title = text.textContent;
         banner.appendChild(text);
         const cta = makeButton(
             "sw-btn",
@@ -1871,6 +1892,7 @@ function renderBanner(): void {
             banner.className = "sw-banner sw-banner-warn";
             text.textContent =
                 "Oferta parowania: " + c.name + " — zaakceptuj, aby ustalić szyfrowane połączenie.";
+            text.title = text.textContent;
             banner.appendChild(text);
             const cta = makeButton("sw-btn", "Akceptuj", "Akceptuj otrzymaną ofertę parowania");
             cta.addEventListener("click", () => {
@@ -1881,6 +1903,7 @@ function renderBanner(): void {
             // skrzyzowane oferty u strony LO: tylko info, bez CTA
             banner.className = "sw-banner";
             text.textContent = "Obie strony wysłały ofertę naraz — poczekaj, aż rozmówca zaakceptuje Twoją.";
+            text.title = text.textContent;
             banner.appendChild(text);
         }
         ui.bannerHost.appendChild(banner);
@@ -1890,6 +1913,7 @@ function renderBanner(): void {
     if (m.state === "sparowany" && m.session.active && !m.verified && c.encryptOut) {
         banner.className = "sw-banner";
         text.textContent = "Kod bezpieczeństwa do sprawdzenia — porównaj go z rozmówcą poza grą.";
+        text.title = text.textContent;
         banner.appendChild(text);
         const cta = makeButton("sw-btn", "Zweryfikuj", "Otwiera widok kodu bezpieczeństwa");
         cta.addEventListener("click", () => {
@@ -2684,6 +2708,15 @@ async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
 // Sending text (from the plugin window)
 // ---------------------------------------------------------------------------
 
+// F12: autoGrow - pole rosnie z trescia do max-height (5 rem / 3.4 rem
+// w compact); "auto" najpierw, zeby scrollHeight liczyl sie od 1 linii
+function autoGrowTextarea(): void {
+    if (!ui) return;
+    const ta = ui.textarea;
+    ta.style.height = "auto";
+    ta.style.height = ta.scrollHeight + "px";
+}
+
 async function sendText(): Promise<void> {
     if (!apiRef || !ui || activeContactName === null) return;
     const c = contacts.get(activeContactName);
@@ -2711,6 +2744,7 @@ async function sendText(): Promise<void> {
             renderNewBelow();
             renderContactsSelect();
             ui.textarea.value = "";
+            autoGrowTextarea();
         }
         setStatus("", "info");
         return;
@@ -2797,6 +2831,7 @@ async function sendText(): Promise<void> {
         renderNewBelow();
         renderContactsSelect();
         ui.textarea.value = "";
+        autoGrowTextarea();
     }
     setStatus("", "info");
 }
@@ -2884,6 +2919,10 @@ function buildContent(): HTMLElement {
     const textarea = document.createElement("textarea");
     textarea.className = "sw-textarea";
     textarea.placeholder = "Treść szeptu";
+    // F12: rows=1 - domyslne rows=2 Chromium trzyma puste pole na ~41.6 px
+    // mimo min-height:1.6rem (min-height to podloga, nie sufit) i psuje
+    // autoGrow (scrollHeight liczylby 2 linie na pustym polu)
+    textarea.rows = 1;
 
     // Row 5: send controls
     const sendRow = document.createElement("div");
@@ -2946,6 +2985,18 @@ function buildContent(): HTMLElement {
     root.appendChild(sendRow);
     root.appendChild(bottomRow);
 
+    // F12: drugi stopien kompresji ponizej 240 px wysokosci roota.
+    // Pomiar border-box (getBoundingClientRect), NIE contentRect z entry:
+    // contentRect nie liczy paddingu, a .sw-compact zmienia padding roota,
+    // wiec pomiar contentRect oscylowalby wokol progu (petla sprzezenia:
+    // ON zmniejsza padding -> pomiar rosnie -> OFF -> ... -> flapping,
+    // "element is not stable" w e2e)
+    if (typeof ResizeObserver !== "undefined") {
+        new ResizeObserver(() => {
+            root.classList.toggle("sw-compact", root.getBoundingClientRect().height < 240);
+        }).observe(root);
+    }
+
     ui = {
         root: root,
         unreadLead: unreadLead,
@@ -2980,6 +3031,10 @@ function buildContent(): HTMLElement {
         if (!ui) return;
         scrollHistoryToBottom();
         onHistoryScroll();
+    });
+
+    textarea.addEventListener("input", () => {
+        autoGrowTextarea();
     });
 
     textarea.addEventListener("keydown", (ev: KeyboardEvent) => {
