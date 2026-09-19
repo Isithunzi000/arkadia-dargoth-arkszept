@@ -1182,12 +1182,16 @@ odrzucana (twarda cesura, pkt. 0).
     3,1 s mowy); **dekoder WASM bajt-w-bajt identyczny**. Zmierzony
     strumień: śr. 5,46 kb/s → 2,5 s ≈ 1 700 B payloadu (budżet
     2 305 B — margines ~600 B). Złoty wektor `op6_wasm.bit`
-    zachowany do TV-V1. Pozostaje do fali implementacyjnej:
-    minimalny moduł enc+dec (~500–700 KB) + własny demuxer WebM
-    (~100 linii) — czysta inżynieria, bez ryzyka badawczego.
-    Artefakty i pełna receptura budowy (haczyki: codebooki
-    generować natywnie, `-sNODERAWFS=1`, `OPUS_BUILD_PROGRAMS=ON`):
-    `docs/arkszept-wasm/` (binaria + README).
+    zachowany do TV-V1. **Domknięte 2026-09-19:** minimalny
+    moduł enc+dec zbudowany — `arkszept_opus.wasm` 344 854 B + glue
+    ESM (poniżej szacunku 500–700 KB) + własny muxer/demuxer WebM
+    (`webm.js`). Enkoder i dekoder modułu bajt-w-bajt zgodne z
+    `opus_demo.wasm` (155/155 pakietow; dekodowanie `op6_wasm.bit`
+    identyczne); muxowany WebM dekodowany przez `decodeAudioData`
+    Chromium 151 i ffmpeg (pre-skip 312 przycinany); demuxer czyta
+    WebM z MediaRecordera (pakiety 60–70 ms → cap dekodera 5760
+    próbek). Artefakty i receptura: `docs/arkszept-wasm/`
+    (`opus-modul/` + README).
 
 ---
 

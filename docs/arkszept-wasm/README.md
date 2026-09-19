@@ -13,6 +13,10 @@ Zbudowane i zweryfikowane 2026-09-19. Wersja zapasowa w repo; docelowo te binari
 | `libopus/opus_demo.js` | 69 021 B | glue Emscripten do opus_demo |
 | `wektory/wasm_*.c2` | 315–1247 B | złote wektory enkodera Codec2 (WASM, byte-identyczne z native) — do TV-V1 |
 | `wektory/op6_wasm.bit` | 3 377 B | złoty wektor Opus 6 kbps voip 48k mono, 3,1 s mowy (WASM == native) |
+| `opus-modul/arkszept_opus.wasm` | 344 854 B | **docelowy modul Opus enc+dec dla plugina** (Safari i kazda przegladarka bez MediaRecorder-Opus) |
+| `opus-modul/arkszept_opus.js` | 9 776 B | glue Emscripten (ESM, `createArkszeptOpus`), srodowiska web/worker/node |
+| `opus-modul/webm.js` | ~7 KB | wlasny muxer/demuxer WebM (codec_id 4 na drucie) |
+| `opus-modul/vos_opus.c` | ~2 KB | zrodlo modulu (receptura ponizej) |
 
 ## Zweryfikowane fakty (dowody)
 
@@ -20,7 +24,9 @@ Zbudowane i zweryfikowane 2026-09-19. Wersja zapasowa w repo; docelowo te binari
 - **Codec2 dekoder WASM vs native:** różnice max ±1–2 LSB (niesłyszalne) — wektory dekodera liczyć z WASM albo tolerancja ±2.
 - **libopus enkoder WASM == native bajt w bajt** (`opus_demo -e voip 48000 1 6000`): bitstream 3 377 B identyczny.
 - **libopus dekoder WASM == native bajt w bajt** (`opus_demo -d`).
-- **Opus 6 kbps VBR zmierzony:** średnio 5,46 kb/s → 3,1 s mowy = ~2 117 B payloadu (+8 B/ramka overheadu opus_demo). Budżet ramki VoS = 2 306 B → mieści się z zapasem; drabinka Opus ≤2,5 s ma ~600 B marginesu.
+- **Opus 6 kbps VBR zmierzony:** średnio 5,46 kb/s → 3,1 s mowy = ~2 117 B payloadu (+8 B/ramka overheadu opus_demo). Budżet ramki VoS = 2 305 B (korekta v1.1 specu) → mieści się z zapasem; drabinka Opus ≤2,5 s ma ~600 B marginesu.
+- **Modul `arkszept_opus` (2026-09-19): enkoder bajt-w-bajt identyczny z `opus_demo.wasm`** (155/155 pakietow, ten sam PCM wejsciowy); **dekoder bajt-w-bajt identyczny** (`opus_decode24` + konwersja s16 jak opus_demo; dekodowanie złotego `op6_wasm.bit` = 299 520 B PCM identyczne z referencja).
+- **WebM muxer zaakceptowany przez Chromium 151 `decodeAudioData`** (duration 3,09 s po odjeciu pre-skip 312, mono 48 kHz) i przez ffmpeg (trim pre-skip zgodny). **Demuxer czyta WebM z MediaRecordera** (pakiety 60–70 ms — dekoder wołać z cap 5760 probek!) → dekodowanie WASM poprawne (RMS sygnalu realnego). Roundtrip mux→demux bajt-w-bajt. Haczyk: WebM TrackType **2 = audio** (1 = video — ffmpeg/Chrome odrzucaja tor bez komunikatu).
 
 ## Receptura budowy (powtarzalna)
 
@@ -39,5 +45,19 @@ PATH: `export PATH=$EMSDK:$EMSDK/upstream/emscripten:$EMSDK/node/<wersja>/bin:$P
 2. `cmake -S . -B build-native -DOPUS_BUILD_PROGRAMS=ON` (programy domyślnie OFF) → `opus_demo`
 3. `mkdir build-wasm && cd build-wasm && emcmake cmake .. -DOPUS_BUILD_PROGRAMS=ON -DCMAKE_EXE_LINKER_FLAGS="-sNODERAWFS=1"` → `libopus.a`, `opus_demo.wasm/.js`
 
-### Docelowy moduł dla plugina (fala implementacyjna)
-Własny `vos_opus.c`: `opus_encoder_create(48000,1,OPUS_APPLICATION_VOIP)` + `opus_encoder_ctl(OPUS_SET_BITRATE(6000), OPUS_SET_VBR(1))` + `opus_encode` po 960 próbek (20 ms), dekoder analogicznie. Linkować z `libopus.a`. Własny minimalny WebM muxer/demuxer wg specu §16. Oczekiwany rozmiar modułu: ~500–700 KB.
+### Moduł `arkszept_opus` (docelowy dla plugina) — ZBUDOWANY 2026-09-19
+`opus-modul/vos_opus.c`: `opus_encoder_create(48000,1,OPUS_APPLICATION_VOIP)` + `OPUS_SET_BITRATE(6000)` + `OPUS_SET_VBR(1)` + `opus_encode` po 960 próbek (20 ms); dekoder `opus_decode24` + konwersja s16 identyczna jak w opus_demo (clamp ±0x7fff00, +128>>8). Rozmiar: **344 854 B wasm + 9 776 B glue** (ponizej szacunku 500–700 KB — linkuje tylko uzywane obiekty z libopus.a).
+
+Budowa (emsdk 6.0.9, aktywowane):
+```
+emcc -O2 vos_opus.c libopus.a -I<opus>/include -o arkszept_opus.js \
+  -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createArkszeptOpus \
+  -sEXPORTED_FUNCTIONS=_vos_enc_create,_vos_enc_lookahead,_vos_enc_encode,_vos_enc_destroy,_vos_dec_create,_vos_dec_decode,_vos_dec_destroy,_malloc,_free \
+  "-sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAP16" \
+  -sALLOW_MEMORY_GROWTH=1 -sENVIRONMENT=web,worker,node -sFILESYSTEM=0
+```
+API (po `await createArkszeptOpus()`): `_vos_enc_create()` → enc; `_vos_enc_encode(enc, pcmPtr, outPtr, cap)` → len pakietu (pcmPtr = 960 probek s16); `_vos_dec_create()` → dec; `_vos_dec_decode(dec, pktPtr, len, outPtr, 5760)` → probki s16 (cap 5760 — pakiety z MediaRecordera maja po 60–70 ms); `_vos_enc_lookahead(enc)` = 312 (pre-skip do WebM); `_malloc/_free` po stronie JS, pamiec przez `M.HEAPU8/HEAP16` (uwaga: kopiowac bajty od razu, widoki na HEAP sa nadpisywane).
+
+`webm.js`: `muxOpusWebM(packets: Uint8Array[]) → Uint8Array` (OpusHead pre-skip 312, CodecDelay 6,5 ms, SeekPreRoll 80 ms, timestampy 20 ms/ramka); `demuxOpusWebM(bytes) → {packets, timestampsMs, preSkip}` (obsluguje unknown-size Segmenty z MediaRecordera, odrzuca lace'owanie).
+
+Licencja: libopus = BSD-3-Clause (Xiph.Org) — NOTICE do paczki plugina obok LGPL Codec2.
