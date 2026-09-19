@@ -281,3 +281,9 @@ test("noticeTelepathyEcho: Telepatia do X tajemniczą wiadomość", async () => 
     assert.equal(noticeTelepathyEcho("Vensona"), "Telepatia do Vensona: tajemnicza wiadomość");
     assert.equal(noticeTelepathyEcho("adama"), "Telepatia do adama: tajemnicza wiadomość");
 });
+
+test("noticeTelepathyInvalid: niezgodna wiadomość zignorowana", async () => {
+    const { noticeTelepathyInvalid } = await import("../wire.js");
+    assert.equal(noticeTelepathyInvalid("Ala"), "Telepatia od Ala: niezgodna wiadomość (zignorowano)");
+    assert.equal(noticeTelepathyInvalid("bob"), "Telepatia od bob: niezgodna wiadomość (zignorowano)");
+});

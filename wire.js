@@ -327,6 +327,18 @@ export function noticeTelepathyEcho(genitive) {
 }
 
 /**
+ * Notka przy odrzuceniu ramki telepatii z partCount > TELEPATHY_MAX_LINES
+ * (obrona nosnika: telepatia niesie wylacznie przekazy 1-2 linie; wiecej
+ * linii = podrobiony albo uszkodzony przekaz). Bez tresci ani struktury
+ * szyfrogramu.
+ * @param {string} sender mianownik nadawcy
+ * @returns {string}
+ */
+export function noticeTelepathyInvalid(sender) {
+    return "Telepatia od " + String(sender) + ": niezgodna wiadomość (zignorowano)";
+}
+
+/**
  * Zbior identyfikatorow z TTL: wpis wygasa po ttlMs. Czysta maszyna stanu
  * (timery wstrzykiwane). Do tlumienia powtornych ech fragmentow jednej
  * wiadomosci - notka drukowana tylko za pierwszym echem.

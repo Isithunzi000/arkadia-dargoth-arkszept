@@ -1,6 +1,6 @@
 # ArkSzept v1 — protokół szyfrowanych rozmów w Arkadii (ToS + VoS)
 
-Wersja dokumentu: 1.3 (2026-09-19)
+Wersja dokumentu: 1.4 (2026-09-20)
 Status: zacommitowany i zamrożony — repo `arkadia-dargoth-arkszept`,
 plik `docs/ARKSZEPT-v1.md`. Zmiany v1.1 (2026-09-19): wektory TV-6a/6b
 przeliczone i wpisane; korekta narzutu w budżetach 15.3/16.1 (tag GCM
@@ -16,7 +16,12 @@ zweryfikowana na żywej grze — `pomysl do` (nie `w myslach do`);
 znalezione echo telepatii `Myslisz do X: ...` (dostarczenie sledzone
 jak szept, fallback „wysłano" wygaszony); błędy telepatii „Wydaje
 sie, ze nikt cie nie uslyszal." i „Pomysl sobie [co] ?" w oknie 3 s;
-linia wygasniecia euforii jako status info — pkt. 19.
+linia wygasniecia euforii jako status info — pkt. 19. Zmiany v1.4
+(2026-09-20): reguły nośnika telepatia — przekaz telepatyczny ma
+limit linii jak przekaz szeptu (fakt z gry); ToS po telepatii
+twardo ≤ 2 linie (bufor), parowanie wyłącznie szeptem, obrona
+odbiorcy (partCount > 2 ignorowane), IoS i multicast zakazane na
+telepatii — pkt. 19.
 
 ## 0. Nazewnictwo i historia
 
@@ -1287,6 +1292,37 @@ Nośnik telepatii:
   zamyka sie w sobie.` — linia asynchroniczna, NIE jest odpowiedzią
   na wysyłkę: zostaje na ekranie, pendingi nietknięte, tylko status
   informacyjny „Telepatia wygasła...".
+
+Limity przekazu telepatii (v1.4, twarde):
+
+- **Przekaz telepatyczny ma limit linii jak przekaz szeptu** (fakt
+  z gry: w jednym przekazie mieszczą się ok. 3 linie; zasób
+  odnawia się sam — plugin nie modeluje many ani czasu, wysyłka
+  jest binarna: poszło (echo) albo błąd (niedostarczono)).
+- **ToS po telepatii: twardo ≤ 2 linie na wiadomość** (bufor
+  bezpieczeństwa pod limit gry). Nadawca liczy ramki PRZED
+  wysyłką; przekroczenie = odrzut bez wysyłania czegokolwiek,
+  status „Za długie na telepatię — skróć tekst albo przełącz
+  nośnik na szept". Limit liczony na ramkach szyfrogramu, nie na
+  znakach plaintextu.
+- **Obrona odbiorcy**: ramka przybyła telepatią z partCount > 2
+  jest ignorowana z notką „Telepatia od X: niezgodna wiadomość
+  (zignorowano)" — zero reassembly, zero treści i struktury
+  szyfrogramu w notce. Szept pozostaje bez capu (partCount ≤ 1023
+  jak w pkt. 4).
+- **Parowanie wyłącznie szeptem** (osoba na lokacji): oferta i
+  akceptacja idą `szepnij` niezależnie od nośnika ustawionego na
+  kontakcie; gating pairingu wymaga celownika. Telepatia nigdy nie
+  niesie ramek parowania.
+- **VoS po telepatii dozwolony** (ramka VOICE ma zawsze
+  partCount = 1, pkt. 16.3 — mieści się w przekazie; jedna
+  głosówka = jeden przekaz).
+- **IoS zakazany na telepatii** (obraz to 2–6 linii, pkt. 15.3 —
+  ponad przekaz): kontrolka obrazu przy nośniku telepatia
+  wyszarzona; ramka IMAGE przybyła telepatią = błąd protokołu
+  (ignoruj + nota), symetrycznie z obroną partCount.
+- **Multicast zakazany na telepatii** — telepatia jest ściśle 1:1;
+  multicast pozostaje wyłącznie na szepcie.
 - Wzorzec `W twym umysle dzwieczy (jego|jej) glos: ...` (anonimowy,
   prawdopodobnie kanał MG→gracz) jest świadomie ignorowany — nie
   niesie nadawcy, więc nie może być nośnikiem ramek protokołu.
@@ -1300,6 +1336,8 @@ Nośnik telepatii:
 entropię, kontrakt adaptera, klucze storage, macierz stanów,
 zachowanie linii, moduły ToS + VoS + IoS, wektory (TV-6a/6b
 przeliczone), formy imienia i nośnik telepatii (v1.2), komendę
-`pomysl do`, echo i błędy telepatii oraz linię euforii (v1.3).
+`pomysl do`, echo i błędy telepatii oraz linię euforii (v1.3),
+limity przekazu telepatii: cap ToS 2 linie, parowanie szeptem,
+obronę odbiorcy, zakaz IoS i multicastu na telepatii (v1.4).
 Projekt UI: docs/UI-v2.md + sekcje Szeptofon i IoS (do dopisania
 w UI-v3 przy fali F3).*

@@ -22,6 +22,7 @@ import {
     noticeIncoming,
     noticeTelepathy,
     noticeTelepathyEcho,
+    noticeTelepathyInvalid,
     parseFrame2,
     pushCapped,
     sasFromFp8,
@@ -34,7 +35,7 @@ import {
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "2.5.0";
+const PLUGIN_VERSION = "2.6.0";
 const PLUGIN_BUILD_DATE = "19-09-2026";
 
 const TAG = "arkszept";
@@ -100,6 +101,11 @@ type StatusKind = "error" | "success" | "info";
 type SendStatus = "pending" | "delivered" | "failed";
 // nosnik wychodzacy per kontakt; telepatia wymaga master toggle ON
 type Bearer = "szept" | "telepatia";
+// telepatia: twardy cap linii na jeden przekaz (decyzja ownera
+// 2026-09-20). Gra ogranicza przekaz telepatyczny do ~3 linii; plugin
+// trzyma 2 jako bufor bezpieczenstwa. Dotyczy wysylki (odrzut przed
+// drutem) i odbioru (partCount > cap = ignor + notka).
+const TELEPATHY_MAX_LINES = 2;
 
 type HistoryEntry = {
     ts: number;
@@ -639,15 +645,23 @@ function gateForms(c: Contact, bearer: Bearer, what: string): boolean {
 async function sendFrameLines(
     c: Contact,
     frame: Uint8Array,
-    msgId: string
+    msgId: string,
+    forceBearer?: Bearer
 ): Promise<{ ok: boolean; reason?: string }> {
     if (!apiRef) return { ok: false, reason: "Błąd wysyłki" };
-    const bearer = bearerOf(c);
+    // forceBearer: parowanie idzie zawsze szeptem (osoba na lokacji),
+    // niezaleznie od nosnika ustawionego na kontakcie
+    const bearer = forceBearer || bearerOf(c);
     let lines: string[];
     try {
         lines = armorPayload(frame, msgId);
     } catch {
         return { ok: false, reason: "Wiadomość za długa" };
+    }
+    // telepatia: cap TELEPATHY_MAX_LINES linii na przekaz; odrzut przed
+    // drutem (zero ramek wyslanych), uzytkownik skraca albo zmienia nosnik
+    if (bearer === "telepatia" && lines.length > TELEPATHY_MAX_LINES) {
+        return { ok: false, reason: "Za długie na telepatię — skróć tekst albo przełącz nośnik na szept" };
     }
     try {
         for (const line of lines) {
@@ -980,6 +994,14 @@ function ingestIncomingLine(
         }
         // marker, ale zdeformowany - szyfrogram nigdy na ekran ani do logow
         if (hdr.kind !== "ok") return null;
+
+        // obrona nosnika: telepatia niesie wylacznie przekazy 1-2 linie
+        // (cap nadawcy TELEPATHY_MAX_LINES); partCount ponad cap = ramka
+        // podrobiona albo uszkodzona - ignorujemy z notka, zero reassembly
+        if (bearer === "telepatia" && hdr.partCount > TELEPATHY_MAX_LINES) {
+            printGame(noticeTelepathyInvalid(trimEdges(senderRaw)));
+            return null;
+        }
 
         const rec: LineRecord = {
             sender: trimEdges(senderRaw),
@@ -2509,7 +2531,9 @@ async function doPairClick(): Promise<void> {
     if (!apiRef) return;
     const c = activeContact();
     if (!c) return;
-    if (!gateForms(c, bearerOf(c), "parowanie")) return;
+    // parowanie wylacznie szeptem (osoba na lokacji) - wymaga celownika,
+    // nawet gdy kontakt ma ustawiony nosnik telepatia
+    if (!gateForms(c, "szept", "parowanie")) return;
     if (!hasSubtle()) {
         setStatus("Brak dostępnego szyfrowania w przeglądarce", "error");
         return;
@@ -2526,7 +2550,7 @@ async function doPairClick(): Promise<void> {
             return;
         }
         controlEcho.register("AAA", { kind: "pair-offer", contactName: c.name });
-        const r = await sendFrameLines(c, frame, "AAA");
+        const r = await sendFrameLines(c, frame, "AAA", "szept");
         if (!r.ok) {
             setStatus(r.reason || "Błąd wysyłki", "error");
             return;
@@ -2548,7 +2572,8 @@ async function doAcceptClick(): Promise<void> {
     if (!apiRef) return;
     const c = activeContact();
     if (!c) return;
-    if (!gateForms(c, bearerOf(c), "parowanie")) return;
+    // akceptacja parowania tez szeptem - symetrycznie z oferta
+    if (!gateForms(c, "szept", "parowanie")) return;
     if (!hasSubtle()) {
         setStatus("Brak dostępnego szyfrowania w przeglądarce", "error");
         return;
@@ -2569,7 +2594,7 @@ async function doAcceptClick(): Promise<void> {
             return;
         }
         controlEcho.register("AAA", { kind: "pair-accept", contactName: c.name });
-        const sent = await sendFrameLines(c, r.frame, "AAA");
+        const sent = await sendFrameLines(c, r.frame, "AAA", "szept");
         if (!sent.ok) {
             setStatus(sent.reason || "Błąd wysyłki", "error");
             return;
