@@ -1,8 +1,13 @@
 # ArkSzept v1 — protokół szyfrowanych rozmów w Arkadii (ToS + VoS)
 
-Wersja dokumentu: 1.0-draft (2026-09-18)
-Status: szkic przygotowawczy — NIE zacommitowany (repo zajęte inną falą;
-docelowy plik: `docs/ARKSZEPT-v1.md` w repo `arkadia-dargoth-arkszept`)
+Wersja dokumentu: 1.1 (2026-09-19)
+Status: zacommitowany i zamrożony — repo `arkadia-dargoth-arkszept`,
+plik `docs/ARKSZEPT-v1.md`. Zmiany v1.1 (2026-09-19): wektory TV-6a/6b
+przeliczone i wpisane; korekta narzutu w budżetach 15.3/16.1 (tag GCM
+raz na wiadomość + bajt typu MSG); multicast z doborem kodeka per
+odbiorca (decyzja 26); bramka checkbox-OFF dla VoS/IoS (decyzja 27);
+cooldown IoS persistowany z clampami (decyzja 28); klucze storage
+nazwane (pkt. 12); wpis historii dla niekompletnego obrazu (L6/15.6).
 
 ## 0. Nazewnictwo i historia
 
@@ -353,6 +358,23 @@ kierunkowe (albo shared + wyprowadzanie na starcie), send_counter,
 recv_counter, stan, flaga zweryfikowania, **caps rozmówcy (1B)**,
 oczekujące oferty (pub, priv, ≤8). Per instalacja: stan puli entropii.
 
+Klucze storage (Dargoth, localStorage — prefiks `arkszept.`):
+
+- `arkszept.contacts` — mapa kontaktów: pub rozmówcy, ctx, klucze
+  kierunkowe, liczniki, stan, flaga zweryfikowania, caps (1 B),
+  oczekujące oferty. Bez wersji w nazwie (kontakty przetrwają bump
+  protokołu); wersjonowanie ewentualnie polem rekordu.
+- `arkszept.enter_sends` — preferencja „Enter wysyła" (UI,
+  niezależna od wersji protokołu).
+- `arkszept.v3.machine` — stan maszyny protokołu v3.
+- `arkszept.v3.entropy` — stan puli entropii (pkt. 8).
+- `arkszept.v3.ios.cooldown` — timestamp ostatniej wysyłki IMAGE
+  (cooldown I2, pkt. 15.3; decyzja 28).
+
+Konwencja nazw: preferencje i kontakty bez wersji w kluczu, stan
+protokołu z wersją (`v3.`) — przyszły bump czyści selektywnie, bez
+ruszania kontaktów ani preferencji.
+
 Zasady (twarde):
 
 - zapis przed każdą wysyłką (licznik); po każdej akceptacji
@@ -411,7 +433,13 @@ WIRE-v2. Zebrane dla kompletności:
   w odróżnieniu od VoS (pkt. 16.3).
 - Zachowanie linii: L1–L11 + D1–D4 (pkt. 17).
 - Checkbox „Szyfruj szepty" per kontakt (L10) dotyczy wyłącznie ToS;
-  VoS nie ma wariantu jawnego (głos zawsze przez tunel, caps-gate).
+  VoS i IoS nie mają wariantu jawnego (głos i obraz zawsze przez
+  tunel, caps-gate). Kontakt z checkbox-OFF: kontrolki Szeptofona i
+  „Załącz obraz" pozostają klikalne, ale klik otwiera prompt
+  (decyzja 27): „Głosówki i obrazy działają tylko z włączonym
+  szyfrowaniem. Włączyć szyfrowanie dla tego kontaktu?" —
+  [Włącz i kontynuuj] (checkbox ON + kontynuacja akcji) /
+  [Anuluj] (bez zmian).
 
 ## 15. Moduł IoS (Image over Szept)
 
@@ -443,28 +471,39 @@ image_bytes(reszta)
 
 Pomiary na prawdziwym screenshocie klienta Arkadii z telefonu
 (1080×2408, ciemne UI z tekstem), kodeki AVIF (libavif) i WebP,
-linia 2335 B (pkt. 4), narzut: 16 B tagu GCM × linia + ~7 B nagłówka
-IMAGE na wiadomość. **Twardy budżet: 6 linii = ~13,9 KB** (cap
-linii — decyzja ownera 2026-09-18; pojemność przeliczona 2026-09-19
-po wzroście CHUNK_SIZE do 3736).
+linia 2335 B (pkt. 4). Narzut liczony **raz na wiadomość** (korekta
+v1.1 — wcześniejszy szkic błędnie mnożył tag GCM × linia i pomijał
+nagłówek MSG): ramka MSG [typ 1 B + licznik 8 B] + tag GCM 16 B +
+nagłówek IMAGE 7 B = **32 B**, niezależnie od liczby linii. **Twardy
+budżet: 6 linii = 13 978 B (~14,0 KB)** (cap linii — decyzja ownera
+2026-09-18; pojemność przeliczona 2026-09-19 po wzroście CHUNK_SIZE
+do 3736).
 
-Budżety per liczba linii (surowe, po odjęciu narzutu):
+Budżety per liczba linii (N × 2335 B − 32 B narzutu; budżet obejmuje
+caption + image_bytes):
 
 | linie | budżet na obraz |
 |---|---|
-| 2 | ~4,6 KB |
-| 3 | ~6,9 KB |
-| 4 | ~9,3 KB |
-| 5 | ~11,6 KB |
-| 6 (cap) | ~13,9 KB |
+| 2 | 4 638 B (~4,6 KB) |
+| 3 | 6 973 B (~7,0 KB) |
+| 4 | 9 308 B (~9,3 KB) |
+| 5 | 11 643 B (~11,6 KB) |
+| 6 (cap) | 13 978 B (~14,0 KB) |
 
 Reguły twarde:
 
-- I1. **partCount ≤ 6** (≈13,9 KB obrazu maks); odbiorca odrzuca
+- I1. **partCount ≤ 6** (13 978 B ≈ 14,0 KB obrazu maks); odbiorca odrzuca
   większe jako błąd protokołu. Brak przełącznika „duży obraz" —
   cap jest jeden i twardy.
 - I2. **Cooldown 120 s między obrazami** (globalnie, niezależnie od
   odbiorcy; liczony od rozpoczęcia wysyłki). UI pokazuje odliczanie.
+  **Cooldown jest persistowany** (klucz `arkszept.v3.ios.cooldown`,
+  pkt. 12): timestamp rozpoczęcia wysyłki zapisywany PRZED pierwszym
+  fragmentem — reload przeglądarki/klienta nie resetuje licznika
+  (decyzja 28). Clampy przy odczycie: timestamp z przyszłości →
+  pełne 120 s od momentu odczytu (zegar klienta niegodny zaufania);
+  wpis uszkodzony/nieparsowalny → brak cooldownu (fail-open: wieczna
+  blokada byłaby gorsza niż teoretyczne obejście).
 - I3. Wymiary ≤ 1024×1024 po stronie nadawcy (konstrukcyjnie) i
   odbiorcy (walidacja nagłówka ramki).
 - I4. Whitelist formatów: **avif/webp**/jpeg/png (jpeg/png tylko
@@ -539,6 +578,10 @@ podstawowy po porównaniu wizualnym z WebP — 2026-09-19.)
 
 1. Reassembly jak ToS; walidacja: format z whitelist, wymiary
    ≤1024, łączny rozmiar ≤ cap, nagłówek spójny z długością.
+   **Timeout reassembly**: częściowo złożony obraz NIGDY nie jest
+   renderowany; do historii trafia pojedynczy wpis: „Rozmówca
+   wysyłał Ci obraz, ale nie dotarł w całości. Poproś o ponowne
+   wysłanie." (L6).
 2. Render: wyłącznie `<img>` na blob URL (parser przeglądarki, zero
    interpretacji HTML z payloadu). Miniatura inline w historii
    popupu, klik = powiększenie (overlay).
@@ -547,7 +590,7 @@ podstawowy po porównaniu wizualnym z WebP — 2026-09-19.)
    F9, click-to-reveal) — obraz persistowany z wpisem historii do
    wygaśnięcia TTL albo WIPE_HISTORY. (To odwrócenie wcześniejszego
    założenia RAM-only dla IoS; głos pozostaje efemeryczny — 16.7.)
-   Rozmiar storage: ≤13,9 KB → ~19 KB base64 na wpis — pomijalne
+   Rozmiar storage: ≤14,0 KB → ~19 KB base64 na wpis — pomijalne
    dla localStorage.
 4. Caps gate: bit1 (analog V4) — IMAGE tylko do kontaktów z IoS.
    Dekodowanie AVIF/WebP natywne (Image/createImageBitmap; Chrome 85+,
@@ -571,10 +614,13 @@ linii (partCount = 1, pkt. 16.3). Budżet jednej linii (pkt. 4):
 
 ```
 2335 B (fragment 3736 znaków base32 — pkt. 4)
-− 29 B narzutu: MSG [licznik 8B + tag 16B] + VOICE [typ 1B + codec 1B
-  + duration 2B + caption_len 1B]
-= 2306 B na caption + bitstream
+− 30 B narzutu: MSG [typ 1B + licznik 8B + tag 16B] + VOICE [typ 1B
+  + codec 1B + duration 2B + caption_len 1B]
+= 2305 B na caption + bitstream
 ```
+
+(Korekta v1.1: doliczony bajt typu ramki MSG — wcześniejszy szkic
+liczył 29 B / 2306 B.)
 
 Skutki: brak reassembly głosu, brak częściowo odebranych głosówek,
 ryzyko flood identyczne jak przy krótkim szeptcie tekstowym (1 linia
@@ -614,7 +660,7 @@ c2enc/c2dec, Opus przez libopus `-application voip`.)
   ramkę VOICE jako błąd protokołu (ignoruj + nota, zero odpowiedzi).
 - V2. **duration_ms ≤ 10 000.** Nadawca twardo odcina nagranie na
   10 s; odbiorca odrzuca ramkę z większą wartością.
-- V3. **bitstream + caption ≤ 2306 B** (po odszyfrowaniu; nadawca
+- V3. **bitstream + caption ≤ 2305 B** (po odszyfrowaniu; nadawca
   gwarantuje konstrukcyjnie przez drabinkę 16.5).
 - V4. **Wysyłka VOICE wyłącznie do kontaktu z caps bit0 = 1.**
   Naruszenie traktowane jak błąd protokołu (pkt. 13, wiersz 11).
@@ -634,7 +680,7 @@ Po nagraniu i trimie ciszy (16.6) plugin wybiera **najlepszy kodek,
 który się mieści** — użytkownik nigdy nie wybiera kodeka:
 
 ```
-budżet_audio = 2306 − caption_len
+budżet_audio = 2305 − caption_len
 mieści_się(kodek) ⟺ ceil(duration_ms / frame_ms) · bytes_per_frame ≤ budżet_audio
   (dla Opus: rozmiar kontenera WebM z faktycznego nagrania ≤ budżet_audio)
 
@@ -646,11 +692,12 @@ progi przy caption_len = 0 (zaokrąglone w dół do 0,1 s):
   > 10 s   → niemożliwe (twardy stop nagrywania)
 
 wyjątek: kontakt z caps bit3 = 0 (nie dekoduje Opus) → szczebel Opus
-  pomijany, drabinka zaczyna się od Codec2 3200 (góra 16.9).
+  pomijany, drabinka zaczyna się od Codec2 3200 (góra 16.9); przy
+  multicaście drabinka liczona per odbiorca (16.6 pkt 6, decyzja 26).
 ```
 
 - **Codec2 700C poza drabinką** (codec_id 3 reserved): przy budżecie
-  2306 B nawet 10 s mieści się w 1300 z zapasem ~550 B, więc 700C
+  2305 B nawet 10 s mieści się w 1300 z zapasem ~545 B, więc 700C
   kupuje tylko mniejszy bitstream w tej samej jednej linii — martwa
   przewaga za realną utratę jakości. Wraca do gry, gdyby limit linii
   Arkadii okazał się niższy niż zmierzone 4096 B albo cap czasowy
@@ -698,9 +745,17 @@ wyjątek: kontakt z caps bit3 = 0 (nie dekoduje Opus) → szczebel Opus
    zaznaczeni kontakci. Skład drużyny z GMCP (poza protokołem —
    pkt. 3); wysyłka tylko do obecnych ∧ sparowanych ∧ caps bit0;
    pominięci wypisani w statusie z powodem.
-6. **Multicast**: ten sam rekord VOICE szyfrowany osobno per kontakt
-   (osobne klucze kierunkowe); wysyłka sekwencyjna per odbiorca;
+6. **Multicast z doborem kodeka per odbiorca** (decyzja 26):
+   drabinka 16.5 liczona osobno dla każdego odbiorcy wg jego caps —
+   odbiorcy z bit3 = 1 dostają wariant Opus (jeśli drabinka go
+   wybrała), odbiorcy z bit3 = 0 dostają wariant Codec2 z tego
+   samego nagrania (drabinka bez szczebla Opus). Nadawca enkoduje co
+   najwyżej dwa warianty jednej głosówki i grupuje odbiorców wg
+   wariantu; każdy rekord VOICE szyfrowany osobno per kontakt
+   (osobne klucze kierunkowe). Wysyłka sekwencyjna per odbiorca;
    tempo domyślnie „na życzenie echa" jak w ToS (EchoTracker).
+   Podgląd (pkt 4) pokazuje i daje odsłuch obu wariantów, gdy
+   multicast rozszczepia kodeki.
 7. Zero auto-retry: nieudana wysyłka = status „failed" przy wpisie,
    użytkownik decyduje o ponowieniu.
 
@@ -815,11 +870,11 @@ L1–L11 + D1–D4 — bez zmian, dotyczą obu modułów:
 | L3 | Po odszyfrowaniu TEXT: treść do popupu + notka „X szepcze do Ciebie tajemniczą wiadomość"; po odszyfrowaniu VOICE: odtworzenie + wpis w popupu + ta sama notka (16.8) |
 | L4 | Jawny szept (bez markera) → linia nietknięta; kontakt z checkbox-OFF → lustro do popupu |
 | L5 | Deszyfracja niedoszła → fail-open: oryginalne linie wracają na ekran (reprint) |
-| L6 | Timeout reassembly (ToS) → zachowane części pokazywane; VoS nie składa (V1) |
+| L6 | Timeout reassembly: ToS → zachowane części pokazywane; IoS → zero podglądu części, jeden wpis w historii: „Rozmówca wysyłał Ci obraz, ale nie dotarł w całości. Poproś o ponowne wysłanie."; VoS nie składa (V1) |
 | L7 | Echo własne: dopasowanie po msgId → „delivered" + notka raz na wiadomość, linia znika |
 | L8 | Echo kontrolki → cichy „delivered", linia znika, zero notki |
 | L9 | Obce echo z markerem → zostaje widoczne, kolorowane całe |
-| L10 | Checkbox „Szyfruj szepty" per kontakt dotyczy tylko ToS; VoS zawsze szyfrowany (16.4) |
+| L10 | Checkbox „Szyfruj szepty" per kontakt dotyczy tylko ToS; VoS i IoS zawsze szyfrowane — przy checkbox-OFF klik w kontrolkę VoS/IoS otwiera prompt włączenia (decyzja 27) |
 | L11 | Wpis „Historia wyczyszczona na żądanie rozmówcy (timestamp)" jako linia info |
 
 D1: ramki parowania maskowane jak szyfrogram. D2: desync = reprint +
@@ -889,12 +944,42 @@ payload szeptu (1 fragment, 97 znaków):
 123ABDAAHABABAMAAAAAAAAAAAB52VUFR6TCMRCZZL23CNXQ7O6GY4GY3SEISIXWBI6V6AB65H3E47KPMESPO3TZP73FEXXCQ
 ```
 
-### TV-6a/6b: ramki PAIR z caps — DO PRZELICZENIA w fali F1
+### TV-6a/6b: ramki PAIR z caps (przeliczone 2026-09-19, caps = 0x0F)
 
-Format się zmienił (PAIR_OFFER: 34 B = typ ‖ pub ‖ caps;
-PAIR_ACCEPT: 42 B = typ ‖ pub ‖ echo8 ‖ caps) — wektory z WIRE-v2
-przestały obowiązywać. W F1 generujemy nowe (red→green: test na
-starych wektorach pada, nowe wektory + parsowanie caps przechodzi).
+Format v3: PAIR_OFFER 34 B = typ ‖ pub ‖ caps; PAIR_ACCEPT 42 B =
+typ ‖ pub ‖ echo8 ‖ caps. Wektory wygenerowane deterministycznie z
+`wire.js` (buildPairOfferFrame / buildPairAcceptFrame + armorPayload,
+msgId = "AAA") na kluczach TV-2; caps = 0x0F (bit0 VoS + bit1 IoS +
+bit2 IoS-AVIF + bit3 VoS-Opus — pełne możliwości).
+
+TV-6a — PAIR_OFFER (A → B):
+
+```
+hex (34 B) =
+0137a77b756410336f01aa90752ae9d02a73c66c02eef67538ab62494c220aef240f
+  typ  = 01
+  pubA = 37a77b756410336f01aa90752ae9d02a73c66c02eef67538ab62494c220aef24
+  caps = 0f
+payload szeptu (1 fragment, 68 znaków):
+123ABDAAAABABAE32O63VMQIDG3YBVKIHKKXJ2AVHHRTMALXPM5JYVNRESTBCBLXSIDY
+```
+
+TV-6b — PAIR_ACCEPT (B → A; echo8 = pubA[0:8]):
+
+```
+hex (42 B) =
+02a780273fb75779136f2274db232d6a7ab22fb4f2f609e23fcaa0127051edf96537a77b756410336f0f
+  typ   = 02
+  pubB  = a780273fb75779136f2274db232d6a7ab22fb4f2f609e23fcaa0127051edf965
+  echo8 = 37a77b756410336f
+  caps  = 0f
+payload szeptu (1 fragment, 81 znaków):
+123ABDAAAABABAKTYAJZ7W5LXSE3PEJ2NWIZNNJ5LEL5U6L3ATYR7ZKQBE4CR5X4WKN5HPN2WIEBTN4HQ
+```
+
+Parser musi odtworzyć typ/pub/caps/echo8 dokładnie z tych bajtów;
+ramka PAIR bez bajtu caps (33 B / 41 B — format WIRE-v2) jest
+odrzucana (twarda cesura, pkt. 0).
 
 ### TV-V1 (plan F1/F2): ramka VOICE — golden vectors
 
@@ -924,19 +1009,19 @@ starych wektorach pada, nowe wektory + parsowanie caps przechodzi).
 |---|---|---|
 | nazwa protokołu | WIRE-v2 | ArkSzept v1 (moduły ToS + VoS) |
 | ramki PAIR_* | pub / pub+echo | pub+caps / pub+echo+caps |
-| caps | — | bit0 VoS, bit1 IoS, bit2 IoS-AVIF |
+| caps | — | bit0 VoS, bit1 IoS, bit2 IoS-AVIF, bit3 VoS-Opus |
 | ramki wewnętrzne | TEXT, WIPE_HISTORY, UNPAIR | + VOICE (0x03), + IMAGE (0x04) |
 | moduły | (tekst) | ToS + VoS + IoS |
 | transport | CHUNK_SIZE 1800 (1125 B/linia) | CHUNK_SIZE 3736 (2335 B/linia) — limit 4096 zmierzony, sufit 3800 |
-| obrazy | — | IoS: ≤6 linii (~13,9 KB), 1-do-1, AVIF + fallback WebP (caps bit2), EXIF strip, TTL jak tekst |
+| obrazy | — | IoS: ≤6 linii (13 978 B ≈ 14,0 KB), 1-do-1, AVIF + fallback WebP (caps bit2), EXIF strip, TTL jak tekst |
 | kompatybilność z v2 | — | brak (twarda cesura, decyzja ownera) |
 | fragmentacja | dowolna | ToS: dowolna; VoS: zakazana (V1) |
 | stan kontaktu | — | + caps rozmówcy (persistowane) |
 | audio | — | hybryda: Opus 6k natywny ≤2,5 s + Codec2 WASM 3200/2400/1300 ≤10 s; 700C reserved |
 | UI | UI-v2.md | + Szeptofon: podgląd, jakość, multicast; + „Załącz obraz" |
-| wektory | TV-1…TV-7 | TV-6a/6b do przeliczenia; + TV-V1 |
+| wektory | TV-1…TV-7 | TV-6a/6b przeliczone (caps 0x0F); + TV-V1 |
 
-## 20. Decyzje ownera zamknięte (2026-09-18)
+## 20. Decyzje ownera zamknięte (2026-09-18/19)
 
 1. Nazwy: ArkSzept / ToS / VoS; kryptonim modułu SZMER; kontrolka
    Szeptofon.
@@ -966,7 +1051,8 @@ starych wektorach pada, nowe wektory + parsowanie caps przechodzi).
     wartości dodanej).
 13. IoS: twardy cap 6 linii (początkowo 5, podniesione po porównaniu
     wizualnym); cooldown 120 s globalnie. Budżet bajtowy capa rośnie
-    z CHUNK_SIZE: ~13,9 KB po decyzji 15.
+    z CHUNK_SIZE: 13 978 B (~14,0 KB) po decyzji 15 (korekta narzutu
+    v1.1).
 14. TTL: obejmuje obrazy (mechanika F9, persistencja z TTL); NIE
     obejmuje głosu (VoS efemeryczny z założenia). Natomiast
     WIPE_HISTORY obejmuje głos (korekta 2026-09-19): wipe kasuje
@@ -1020,6 +1106,21 @@ starych wektorach pada, nowe wektory + parsowanie caps przechodzi).
     protokołu (ToS + VoS hybryda Opus/Codec2 + IoS AVIF/WebP +
     pełna kompatybilność Safari) implementowany od razu, w całości.
     Uchyla wcześniejszą notkę MVP z pkt. 16.9.
+26. Multicast VoS (2026-09-19): **kodek dobierany per odbiorca** —
+    każdy dostaje najlepszy wariant zgodny z jego caps i drabinką
+    16.5 (bit3 = 0 → wariant Codec2 zamiast Opus); nadawca enkoduje
+    co najwyżej 2 warianty jednej głosówki i grupuje odbiorców
+    (pkt. 16.6 pkt 6).
+27. Bramka checkbox-OFF (2026-09-19): VoS i IoS działają wyłącznie
+    przy włączonym szyfrowaniu kontaktu; ToS działa z i bez. Klik w
+    kontrolkę VoS/IoS przy checkbox-OFF → prompt: „Głosówki i obrazy
+    działają tylko z włączonym szyfrowaniem. Włączyć szyfrowanie dla
+    tego kontaktu?" — [Włącz i kontynuuj] / [Anuluj] (wariant B;
+    pkt. 14, L10).
+28. Cooldown IoS (2026-09-19): persistowany timestamp w
+    `arkszept.v3.ios.cooldown` (reload nie resetuje licznika);
+    clampy: timestamp z przyszłości → pełne 120 s, uszkodzony wpis →
+    brak cooldownu (fail-open) — pkt. 15.3 I2.
 
 ## 21. Otwarte punkty spike'owe (fala 0, przed kodem)
 
@@ -1064,7 +1165,7 @@ starych wektorach pada, nowe wektory + parsowanie caps przechodzi).
    bez lazy-loadu.
 9. ~~Opus przez MediaRecorder~~ — **ZAMKNIĘTE 2026-09-19**:
    audioBitsPerSecond 6000 honorowane (Chromium 151, Firefox 156);
-   narzut WebM ~150–250 B; próg 2,5 s ma margines do budżetu 2306 B.
+   narzut WebM ~150–250 B; próg 2,5 s ma margines do budżetu 2305 B.
 10. Jakość Opus 6k vs Codec2 3200 — **ZAMKNIĘTE odsłuchem
     2026-09-19** (próbki w deliverables; Opus wyraźnie lepszy przy
     ≤2,5 s — stąd hybryda).
@@ -1080,7 +1181,7 @@ starych wektorach pada, nowe wektory + parsowanie caps przechodzi).
     identyczny z native** (tryb voip 6 kbps, bitstream 3 377 B na
     3,1 s mowy); **dekoder WASM bajt-w-bajt identyczny**. Zmierzony
     strumień: śr. 5,46 kb/s → 2,5 s ≈ 1 700 B payloadu (budżet
-    2 306 B — margines ~600 B). Złoty wektor `op6_wasm.bit`
+    2 305 B — margines ~600 B). Złoty wektor `op6_wasm.bit`
     zachowany do TV-V1. Pozostaje do fali implementacyjnej:
     minimalny moduł enc+dec (~500–700 KB) + własny demuxer WebM
     (~100 linii) — czysta inżynieria, bez ryzyka badawczego.
@@ -1091,6 +1192,7 @@ starych wektorach pada, nowe wektory + parsowanie caps przechodzi).
 ---
 
 *Niniejszy dokument zamraża: krypto, ramki (z caps), parowanie, SAS,
-entropię, kontrakt adaptera, macierz stanów, zachowanie linii, moduł
-ToS, moduł VoS, wektory. Projekt UI: docs/UI-v2.md + sekcja Szeptofon
+entropię, kontrakt adaptera, klucze storage, macierz stanów,
+zachowanie linii, moduły ToS + VoS + IoS, wektory (TV-6a/6b
+przeliczone). Projekt UI: docs/UI-v2.md + sekcje Szeptofon i IoS
 (do dopisania w UI-v3 przy fali F3).*
