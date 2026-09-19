@@ -754,8 +754,7 @@ do Ciebie tajemniczą wiadomość" — celowo bez rozróżniania modułu
   testowe bajt w bajt). Integracja Dargoth: moduł WASM (Emscripten)
   **w bundle'u plugina — bez CDN, bez lazy-loadu** (decyzja 24):
   c2enc.wasm 54 KB + c2dec.wasm 68 KB już zbudowane i zweryfikowane
-  bajt-w-bajt vs native (binaria gotowe, wejdą do paczki plugina
-  w fali implementacyjnej);
+  bajt-w-bajt vs native (binaria: `docs/arkszept-wasm/codec2/`);
   NOTICE licencyjny LGPL w paczce. Codec2 700C = codec_id 3
   reserved (pkt. 16.5).
 - **Wyjątek od zasady cross-client** (decyzja ownera 2026-09-18):
@@ -916,8 +915,8 @@ starych wektorach pada, nowe wektory + parsowanie caps przechodzi).
   dekodowanie natywne, pokryte e2e fake-mic (spike 2 zamknięty).
   Dla ścieżki libopus-WASM (Safari, decyzja 23): enkoder libopus
   JEST deterministyczny — złoty wektor `op6_wasm.bit` (6 kbps voip,
-  3 377 B / 3,1 s mowy) zachowany razem z wektorami Codec2 do
-  testów, WASM == native bajt-w-bajt (spike 12).
+  3 377 B / 3,1 s mowy) w `docs/arkszept-wasm/wektory/`,
+  WASM == native bajt-w-bajt (spike 12).
 
 ## 19. Podsumowanie zmian nazewnictwa i funkcji
 
@@ -1086,8 +1085,8 @@ starych wektorach pada, nowe wektory + parsowanie caps przechodzi).
     minimalny moduł enc+dec (~500–700 KB) + własny demuxer WebM
     (~100 linii) — czysta inżynieria, bez ryzyka badawczego.
     Artefakty i pełna receptura budowy (haczyki: codebooki
-    generować natywnie, `-sNODERAWFS=1`, `OPUS_BUILD_PROGRAMS=ON`)
-    odłożone z binariami na falę implementacyjną.
+    generować natywnie, `-sNODERAWFS=1`, `OPUS_BUILD_PROGRAMS=ON`):
+    `docs/arkszept-wasm/` (binaria + README).
 
 ---
 
