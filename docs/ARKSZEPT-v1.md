@@ -2,7 +2,7 @@
 
 Wersja dokumentu: 1.0-draft (2026-09-18)
 Status: szkic przygotowawczy — NIE zacommitowany (repo zajęte inną falą;
-docelowy plik: `docs/ARKSZEPT-v1.md` w repo `arkadia-dargoth-secret_whisper`)
+docelowy plik: `docs/ARKSZEPT-v1.md` w repo `arkadia-dargoth-arkszept`)
 
 ## 0. Nazewnictwo i historia
 
@@ -10,7 +10,7 @@ docelowy plik: `docs/ARKSZEPT-v1.md` w repo `arkadia-dargoth-secret_whisper`)
   transport szeptem). Dokument dotychczas znany jako WIRE-v2 staje się
   **ArkSzept v1**: treść protokołu ToS przeniesiona bez zmian
   funkcjonalnych, plus nowy moduł VoS.
-- **ToS** (Text over Szept) — moduł tekstowy. To, co plugin secret_whisper
+- **ToS** (Text over Szept) — moduł tekstowy. To, co plugin arkszept
   robi dziś (v2.2.0).
 - **VoS** (Voice over Szept) — moduł głosowy. Krótkie wiadomości głosowe
   w jednej linii szeptu, kodek dobierany do długości nagrania.
@@ -21,7 +21,7 @@ docelowy plik: `docs/ARKSZEPT-v1.md` w repo `arkadia-dargoth-secret_whisper`)
 - **Twarda cesura: brak kompatybilności wstecznej z WIRE-v2.** Decyzja
   ownera 2026-09-18. Brak bazy użytkowników, brak ścieżek migracji,
   brak okien tolerancji na ramki parowania bez caps. Plugin
-  implementujący ArkSzept v1 wychodzi jako secret_whisper **v3.0.0**
+  implementujący ArkSzept v1 wychodzi jako arkszept **v3.0.0**
   (wersja pluginu i wersja protokołu żyją osobno: protokół v1, plugin 3.0.0).
 - Klienci docelowi: Dargoth (pierwszy i jedyny w tej rundzie). Mudlet
   desktop, mudlet-web, oficjalny klient WWW (rozszerzenie MV3, wzorzec
@@ -190,7 +190,7 @@ LO = strona z leksykograficznie mniejszym pub (bajt po bajcie)
 HI = strona z większym pub
 
 shared = X25519(priv_wlasny, pub_cudzy)              # 32B
-ctx    = "SW2" ‖ pubLO ‖ pubHI
+ctx    = "AS2" ‖ pubLO ‖ pubHI
 PRK    = HKDF-Extract(salt = 32 bajty zerowe, ikm = shared)
 kLO2HI = HKDF-Expand(PRK, info = ctx ‖ "lo2hi",  L = 32)
 kHI2LO = HKDF-Expand(PRK, info = ctx ‖ "hi2lo",  L = 32)
@@ -851,30 +851,30 @@ shared:     4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742
 ### TV-2: efemeryczne klucze testowe (deterministyczne)
 
 ```
-privA = SHA256("secret_whisper v2 test scalar A")
-      = ff5b079701bfb3141eba97aac99bb78a86f2b58d29783b381c9cde5556592a6a
-privB = SHA256("secret_whisper v2 test scalar B")
-      = ae1ea76e424c521fa5dd66c906f39be19cfac5d75c86ccfbb78936b8223bfc00
-pubA  = 102a03fa5778c811ac33c8552f157c86434a50d8797316541e83b9a7221bb263
-pubB  = 795e4105f960fe8584741bca9e0a486066955345e860bf7eb3ca4407660aca1b
-shared = 3f900516c38a42d47befff38317565740073c1c46f8666e0603889a028358a59
+privA = SHA256("arkszept v2 test scalar A")
+      = 3c9c5c8efa63311aa4feacac1be8896e5bc99869b41e01c113e4965717d93be9
+privB = SHA256("arkszept v2 test scalar B")
+      = bdb470fece107e89397617dbf82cdbffd924e00a798e5f19c663ac102700795d
+pubA  = 37a77b756410336f01aa90752ae9d02a73c66c02eef67538ab62494c220aef24
+pubB  = a780273fb75779136f2274db232d6a7ab22fb4f2f609e23fcaa0127051edf965
+shared = efa2426a3c3b2042eb619e91d0f8028fa323a363f1acb95d70e1cb9ca15fd039
 pubA < pubB leksykograficznie, wiec LO = A, HI = B
-ctx = "SW2" ‖ pubA ‖ pubB
+ctx = "AS2" ‖ pubA ‖ pubB
 ```
 
 ### TV-3: wyprowadzenie kluczy
 
 ```
-PRK    = d2385534203f17b04680cc4fbe359f92dc685cb758f25c6349aac399e494d414
-kLO2HI = 18f9e84d87008fe87bee39040075e2be3f27bdf211d0046e751eefa0bfa8943d
-kHI2LO = e743ced33ce87b28b6ee930cada27143ee37a287db3ae9bc92d1e5b9b9dcec93
+PRK    = 28f9a114c681cc6f40da160fe3d0d3467a7c68d1cddd0b2ca63daf82245910ca
+kLO2HI = d8fdf5171be489bbcbef750b15182990597c8467e09d471ac60c6d33664088a3
+kHI2LO = 8570661a7d8c9ead02bf449f59f43378d1c2e17d8e5805cee557592231f8bdd4
 ```
 
 ### TV-4: liczby weryfikacyjne
 
 ```
-fp8 = 737454ee4769fd99
-SAS = 9556 1742 8281 4921
+fp8 = 85de34495df33b9e
+SAS = 4270 3385 4051 5262
 ```
 
 ### TV-5: kompletna wiadomość MSG z TEXT, A→B (LO→HI), licznik = 7
@@ -884,9 +884,9 @@ plaintext (hex) = 00 7a61c5bcc3b3c582c4872067c499c59b6cc485206a61c5bac584
 klucz  = kLO2HI (TV-3)
 nonce  = 000000000000000000000007
 AAD    = 02030000000000000007
-ct+tag = 34430cd38e1dbf0ba96bb60b429cd99a180c09330b06f5b6af2d0e1fa0ba048f8227765779111510106ef0
+ct+tag = baad0b1f4c4c88b395eb626de1f778d8e1b1b9111245ec147abe007dd3ec9cfa9ec249eedcf2ffeca4bdc5
 payload szeptu (1 fragment, 97 znaków):
-123ABDAAHABABAMAAAAAAAAAAABZUIMGNHDQ5X4F2S25WBNBJZWM2DAGASMYLA323NLZNBYP2BOQER6BCO5SXPEIRKEAQN3YA
+123ABDAAHABABAMAAAAAAAAAAAB52VUFR6TCMRCZZL23CNXQ7O6GY4GY3SEISIXWBI6V6AB65H3E47KPMESPO3TZP73FEXXCQ
 ```
 
 ### TV-6a/6b: ramki PAIR z caps — DO PRZELICZENIA w fali F1

@@ -1,4 +1,4 @@
-# WIRE-v2 — protokół szyfrowanych szeptów secret_whisper
+# WIRE-v2 — protokół szyfrowanych szeptów arkszept
 
 Wersja dokumentu: 2.2 (2026-09-16)
 Status: do finalnej recenzji — bramka przed F2 (kod)
@@ -165,7 +165,7 @@ LO = strona z leksykograficznie mniejszym pub (bajt po bajcie)
 HI = strona z większym pub
 
 shared = X25519(priv_wlasny, pub_cudzy)              # 32B
-ctx    = "SW2" ‖ pubLO ‖ pubHI
+ctx    = "AS2" ‖ pubLO ‖ pubHI
 PRK    = HKDF-Extract(salt = 32 bajty zerowe, ikm = shared)
 kLO2HI = HKDF-Expand(PRK, info = ctx ‖ "lo2hi",  L = 32)
 kHI2LO = HKDF-Expand(PRK, info = ctx ‖ "hi2lo",  L = 32)
@@ -477,31 +477,31 @@ shared:     4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742
 ### TV-2: efemeryczne klucze testowe (deterministyczne)
 
 ```
-privA = SHA256("secret_whisper v2 test scalar A")
-      = ff5b079701bfb3141eba97aac99bb78a86f2b58d29783b381c9cde5556592a6a
-privB = SHA256("secret_whisper v2 test scalar B")
-      = ae1ea76e424c521fa5dd66c906f39be19cfac5d75c86ccfbb78936b8223bfc00
-pubA  = 102a03fa5778c811ac33c8552f157c86434a50d8797316541e83b9a7221bb263
-pubB  = 795e4105f960fe8584741bca9e0a486066955345e860bf7eb3ca4407660aca1b
-shared = 3f900516c38a42d47befff38317565740073c1c46f8666e0603889a028358a59
+privA = SHA256("arkszept v2 test scalar A")
+      = 3c9c5c8efa63311aa4feacac1be8896e5bc99869b41e01c113e4965717d93be9
+privB = SHA256("arkszept v2 test scalar B")
+      = bdb470fece107e89397617dbf82cdbffd924e00a798e5f19c663ac102700795d
+pubA  = 37a77b756410336f01aa90752ae9d02a73c66c02eef67538ab62494c220aef24
+pubB  = a780273fb75779136f2274db232d6a7ab22fb4f2f609e23fcaa0127051edf965
+shared = efa2426a3c3b2042eb619e91d0f8028fa323a363f1acb95d70e1cb9ca15fd039
          (identyczny z (privA, pubB) i z (privB, pubA))
 pubA < pubB leksykograficznie, wiec LO = A, HI = B
-ctx = "SW2" ‖ pubA ‖ pubB
+ctx = "AS2" ‖ pubA ‖ pubB
 ```
 
 ### TV-3: wyprowadzenie kluczy (pkt. 5.2)
 
 ```
-PRK    = d2385534203f17b04680cc4fbe359f92dc685cb758f25c6349aac399e494d414
-kLO2HI = 18f9e84d87008fe87bee39040075e2be3f27bdf211d0046e751eefa0bfa8943d
-kHI2LO = e743ced33ce87b28b6ee930cada27143ee37a287db3ae9bc92d1e5b9b9dcec93
+PRK    = 28f9a114c681cc6f40da160fe3d0d3467a7c68d1cddd0b2ca63daf82245910ca
+kLO2HI = d8fdf5171be489bbcbef750b15182990597c8467e09d471ac60c6d33664088a3
+kHI2LO = 8570661a7d8c9ead02bf449f59f43378d1c2e17d8e5805cee557592231f8bdd4
 ```
 
 ### TV-4: liczby weryfikacyjne (pkt. 8)
 
 ```
-fp8 = 737454ee4769fd99
-SAS = 9556 1742 8281 4921
+fp8 = 85de34495df33b9e
+SAS = 4270 3385 4051 5262
 ```
 
 ### TV-5: kompletna wiadomość MSG, A→B (LO→HI), licznik = 7 (pkt. 5.3)
@@ -512,10 +512,10 @@ plaintext (hex) = 00 7a61c5bcc3b3c582c4872067c499c59b6cc485206a61c5bac584
 klucz  = kLO2HI (TV-3)
 nonce  = 000000000000000000000007
 AAD    = 02030000000000000007
-ct+tag = 34430cd38e1dbf0ba96bb60b429cd99a180c09330b06f5b6af2d0e1fa0ba048f8227765779111510106ef0
+ct+tag = baad0b1f4c4c88b395eb626de1f778d8e1b1b9111245ec147abe007dd3ec9cfa9ec249eedcf2ffeca4bdc5
 ramka MSG (hex) = 03 0000000000000007 <ct+tag>
 payload szeptu (po opancerzeniu, 1 fragment, 97 znaków):
-123ABDAAHABABAMAAAAAAAAAAABZUIMGNHDQ5X4F2S25WBNBJZWM2DAGASMYLA323NLZNBYP2BOQER6BCO5SXPEIRKEAQN3YA
+123ABDAAHABABAMAAAAAAAAAAAB52VUFR6TCMRCZZL23CNXQ7O6GY4GY3SEISIXWBI6V6AB65H3E47KPMESPO3TZP73FEXXCQ
 ```
 
 Odbiorca musi z powrotem uzyskać `zażółć gęślą jaźń` (roundtrip UTF-8).
@@ -523,19 +523,19 @@ Odbiorca musi z powrotem uzyskać `zażółć gęślą jaźń` (roundtrip UTF-8)
 ### TV-6a: ramka PAIR_OFFER (33 bajty: typ ‖ pub)
 
 ```
-ramka (hex) = 01 102a03fa5778c811ac33c8552f157c86434a50d8797316541e83b9a7221bb263
+ramka (hex) = 01 37a77b756410336f01aa90752ae9d02a73c66c02eef67538ab62494c220aef24
 payload szeptu (66 znaków):
-123ABDAAAABABAEICUA72K54MQENMGPEFKLYVPSDEGSSQ3B4XGFSUD2B3TJZCDOZGG
+123ABDAAAABABAE32O63VMQIDG3YBVKIHKKXJ2AVHHRTMALXPM5JYVNRESTBCBLXSI
 ```
 
 ### TV-6b: ramka PAIR_ACCEPT (41 bajtów: typ ‖ pub ‖ echo8)
 
 ```
 ramka (hex) = 02
-  795e4105f960fe8584741bca9e0a486066955345e860bf7eb3ca4407660aca1b
-  102a03fa5778c811          (echo = pierwsze 8B pubA)
+  a780273fb75779136f2274db232d6a7ab22fb4f2f609e23fcaa0127051edf965
+  37a77b756410336f          (echo = pierwsze 8B pubA)
 payload szeptu (79 znaków):
-123ABDAAAABABAJ4V4QIF7FQP5BMEOQN4VHQKJBQGNFKTIXUGBP36WPFEIB3GBLFBWEBKAP5FO6GICE
+123ABDAAAABABAKTYAJZ7W5LXSE3PEJ2NWIZNNJ5LEL5U6L3ATYR7ZKQBE4CR5X4WKN5HPN2WIEBTN4
 ```
 
 ### TV-7: HKDF-SHA256 — RFC 5869 Test Case 1 (kontrola implementacji HKDF)

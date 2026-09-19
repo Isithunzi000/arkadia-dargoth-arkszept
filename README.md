@@ -5,15 +5,15 @@ Klucze sesji ustalane są automatycznie przy parowaniu (X25519) — bez haseł d
 
 ## Instalacja
 
-1. Pobierz paczkę: [secret_whisper.zip](https://github.com/Isithunzi000/arkadia-dargoth-secret_whisper/releases/latest/download/secret_whisper.zip)
+1. Pobierz paczkę: [arkszept.zip](https://github.com/Isithunzi000/arkadia-dargoth-arkszept/releases/latest/download/arkszept.zip)
 2. Otwórz [edytor pluginów](https://delwing.github.io/arkadia-web-client-extension/editor/).
-3. **Upload** → wskaż pobrany `secret_whisper.zip`.
+3. **Upload** → wskaż pobrany `arkszept.zip`.
 4. Zrestartuj klienta (albo przeloguj) — plugin ładuje się automatycznie.
-5. Weryfikacja: konsola przeglądarki pokazuje `[PluginManager] Plugin loaded: secret_whisper vX.Y.Z`.
+5. Weryfikacja: konsola przeglądarki pokazuje `[PluginManager] Plugin loaded: arkszept vX.Y.Z`.
 
 ## Użycie
 
-- Okno: alias `/secret` albo wpis „Szyfrowane szepty" w menu klienta.
+- Okno: alias `/arkszept` albo wpis „Szyfrowane szepty" w menu klienta.
 - Dodaj kontakt: imię oraz celownik (forma „komu", np. `bartkowi`).
 - Menu ⋮ → **Sparuj** — rozmówca zobaczy baner oferty i kliknie **Akceptuj**.
 - Porównajcie kod bezpieczeństwa (4×4 cyfry) bezpiecznym kanałem poza grą i kliknijcie **Zweryfikuj** — to potwierdza, że nikt nie podmienił kluczy.
@@ -31,5 +31,5 @@ Klucze sesji ustalane są automatycznie przy parowaniu (X25519) — bez haseł d
 
 Import nowego ZIP-a nie nadpisuje starej wersji — tworzy duplikat.
 
-1. Opcje klienta → skrypty → usuń stary `secret_whisper`.
+1. Opcje klienta → skrypty → usuń stary `arkszept`.
 2. Dopiero potem importuj nowy ZIP.

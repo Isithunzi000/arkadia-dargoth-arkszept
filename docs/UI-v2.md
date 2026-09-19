@@ -1,4 +1,4 @@
-# secret_whisper — UI v2 (specyfikacja realizacyjna)
+# arkszept — UI v2 (specyfikacja realizacyjna)
 
 **Data:** 2026-09-16 · **Status:** zatwierdzone przez właściciela (F3 na podstawie tego dokumentu) · **Powiązane:** `WIRE-v2.md` §17
 
@@ -61,15 +61,15 @@ Dark-first (wszystkie klienty docelowe są ciemne):
 
 | Token | Wartość | Użycie |
 |-------|---------|--------|
-| `sw-bg` | #14161a | tło panelu |
-| `sw-surface` | #1d2026 | dymki własne / karty |
-| `sw-surface-2` | #232730 | dymki obce |
-| `sw-text` | #e6e8ec | tekst główny |
-| `sw-text-dim` | #9aa0ab | meta, timestampy |
-| `sw-accent` | #d99a4e | amber-miedź: akcent, CTA, stany ostrzegawcze |
-| `sw-ok` | #6fbf73 | zweryfikowano, dostarczono ✓ |
-| `sw-danger` | #d9534f | akcje destrukcyjne |
-| `sw-border` | #2c313a | separatory |
+| `arkszept-bg` | #14161a | tło panelu |
+| `arkszept-surface` | #1d2026 | dymki własne / karty |
+| `arkszept-surface-2` | #232730 | dymki obce |
+| `arkszept-text` | #e6e8ec | tekst główny |
+| `arkszept-text-dim` | #9aa0ab | meta, timestampy |
+| `arkszept-accent` | #d99a4e | amber-miedź: akcent, CTA, stany ostrzegawcze |
+| `arkszept-ok` | #6fbf73 | zweryfikowano, dostarczono ✓ |
+| `arkszept-danger` | #d9534f | akcje destrukcyjne |
+| `arkszept-border` | #2c313a | separatory |
 
 Typografia: font systemowy klienta; SAS = monospace; dymki: promień 12px, „ogonki" pomijamy (zbyt kosztowne w Lua-renderingu — prostokąt z zaokrągleniem wystarcza); odstępy 4/8/12/16px siatka.
 
