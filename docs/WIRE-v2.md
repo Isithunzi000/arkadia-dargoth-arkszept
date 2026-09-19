@@ -69,7 +69,7 @@ kończy się komunikatem w UI, nigdy wysyłką.
 
 ## 3. Transport
 
-- Jedyny kanał: tekst szeptów gry (`szepnij <dopełniacz> <payload>`).
+- Jedyny kanał: tekst szeptów gry (`szepnij <celownik> <payload>`).
   Żadnego GMCP w protokole — GMCP jest opcjonalny i różny między
   klientami, szepty tekstowe są uniwersalne.
 - Drut jest ASCII. Cała treść zaszyfrowana jest opancerzona base32 —
@@ -415,7 +415,7 @@ Skrzyżowania „obaj naraz" — wszystkie zbieżne:
 Silnik protokołu jest czystą logiką (zero DOM, zero API klienta — jak
 v1 wire.js). Adapter klienta dostarcza:
 
-1. wysyłkę szeptu (`szepnij <dopełniacz> <payload>`),
+1. wysyłkę szeptu (`szepnij <celownik> <payload>`),
 2. strumień zdarzeń „odebrano szept" (rozmówca, tekst) + echo własne,
 3. **tłumienie echa własnych ramek** (normatywne): echo linii z
    markerem pochodzące z własnej wysyłki NIGDY nie trafia do

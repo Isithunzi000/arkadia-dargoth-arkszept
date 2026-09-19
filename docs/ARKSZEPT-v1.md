@@ -1,6 +1,6 @@
 # ArkSzept v1 — protokół szyfrowanych rozmów w Arkadii (ToS + VoS)
 
-Wersja dokumentu: 1.1 (2026-09-19)
+Wersja dokumentu: 1.2 (2026-09-19)
 Status: zacommitowany i zamrożony — repo `arkadia-dargoth-arkszept`,
 plik `docs/ARKSZEPT-v1.md`. Zmiany v1.1 (2026-09-19): wektory TV-6a/6b
 przeliczone i wpisane; korekta narzutu w budżetach 15.3/16.1 (tag GCM
@@ -8,6 +8,10 @@ raz na wiadomość + bajt typu MSG); multicast z doborem kodeka per
 odbiorca (decyzja 26); bramka checkbox-OFF dla VoS/IoS (decyzja 27);
 cooldown IoS persistowany z clampami (decyzja 28); klucze storage
 nazwane (pkt. 12); wpis historii dla niekompletnego obrazu (L6/15.6).
+Zmiany v1.2 (2026-09-19): trzy formy imienia kontaktu
+(mianownik/dopełniacz/celownik) jako dane wejściowe, edycja kontaktu,
+gating brakujących form, dirty guard formularzy inline, nośnik
+telepatii (`w myslach do`) z fallbackiem statusu „wysłano" — pkt. 19.
 
 ## 0. Nazewnictwo i historia
 
@@ -79,11 +83,12 @@ wysyła — jest regulaminowo neutralne.
 
 ## 3. Transport
 
-- Jedyny kanał: tekst szeptów gry (`szepnij <dopełniacz> <payload>`).
-  Żadnego GMCP w protokole — GMCP jest opcjonalny i różny między
-  klientami; szepty tekstowe są uniwersalne. (GMCP wolno używać
-  wyłącznie poza protokołem — np. UI doboru odbiorców VoS z drużyny,
-  pkt. 16.6.)
+- Jedyny kanał: tekst szeptów gry (`szepnij <celownik> <payload>`;
+  v1.2 dokłada nośnik telepatii `w myslach do <dopełniacz> <payload>`
+  — pkt. 19). Żadnego GMCP w protokole — GMCP jest opcjonalny i
+  różny między klientami; szepty tekstowe są uniwersalne. (GMCP wolno
+  używać wyłącznie poza protokołem — np. UI doboru odbiorców VoS z
+  drużyny, pkt. 16.6.)
 - Drut jest ASCII. Cała treść zaszyfrowana jest opancerzona base32 —
   dzięki temu szyfrowane szepty przenoszą polskie znaki (ToS) i dane
   binarne kodeka (VoS) bez strat.
@@ -109,10 +114,12 @@ wysyła — jest regulaminowo neutralne.
   dla `szepnij` (ta sama ścieżka wejściowa; weryfikacja przy pierwszym
   live-teście VoS/IoS).
 - **Sufit konstrukcyjny: 3800 znaków na całą komendę** (`szepnij ` +
-  dopełniacz + spacja + linia) — margines ~296 B pod limitem, pokrywa
-  najdłuższe dopełniacze i format linii (decyzja ownera 2026-09-19).
+  celownik + spacja + linia) — margines ~296 B pod limitem, pokrywa
+  najdłuższe celowniki i format linii (decyzja ownera 2026-09-19).
+  Ten sam budżet obowiązuje telepatię (`w myslach do ` jest o 5
+  znaków dłuższe niż `szepnij ` — margines pokrywa).
 - Fragment ≤ **3736 znaków base32 (CHUNK_SIZE)** — największa
-  wielokrotność 8 w budżecie (3800 − ~40 na dopełniacz − 13 nagłówka,
+  wielokrotność 8 w budżecie (3800 − ~40 na celownik − 13 nagłówka,
   w dół do pełnych bajtów base32). Linia na drucie: ≤3749 znaków.
   **Budżet surowy jednej linii: 3736 × 5/8 = 2335 B.**
 - `msgId`: 3 znaki base32 = dolne 15 bitów licznika wiadomości
@@ -360,12 +367,19 @@ oczekujące oferty (pub, priv, ≤8). Per instalacja: stan puli entropii.
 
 Klucze storage (Dargoth, localStorage — prefiks `arkszept.`):
 
-- `arkszept.contacts` — mapa kontaktów: pub rozmówcy, ctx, klucze
-  kierunkowe, liczniki, stan, flaga zweryfikowania, caps (1 B),
+- `arkszept.contacts` — lista kontaktów; rekord (v1.2):
+  `{name, genitive, dative, bearer}` — mianownik (identyfikator,
+  klucz snapshotu maszyny), dopełniacz (telepatia + indeks odwrotny
+  odbioru), celownik (komenda `szepnij`), nośnik (`szept`|
+  `telepatia`). Osobno per kontakt stan maszyny: pub rozmówcy, ctx,
+  klucze kierunkowe, liczniki, stan, flaga zweryfikowania, caps (1 B),
   oczekujące oferty. Bez wersji w nazwie (kontakty przetrwają bump
   protokołu); wersjonowanie ewentualnie polem rekordu.
 - `arkszept.enter_sends` — preferencja „Enter wysyła" (UI,
   niezależna od wersji protokołu).
+- `arkszept.telepathy` — master toggle wysyłki telepatią (v1.2;
+  domyślnie OFF; odbiór telepatii działa zawsze, niezależnie od
+  tego klucza).
 - `arkszept.v3.machine` — stan maszyny protokołu v3.
 - `arkszept.v3.entropy` — stan puli entropii (pkt. 8).
 - `arkszept.v3.ios.cooldown` — timestamp ostatniej wysyłki IMAGE
@@ -1193,10 +1207,76 @@ odrzucana (twarda cesura, pkt. 0).
     próbek). Artefakty i receptura: `docs/arkszept-wasm/`
     (`opus-modul/` + README).
 
+## 19. Formy imienia, edycja kontaktu, gating i nośnik telepatii (v1.2)
+
+Parsery komend Arkadii są czułe na przypadek: `szepnij` bierze
+celownik (`szepnij andrzejowi`), `w myslach do` — dopełniacz
+(`w myslach do andrzeja`), echo szeptu wraca z dopełniaczem
+(`Szepczesz do andrzeja: ...`), odbiór szeptu i telepatia lokalna
+niosą mianownik, a telepatia zdalna — dopełniacz nadawcy
+(`W twoim umysle rozbrzmiewa glos andrzeja: ...`). Wtyczka NIGDY nie
+zgaduje odmiany — wszystkie formy wpisuje gracz.
+
+Reguły (twarde):
+
+- Kontakt = trzy formy: **mianownik (imię), dopełniacz, celownik** —
+  wszystkie wymagane przy dodawaniu (gracz wpisuje raz); formularz
+  prowadzi placeholderami „Imię / Dopełniacz / Celownik" (kolejność
+  przypadków w języku polskim).
+- Walidacja formularza jest zbiorcza: pusty lub częściowy submit
+  wypisuje WSZYSTKIE braki i niepoprawne wartości naraz.
+- **Gating**: każda funkcja zależna od przypadka (wysyłka, parowanie,
+  akceptacja, unpair, reset, wipe, delete) sprawdza formy wymagane
+  przez swój nośnik PRZED jakąkolwiek wysyłką; przy braku wypisuje
+  wszystkie brakujące formy w statusie i historii, ze wskazaniem
+  naprawy (menu ⋮ → Edytuj kontakt). Żadna komenda nie wychodzi do
+  gry z brakującą formą.
+- Loader tolerancyjny: wpis z brakującą/niepoprawną formą zostaje na
+  liście z pustą formą (`""`) — odpada tylko wpis bez poprawnego
+  imienia. Braki dopilnowuje gating.
+- **Edycja kontaktu** (menu ⋮ → Edytuj kontakt): edytowalne
+  dopełniacz + celownik (MG może zmienić odmianę imienia — edycja
+  zamiast usuń+dodaj, bo to drugie zabija parowanie). Mianownik jest
+  read-only: maszyna v2 jest snapshotowana pod imię, zmiana imienia =
+  nowy kontakt.
+- **Dirty guard**: opuszczenie brudnego formularza (przełączenie
+  kontaktu, menu ⋮, Escape, zamknięcie okna) wyświetla pasek
+  „Masz niezapisane zmiany." z [Zapisz][Odrzuć][Wróć] — żadna zmiana
+  nie ginie po cichu.
+
+Nośnik telepatii:
+
+- Komenda: `w myslach do <dopełniacz> <payload>`; opancerzenie i
+  budżety identyczne jak szept (prefiks o 5 znaków dłuższy — kryje
+  margines budżetu 3800).
+- **Wysyłka telepatią wymaga master toggle „Telepatia"** (checkbox w
+  stopce, persistowany, domyślnie OFF) **+ flipu nośnika per kontakt**
+  (menu ⋮ → „Nośnik: telepatia", disabled przy master OFF). Master
+  OFF wymusza szept niezależnie od flipu. **Odbiór telepatii działa
+  zawsze** — toggle'owanie dotyczy wyłącznie wysyłki.
+- Wzorce odbioru: zdalny `W twoim umysle rozbrzmiewa glos
+  <dopełniacz>: <tresc>` (nadawca rozwiązywany indeksem odwrotnym
+  dopełniacz→kontakt; kolizję form rozwiązuje krypto w pętli D4),
+  lokalny `<mianownik> koncentruje sie przez chwile, a w twoim
+  umysle rozbrzmiewa (jej|jego) glos: <tresc>`.
+- **Gra nie potwierdza telepatii echem** (wzorzec echa nieznany) —
+  wpis wychodzącej telepatii dostaje od razu status „wysłano"
+  (fallback, znacznik `(wysłano)`) i NIE jest sledzony w pendingSends;
+  timeout 5 s nigdy nie oznacza jej „niedostarczono". Dopięcie
+  wzorca echa — po dostarczeniu logów gry.
+- Błędy komend: `Szepnij komu co?` / `Slucham?` nie podają adresata,
+  więc dopasowywane kontekstowo — tylko w oknie 3 s po własnej
+  wysyłce tekstu: wpis od razu „niedostarczono" (bez czekania na
+  timeout echa), linia znika z ekranu. Poza oknem: zero reakcji.
+- Po odszyfrowaniu telepatii gra dostaje własną notkę „Telepatia od
+  X: tajemnicza wiadomość" (nie „szepcze").
+- Inni gracze nie widzą telepatii cudzych — brak wycieku metadanych.
+
 ---
 
 *Niniejszy dokument zamraża: krypto, ramki (z caps), parowanie, SAS,
 entropię, kontrakt adaptera, klucze storage, macierz stanów,
 zachowanie linii, moduły ToS + VoS + IoS, wektory (TV-6a/6b
-przeliczone). Projekt UI: docs/UI-v2.md + sekcje Szeptofon i IoS
-(do dopisania w UI-v3 przy fali F3).*
+przeliczone), formy imienia i nośnik telepatii (v1.2). Projekt UI:
+docs/UI-v2.md + sekcje Szeptofon i IoS (do dopisania w UI-v3 przy
+fali F3).*

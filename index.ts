@@ -20,9 +20,11 @@ import {
     msgIdFromCounter,
     noticeEcho,
     noticeIncoming,
+    noticeTelepathy,
     parseFrame2,
     pushCapped,
     sasFromFp8,
+    telepathyCommand,
     whisperCommand,
     x25519Base,
 } from "./wire.js";
@@ -31,7 +33,7 @@ import {
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "2.3.0";
+const PLUGIN_VERSION = "2.4.0";
 const PLUGIN_BUILD_DATE = "19-09-2026";
 
 const TAG = "arkszept";
@@ -51,15 +53,29 @@ const ORANGE_HEX = "#e08a3c";
 
 const LS_CONTACTS_KEY_BASE = "arkszept.contacts";
 const LS_ENTER_SENDS_KEY = "arkszept.enter_sends";
+const LS_TELEPATHY_KEY = "arkszept.telepathy";
 const LS_CURRENT_CHAR_KEY = "currentCharacter";
 // stan silnika v2 per kontakt (WIRE-v2 pkt. 11) i pula entropii per postac
 const LS_MACHINE_KEY_BASE = "arkszept.v2.machine";
 const LS_ENTROPY_KEY_BASE = "arkszept.v2.entropy";
 const ENTER_SENDS_DEFAULT = true;
+// telepatia: master toggle wysylki (odbior zawsze wlaczony), domyslnie OFF
+const TELEPATHY_DEFAULT = false;
+// kontekstowe bledy wysylki ("Szepnij komu co?" / "Slucham?") dopasowywane
+// tylko w krotkim oknie po wlasnej wysylce - gra nie podaje adresata
+const SEND_ERROR_WINDOW_MS = 3000;
 
 const ALIAS_REGEX = /^\/arkszept$/i;
 const INCOMING_RE = /^(.+?) szepcze do ciebie: (.+)$/;
 const ECHO_RE = /^Szepczesz do (.+?): (.+)$/;
+// telepatia: zdalna (nadawca w dopelniaczu), lokalna (ta sama lokacja,
+// nadawca w mianowniku) i bledy komend (brak echa telepatii - wzorzec
+// potwierdzenia nieznany, dlatego status "wyslano" bez sledzenia)
+const TELEPATHY_REMOTE_RE = /^W twoim umysle rozbrzmiewa glos ([A-Za-z]+): (.+)$/;
+const TELEPATHY_LOCAL_RE =
+    /^([A-Za-z]+) koncentruje sie przez chwile, a w twoim umysle rozbrzmiewa (?:jej|jego) glos: (.+)$/;
+const ERR_TELEPATHY_RE = /^Slucham\?$/;
+const ERR_WHISPER_RE = /^Szepnij komu co\?$/;
 
 
 
@@ -69,7 +85,12 @@ const ECHO_RE = /^Szepczesz do (.+?): (.+)$/;
 
 type Direction = "in" | "out" | "info";
 type StatusKind = "error" | "success" | "info";
-type SendStatus = "pending" | "delivered" | "failed";
+// "sent" = telepatia: gra nie potwierdza echem, wiec brak sledzenia
+// dostarczenia (fallback; wzorzec echa telepatii zostanie dopiety, gdy
+// beda znane dokladne logi gry)
+type SendStatus = "pending" | "delivered" | "failed" | "sent";
+// nosnik wychodzacy per kontakt; telepatia wymaga master toggle ON
+type Bearer = "szept" | "telepatia";
 
 type HistoryEntry = {
     ts: number;
@@ -91,7 +112,14 @@ type HistoryEntry = {
 
 type Contact = {
     name: string;
+    // dopelniacz ("kogo?"): komenda telepatii "w myslach do X" + indeks
+    // odwrotny odbioru telepatii zdalnej; "" = brak (gating dopilnuje)
     genitive: string;
+    // celownik ("komu?"): komenda "szepnij X"; "" = brak
+    dative: string;
+    // nosnik wychodzacy (szept | telepatia); telepatia dziala tylko przy
+    // master toggle ON, wiec efektywny nosnik liczy bearerOf()
+    bearer: Bearer;
     // silnik WIRE-v2: maszyna stanow N/O/P + sesja (klucze kierunkowe,
     // liczniki, okno grace) - cala kryptografia i stan parowania zyja tutaj
     machine: ContactMachine2;
@@ -114,15 +142,17 @@ type PendingSend = {
 };
 
 // Rekord jednej linii szyfrogramu: nadawca z regexa gry + oryginalny tekst
-// linii (do re-print, gdy wiadomosc nie rozszyfruje sie lub nie dojdzie cala).
+// linii (do re-print, gdy wiadomosc nie rozszyfruje sie lub nie dojdzie cala)
+// + nosnik linii (telepatia drukuje wlasna notke zamiast "szepcze").
 type LineRecord = {
     sender: string;
     originalText: string;
+    bearer?: Bearer;
 };
 
 
 
-type InlineMode = null | "add" | "confirmDelete";
+type InlineMode = null | "add" | "edit" | "confirmDelete";
 
 type UiRefs = {
     root: HTMLElement;
@@ -139,6 +169,7 @@ type UiRefs = {
     textarea: HTMLTextAreaElement;
     encryptCheck: HTMLInputElement;
     enterCheck: HTMLInputElement;
+    telepathyCheck: HTMLInputElement;
     sendBtn: HTMLButtonElement;
     status: HTMLElement;
 };
@@ -189,6 +220,12 @@ const controlEcho = new EchoTracker({
     onDelivered: (meta: { kind: string } | null) => {
         if (meta && meta.kind === "wipe") {
             setStatus("Wysłano żądanie wyczyszczenia — dostarczone do serwera", "success");
+        } else if (meta && meta.kind === "pair-offer") {
+            // echo przychodzi po zakonczeniu doPairClick - komunikat musi
+            // niese te sama informacje, bo nadpisuje status po kliku
+            setStatus("Wysłano ofertę parowania — dostarczono do serwera", "success");
+        } else if (meta && meta.kind === "pair-accept") {
+            setStatus("Sparowano — porównaj kod bezpieczeństwa z rozmówcą", "success");
         } else {
             setStatus("Żądanie dostarczone do serwera", "success");
         }
@@ -196,6 +233,10 @@ const controlEcho = new EchoTracker({
     onTimeout: (meta: { kind: string } | null) => {
         if (meta && meta.kind === "wipe") {
             setStatus("Wysłano żądanie wyczyszczenia (brak potwierdzenia z serwera)", "info");
+        } else if (meta && meta.kind === "pair-offer") {
+            setStatus("Wysłano ofertę parowania (brak potwierdzenia z serwera)", "info");
+        } else if (meta && meta.kind === "pair-accept") {
+            setStatus("Sparowano — porównaj kod bezpieczeństwa (brak potwierdzenia z serwera)", "info");
         } else {
             setStatus("Żądanie wysłane (brak potwierdzenia z serwera)", "info");
         }
@@ -220,6 +261,16 @@ let ui: UiRefs | null = null;
 let inlineMode: InlineMode = null;
 let busy = false;
 let enterSends = ENTER_SENDS_DEFAULT;
+let telepathyEnabled = TELEPATHY_DEFAULT;
+// dirty state formularzy inline (dodaj/edytuj): opuszczenie brudnego
+// formularza (switch, menu, Escape, zamkniecie okna) pyta Zapisz/Odrzuc/Wroc
+let inlineDirty = false;
+let inlineSubmit: (() => void) | null = null;
+let inlineGuardAction: (() => void) | null = null;
+// okno kontekstowych bledow wysylki: ostatnia wyslana wiadomosc tekstowa
+// (gra zwraca "Szepnij komu co?" / "Slucham?" bez adresata)
+let lastSentAt = -1e15;
+let lastSentRef: { contactName: string; entry: HistoryEntry } | null = null;
 
 // ---------------------------------------------------------------------------
 // Small utilities
@@ -538,12 +589,51 @@ function loadEntropySnapshot():
 // Sending (ramki v2 na drut: armor -> linie szeptu)
 // ---------------------------------------------------------------------------
 
+// Efektywny nosnik kontaktu: telepatia tylko przy master toggle ON;
+// master OFF wymusza szept nawet przy flipie "telepatia" na kontakcie.
+function bearerOf(c: Contact): Bearer {
+    return c.bearer === "telepatia" && telepathyEnabled ? "telepatia" : "szept";
+}
+
+// Komenda gry dla nosnika: szept = celownik, telepatia = dopelniacz.
+function bearerCommandFor(bearer: Bearer, c: Contact, payload: string): string {
+    return bearer === "telepatia"
+        ? telepathyCommand(c.genitive, payload)
+        : whisperCommand(c.dative, payload);
+}
+
+// Brakujace formy dla nosnika (gating: funkcja zalezna od przypadka
+// raportuje WSZYSTKIE braki, zamiast wysylac komende, ktora gra odrzuci).
+function missingForms(c: Contact, bearer: Bearer): string[] {
+    const miss: string[] = [];
+    if (bearer === "telepatia") {
+        if (c.genitive === "") miss.push("dopełniacz");
+    } else {
+        if (c.dative === "") miss.push("celownik");
+    }
+    return miss;
+}
+
+// true = formy kompletne; false = wysylka zablokowana + komunikat w
+// statusie i historii (z lista wszystkich brakow i sciezka naprawy).
+function gateForms(c: Contact, bearer: Bearer, what: string): boolean {
+    const miss = missingForms(c, bearer);
+    if (miss.length === 0) return true;
+    const msg =
+        "Brakuje form dla " + c.name + ": " + miss.join(", ") +
+        " (" + what + "). Uzupełnij: menu ⋮ → Edytuj kontakt";
+    appendHistory(c, { ts: Date.now(), dir: "info", kind: "error", text: msg });
+    setStatus(msg, "error");
+    return false;
+}
+
 async function sendFrameLines(
-    genitive: string,
+    c: Contact,
     frame: Uint8Array,
     msgId: string
 ): Promise<{ ok: boolean; reason?: string }> {
     if (!apiRef) return { ok: false, reason: "Błąd wysyłki" };
+    const bearer = bearerOf(c);
     let lines: string[];
     try {
         lines = armorPayload(frame, msgId);
@@ -552,7 +642,7 @@ async function sendFrameLines(
     }
     try {
         for (const line of lines) {
-            await apiRef.command.send(whisperCommand(genitive, line), false);
+            await apiRef.command.send(bearerCommandFor(bearer, c, line), false);
         }
     } catch (err) {
         console.error("arkszept send error:", err);
@@ -610,7 +700,8 @@ function isActiveContact(c: Contact): boolean {
 
 // Efekt ramki wewnetrznej: TYLKO popup (D3) - gra dostaje notke wylacznie
 // za tekst; ramki kontrolne dzialaja po cichu (linie zdjete juz w triggerze).
-function dispatchInner(contact: Contact, inner: Uint8Array, sender: string, counter: number): void {
+// Telepatia drukuje wlasna notke ("Telepatia od X...") zamiast "szepcze".
+function dispatchInner(contact: Contact, inner: Uint8Array, sender: string, counter: number, bearer: Bearer): void {
     const r = contact.machine.applyInner(inner);
     if (r.kind === "text") {
         // pomyslny decrypt = klucze zgodne: kasuj flage desync (baner znika)
@@ -629,7 +720,8 @@ function dispatchInner(contact: Contact, inner: Uint8Array, sender: string, coun
             sessionFp: fp8Hex(contact.machine.fp8),
         });
         // notka zamiast szyfrogramu; nadawca z regexa gry (rekord linii)
-        printGame(noticeIncoming(sender !== "" ? sender : contact.name));
+        const who = sender !== "" ? sender : contact.name;
+        printGame(bearer === "telepatia" ? noticeTelepathy(who) : noticeIncoming(who));
         return;
     }
     if (r.kind === "wipe") {
@@ -790,6 +882,7 @@ async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void>
         return;
     }
     const sender = recs.length > 0 ? recs[0].sender : "";
+    const bearer: Bearer = recs.length > 0 && recs[0].bearer ? recs[0].bearer : "szept";
     if (frame.type !== "msg") {
         await handleControlFrame2(sender, frame);
         return;
@@ -803,7 +896,7 @@ async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void>
     if (primary) {
         const r = await primary.machine.session.open(bytes);
         if (r.kind === "ok") {
-            dispatchInner(primary, r.inner, sender, r.counter);
+            dispatchInner(primary, r.inner, sender, r.counter, bearer);
             return;
         }
         if (r.kind === "dup") return; // powtorka / replay: cicho
@@ -817,7 +910,7 @@ async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void>
         if (!c.machine.session.active && !c.machine.session.grace) continue;
         const r = await c.machine.session.open(bytes);
         if (r.kind === "ok") {
-            dispatchInner(c, r.inner, sender !== "" ? sender : c.name, r.counter);
+            dispatchInner(c, r.inner, sender !== "" ? sender : c.name, r.counter, bearer);
             return;
         }
         if (r.kind === "dup") return;
@@ -847,21 +940,30 @@ function colorWhole(line: AnsiAwareBuffer): AnsiAwareBuffer {
     return line;
 }
 
-function handleIncoming(line: AnsiAwareBuffer, matches: RegExpMatchArray): AnsiAwareBuffer | null {
+// Wspolna sciezka odbioru linii z szyfrogramem (szept + telepatia):
+// nadawca juz rozwiazany przez handler wzorca, bearer trafia do rekordu
+// linii (notka "Telepatia od X" po zlozeniu).
+function ingestIncomingLine(
+    line: AnsiAwareBuffer,
+    senderRaw: string,
+    text: string,
+    bearer: Bearer
+): AnsiAwareBuffer | null {
     try {
         if (!apiRef) return line;
         stirEntropy("in");
-        const hdr = matchHeader2(matches && matches[2] ? matches[2] : "");
+        const hdr = matchHeader2(text);
         if (hdr.kind === "none") {
-            // jawny szept od kontaktu z wylaczonym szyfrowaniem: linia zostaje
-            // w grze, a tresc lustrzana do popupu (rozmowa w jednym miejscu)
-            const sender = trimEdges(matches && matches[1] ? matches[1] : "");
+            // jawna wiadomosc od kontaktu z wylaczonym szyfrowaniem: linia
+            // zostaje w grze, a tresc lustrzana do popupu (rozmowa w jednym
+            // miejscu)
+            const sender = trimEdges(senderRaw);
             const plain = findContactCi(sender);
             if (plain && !plain.encryptOut) {
                 appendHistory(plain, {
                     ts: Date.now(),
                     dir: "in",
-                    text: matches && matches[2] ? matches[2] : "",
+                    text: text,
                     plain: true,
                 });
             }
@@ -871,8 +973,9 @@ function handleIncoming(line: AnsiAwareBuffer, matches: RegExpMatchArray): AnsiA
         if (hdr.kind !== "ok") return null;
 
         const rec: LineRecord = {
-            sender: trimEdges(matches && matches[1] ? matches[1] : ""),
+            sender: trimEdges(senderRaw),
             originalText: line.text,
+            bearer: bearer,
         };
         // klucz per nadawca: dwoje rozmowcow z tym samym msgId nie miesza buforow
         ingestFragment(bufferKey(rec.sender, hdr.msgId), hdr.partIdx, hdr.partCount, hdr.fragment, rec);
@@ -884,6 +987,74 @@ function handleIncoming(line: AnsiAwareBuffer, matches: RegExpMatchArray): AnsiA
         console.error("arkszept incoming error:", err);
         return line;
     }
+}
+
+function handleIncoming(line: AnsiAwareBuffer, matches: RegExpMatchArray): AnsiAwareBuffer | null {
+    return ingestIncomingLine(
+        line,
+        matches && matches[1] ? matches[1] : "",
+        matches && matches[2] ? matches[2] : "",
+        "szept"
+    );
+}
+
+// Telepatia zdalna: nadawca w dopelniaczu ("rozbrzmiewa glos anny") -
+// rozwiazanie przez indeks odwrotny dopelniacz->kontakt. Kolizja form
+// (dwoje kontaktow z tym samym dopelniaczem) = surowy token jako nadawca;
+// deszyfrowanie i tak probuje wszystkich kontaktow (D4, petla fallback).
+function handleIncomingTeleRemote(line: AnsiAwareBuffer, matches: RegExpMatchArray): AnsiAwareBuffer | null {
+    const gen = trimEdges(matches && matches[1] ? matches[1] : "");
+    const cands = findByGenitive(gen);
+    const sender = cands.length === 1 ? cands[0].name : gen;
+    return ingestIncomingLine(line, sender, matches && matches[2] ? matches[2] : "", "telepatia");
+}
+
+// Telepatia lokalna (ta sama lokacja): nadawca w mianowniku.
+function handleIncomingTeleLocal(line: AnsiAwareBuffer, matches: RegExpMatchArray): AnsiAwareBuffer | null {
+    return ingestIncomingLine(
+        line,
+        trimEdges(matches && matches[1] ? matches[1] : ""),
+        matches && matches[2] ? matches[2] : "",
+        "telepatia"
+    );
+}
+
+// Kontekstowe bledy wysylki: "Szepnij komu co?" / "Slucham?" nie podaja
+// adresata, wiec dopasowanie wylacznie w oknie SEND_ERROR_WINDOW_MS po
+// wlasnej wysylce tekstu. Wpis od razu "niedostarczono" (bez czekania na
+// timeout echa), linia znika z ekranu; poza oknem - zero reakcji.
+function handleSendError(line: AnsiAwareBuffer): AnsiAwareBuffer | null {
+    try {
+        if (!apiRef) return line;
+        if (!lastSentRef || Date.now() - lastSentAt > SEND_ERROR_WINDOW_MS) return line;
+        const contactName = lastSentRef.contactName;
+        const entry = lastSentRef.entry;
+        lastSentRef = null; // jednorazowe: kolejny blad w oknie = kolejna wysylka
+        entry.status = "failed";
+        // zgas timeout echa, jesli wpis byl sledzony (szept szyfrowany)
+        for (const [id, p] of pendingSends) {
+            if (p.entry === entry) {
+                window.clearTimeout(p.timer);
+                pendingSends.delete(id);
+            }
+        }
+        const msg = "Niedoręczono — sprawdź formy kontaktu (menu ⋮ → Edytuj kontakt) i czy rozmówca jest w grze";
+        const c = contacts.get(contactName);
+        if (c) {
+            appendHistory(c, { ts: Date.now(), dir: "info", kind: "error", text: msg });
+        }
+        setStatus(msg, "error");
+        if (isWindowOpen() && ui && activeContactName === contactName) renderHistory();
+        return null;
+    } catch (err) {
+        console.error("arkszept send-error error:", err);
+        return line;
+    }
+}
+
+function noteSent(contactName: string, entry: HistoryEntry): void {
+    lastSentAt = Date.now();
+    lastSentRef = { contactName: contactName, entry: entry };
 }
 
 function handleEcho(line: AnsiAwareBuffer, matches: RegExpMatchArray): AnsiAwareBuffer | null {
@@ -925,7 +1096,7 @@ function handleEcho(line: AnsiAwareBuffer, matches: RegExpMatchArray): AnsiAware
 }
 
 // ---------------------------------------------------------------------------
-// Persistence (lista kontaktow: tylko nazwa + dopelniacz)
+// Persistence (lista kontaktow: nazwa + dopelniacz + celownik + nosnik)
 // ---------------------------------------------------------------------------
 
 function contactsKey(): string {
@@ -937,10 +1108,12 @@ function contactsKey(): string {
     }
 }
 
-function newContact(name: string, genitive: string): Contact {
+function newContact(name: string, genitive: string, dative: string, bearer: Bearer = "szept"): Contact {
     const c: Contact = {
         name: name,
         genitive: genitive,
+        dative: dative,
+        bearer: bearer,
         machine: null as unknown as ContactMachine2,
         history: [],
         unseenCount: 0,
@@ -972,15 +1145,28 @@ function loadContacts(): void {
     for (const item of parsed) {
         if (!item || typeof item !== "object") continue;
         const rawName = (item as { name?: unknown }).name;
-        const rawGenitive = (item as { genitive?: unknown }).genitive;
-        if (typeof rawName !== "string" || typeof rawGenitive !== "string") continue;
+        if (typeof rawName !== "string") continue;
         const name = normalizeName(trimEdges(rawName));
-        const genitive = trimEdges(rawGenitive);
-        if (!NAME_RE.test(name) || !NAME_RE.test(genitive)) continue;
+        // bez imienia (mianownika) kontakt jest bezuzyteczny - wpis odpada
+        if (!NAME_RE.test(name)) continue;
         const lc = name.toLowerCase();
         if (seen.has(lc)) continue;
+        // loader tolerancyjny: brakujaca/niepoprawna forma -> "" i wpis
+        // zostaje na liscie; funkcje zalezne od niej zglasza gating
+        const rawGenitive = (item as { genitive?: unknown }).genitive;
+        const rawDative = (item as { dative?: unknown }).dative;
+        const genitive =
+            typeof rawGenitive === "string" && NAME_RE.test(trimEdges(rawGenitive))
+                ? trimEdges(rawGenitive).toLowerCase()
+                : "";
+        const dative =
+            typeof rawDative === "string" && NAME_RE.test(trimEdges(rawDative))
+                ? trimEdges(rawDative).toLowerCase()
+                : "";
+        const rawBearer = (item as { bearer?: unknown }).bearer;
+        const bearer: Bearer = rawBearer === "telepatia" ? "telepatia" : "szept";
         seen.add(lc);
-        contacts.set(name, newContact(name, genitive.toLowerCase()));
+        contacts.set(name, newContact(name, genitive, dative, bearer));
     }
 }
 
@@ -989,6 +1175,8 @@ function saveContacts(): void {
         const list = Array.from(contacts.values()).map((c) => ({
             name: c.name,
             genitive: c.genitive,
+            dative: c.dative,
+            bearer: c.bearer,
         }));
         localStorage.setItem(contactsKey(), JSON.stringify(list));
     } catch {
@@ -1014,6 +1202,37 @@ function saveEnterSends(v: boolean): void {
     } catch {
         // ignore
     }
+}
+
+function loadTelepathy(): boolean {
+    try {
+        const raw = localStorage.getItem(LS_TELEPATHY_KEY);
+        if (raw === null) return TELEPATHY_DEFAULT;
+        if (raw === "1") return true;
+        if (raw === "0") return false;
+        return JSON.parse(raw) === true;
+    } catch {
+        return TELEPATHY_DEFAULT;
+    }
+}
+
+function saveTelepathy(v: boolean): void {
+    try {
+        localStorage.setItem(LS_TELEPATHY_KEY, v ? "1" : "0");
+    } catch {
+        // ignore
+    }
+}
+
+// indeks odwrotny dla telepatii zdalnej: dopelniacz z linii gry -> kontakty
+// (kolizje form sa legalne; rozwiazuje je krypto w petli D4)
+function findByGenitive(genitive: string): Contact[] {
+    const lc = genitive.toLowerCase();
+    const out: Contact[] = [];
+    for (const c of contacts.values()) {
+        if (c.genitive !== "" && c.genitive === lc) out.push(c);
+    }
+    return out;
 }
 
 function findContactCi(name: string): Contact | null {
@@ -1187,6 +1406,7 @@ const STYLE_CSS =
     ".arkszept-encrypt{display:inline-flex;align-items:center;gap:0.4rem;font-size:12px;font-weight:500;color:var(--arkszept-accent);cursor:pointer;border:1px solid var(--arkszept-accent);border-radius:0.25rem;padding:0.3rem 0.6rem;background-color:var(--arkszept-surface-2);}" +
     ".arkszept-encrypt:has(input:not(:checked)){color:var(--arkszept-accent);border-color:var(--arkszept-accent);}" +
     ".arkszept-inline{display:flex;align-items:center;gap:0.4rem;margin-top:0.1rem;flex-wrap:wrap;}" +
+    ".arkszept-inline-guard{border:1px solid var(--arkszept-accent);border-radius:0.25rem;padding:0.3rem 0.5rem;background-color:var(--arkszept-surface-2);}" +
     ".arkszept-inline-text{font-size:12px;color:var(--arkszept-text-dim);overflow-wrap:anywhere;}" +
     ".arkszept-add{display:flex;flex-direction:column;gap:0.4rem;margin-top:0.1rem;}" +
     ".arkszept-add-inputs{display:flex;flex-wrap:wrap;gap:0.4rem;}" +
@@ -1514,6 +1734,13 @@ function renderHistory(): void {
                     const mark = document.createElement("span");
                     mark.className = "arkszept-msg-mark arkszept-c-error";
                     mark.textContent = "(niedostarczono)";
+                    meta.appendChild(mark);
+                }
+                if (e.status === "sent") {
+                    // telepatia: gra nie potwierdza echem - uczciwy fallback
+                    const mark = document.createElement("span");
+                    mark.className = "arkszept-msg-mark arkszept-c-info";
+                    mark.textContent = "(wysłano)";
                     meta.appendChild(mark);
                 }
             } else if (e.dir === "in") {
@@ -1983,6 +2210,15 @@ function closeMenu(): void {
 }
 
 function toggleMenu(): void {
+    if (!menuOpen && inlineMode !== null && inlineDirty && ui) {
+        // brudny formularz inline: najpierw decyzja o zmianach, potem menu
+        showInlineGuard(() => {
+            menuOpen = true;
+            pendingConfirm = null;
+            renderMenu();
+        });
+        return;
+    }
     menuOpen = !menuOpen;
     pendingConfirm = null;
     if (menuOpen) cancelInline();
@@ -2035,6 +2271,37 @@ function renderMenu(): void {
         })
     );
     if (c) {
+        menu.appendChild(
+            menuItem(
+                "Edytuj kontakt",
+                "Zmień dopełniacz lub celownik (np. po zmianie odmiany imienia przez MG)",
+                "",
+                () => {
+                    closeMenu();
+                    enterInline("edit");
+                }
+            )
+        );
+        const bearerFlip = menuItem(
+            c.bearer === "telepatia" ? "Nośnik: szept" : "Nośnik: telepatia",
+            telepathyEnabled
+                ? "Przełącza nośnik wychodzący dla tego kontaktu"
+                : "Włącz telepatię checkboxem „Telepatia” pod polem wiadomości",
+            "",
+            () => {
+                c.bearer = c.bearer === "telepatia" ? "szept" : "telepatia";
+                saveContacts();
+                setStatus(
+                    c.bearer === "telepatia"
+                        ? "Nośnik dla " + c.name + ": telepatia"
+                        : "Nośnik dla " + c.name + ": szept",
+                    "info"
+                );
+                renderMenu();
+            }
+        );
+        if (!telepathyEnabled) bearerFlip.disabled = true;
+        menu.appendChild(bearerFlip);
         menu.appendChild(
             menuItem("Usuń kontakt", "Usuń kontakt z listy", "", () => {
                 closeMenu();
@@ -2211,6 +2478,7 @@ async function doPairClick(): Promise<void> {
     if (!apiRef) return;
     const c = activeContact();
     if (!c) return;
+    if (!gateForms(c, bearerOf(c), "parowanie")) return;
     if (!hasSubtle()) {
         setStatus("Brak dostępnego szyfrowania w przeglądarce", "error");
         return;
@@ -2226,8 +2494,8 @@ async function doPairClick(): Promise<void> {
             setStatus("Nie udało się wygenerować kluczy — napisz coś w grze i spróbuj ponownie", "error");
             return;
         }
-        controlEcho.register("AAA", { kind: "pair", contactName: c.name });
-        const r = await sendFrameLines(c.genitive, frame, "AAA");
+        controlEcho.register("AAA", { kind: "pair-offer", contactName: c.name });
+        const r = await sendFrameLines(c, frame, "AAA");
         if (!r.ok) {
             setStatus(r.reason || "Błąd wysyłki", "error");
             return;
@@ -2249,6 +2517,7 @@ async function doAcceptClick(): Promise<void> {
     if (!apiRef) return;
     const c = activeContact();
     if (!c) return;
+    if (!gateForms(c, bearerOf(c), "parowanie")) return;
     if (!hasSubtle()) {
         setStatus("Brak dostępnego szyfrowania w przeglądarce", "error");
         return;
@@ -2268,8 +2537,8 @@ async function doAcceptClick(): Promise<void> {
             setStatus(r.reason, "error");
             return;
         }
-        controlEcho.register("AAA", { kind: "pair", contactName: c.name });
-        const sent = await sendFrameLines(c.genitive, r.frame, "AAA");
+        controlEcho.register("AAA", { kind: "pair-accept", contactName: c.name });
+        const sent = await sendFrameLines(c, r.frame, "AAA");
         if (!sent.ok) {
             setStatus(sent.reason || "Błąd wysyłki", "error");
             return;
@@ -2292,6 +2561,7 @@ async function doUnpairClick(): Promise<void> {
     if (!apiRef) return;
     const c = activeContact();
     if (!c) return;
+    if (!gateForms(c, bearerOf(c), "usunięcie parowania")) return;
     setBusy(true);
     try {
         stirEntropy("unpair");
@@ -2301,7 +2571,7 @@ async function doUnpairClick(): Promise<void> {
         if (frame) {
             const msgId = msgIdOfMsgFrame(frame);
             controlEcho.register(msgId, { kind: "unpair", contactName: c.name });
-            const r = await sendFrameLines(c.genitive, frame, msgId);
+            const r = await sendFrameLines(c, frame, msgId);
             if (!r.ok) {
                 setStatus(r.reason || "Błąd wysyłki", "error");
                 renderPairZone();
@@ -2327,12 +2597,13 @@ async function doResetNotifyClick(): Promise<void> {
     if (!apiRef) return;
     const c = activeContact();
     if (!c) return;
+    if (!gateForms(c, bearerOf(c), "naprawa szyfrowania")) return;
     setBusy(true);
     try {
         stirEntropy("reset");
         const { frame } = c.machine.clickResetNotify();
         controlEcho.register("AAA", { kind: "reset", contactName: c.name });
-        const r = await sendFrameLines(c.genitive, frame, "AAA");
+        const r = await sendFrameLines(c, frame, "AAA");
         if (!r.ok) {
             setStatus(r.reason || "Błąd wysyłki", "error");
             renderPairZone();
@@ -2370,6 +2641,7 @@ function renderAll(): void {
     renderUnreadLead();
     renderNewBelow();
     ui.enterCheck.checked = enterSends;
+    ui.telepathyCheck.checked = telepathyEnabled;
     updateControlsEnabled();
     if (contacts.size === 0) {
         setStatus("Brak kontaktów — otwórz menu ⋮ i wybierz „Dodaj kontakt”");
@@ -2435,6 +2707,13 @@ function scheduleInitialScroll(): void {
 }
 
 function switchTo(name: string): void {
+    // brudny formularz inline: pytanie Zapisz/Odrzuc/Wroc zamiast cichej
+    // utraty danych; select wraca na aktywny kontakt do czasu decyzji
+    if (inlineMode !== null && inlineDirty && ui) {
+        ui.select.value = activeContactName || "";
+        showInlineGuard(() => switchTo(name));
+        return;
+    }
     cancelInline();
     sasViewOpen = false;
     helpOpen = false;
@@ -2478,17 +2757,102 @@ function clearInlineHosts(): void {
 
 function cancelInline(): void {
     inlineMode = null;
+    inlineDirty = false;
+    inlineSubmit = null;
+    inlineGuardAction = null;
     clearInlineHosts();
     updateControlsEnabled();
 }
 
 function enterInline(mode: Exclude<InlineMode, null>): void {
     if (!ui) return;
+    if (inlineMode !== null && inlineDirty) {
+        // brudny formularz: pytanie przed podmiana na inny tryb
+        showInlineGuard(() => enterInline(mode));
+        return;
+    }
+    cancelInline();
     inlineMode = mode;
-    clearInlineHosts();
     if (mode === "add") buildAddInline();
+    else if (mode === "edit") buildEditInline();
     else if (mode === "confirmDelete") buildConfirmDeleteInline();
     updateControlsEnabled();
+}
+
+// Pasek pytania o niezapisane zmiany (dirty guard): formularz zostaje w
+// DOM (wartosci nietkniete), pasek doklejany NA GORZE hosta (przed
+// formularzem). Zapisz = submit aktywnego formularza + dopiero po sukcesie
+// odlozona akcja; Odrzuc = porzucenie zmian + akcja; Wroc = zostaje.
+function showInlineGuard(after: () => void): void {
+    if (!ui) {
+        after();
+        return;
+    }
+    inlineGuardAction = after;
+    const existing = ui.contactInlineHost.querySelector(".arkszept-inline-guard");
+    if (existing) return; // pasek juz widoczny - podmieniono tylko akcje
+    const bar = document.createElement("div");
+    bar.className = "arkszept-inline arkszept-inline-guard";
+    const text = document.createElement("span");
+    text.className = "arkszept-inline-text arkszept-grow arkszept-c-info";
+    text.textContent = "Masz niezapisane zmiany.";
+    const save = makeButton("arkszept-icon-btn", "Zapisz");
+    const discard = makeButton("arkszept-icon-btn", "Odrzuć");
+    const back = makeButton("arkszept-icon-btn", "Wróć");
+    save.addEventListener("click", () => {
+        // akcje odlozona bierzemy PRZED submit - pomyslny submit robi
+        // cancelInline, ktory czysci inlineGuardAction
+        const a = inlineGuardAction;
+        const submit = inlineSubmit;
+        if (submit) submit();
+        if (inlineMode === null) {
+            // submit przeszedl (sam zrobil cancelInline) - odlozona akcja
+            inlineGuardAction = null;
+            if (a) a();
+        } else {
+            // walidacja nie przeszla - formularz z bledami zostaje
+            removeInlineGuard();
+        }
+    });
+    discard.addEventListener("click", () => {
+        const a = inlineGuardAction;
+        inlineDirty = false;
+        cancelInline();
+        if (a) a();
+    });
+    back.addEventListener("click", () => {
+        removeInlineGuard();
+    });
+    bar.appendChild(text);
+    bar.appendChild(save);
+    bar.appendChild(discard);
+    bar.appendChild(back);
+    ui.contactInlineHost.prepend(bar);
+}
+
+function removeInlineGuard(): void {
+    if (!ui) return;
+    inlineGuardAction = null;
+    const bar = ui.contactInlineHost.querySelector(".arkszept-inline-guard");
+    if (bar) bar.remove();
+}
+
+// Wspolna walidacja zbiorcza pol formularza: wypisuje WSZYSTKIE braki
+// i niepoprawne wartosci naraz (nie pierwszy z brzegu).
+function validateFormFields(fields: { label: string; value: string }[], errEl: HTMLElement): boolean {
+    const missing: string[] = [];
+    const invalid: string[] = [];
+    for (const f of fields) {
+        if (f.value === "") missing.push(f.label);
+        else if (!NAME_RE.test(f.value)) invalid.push(f.label);
+    }
+    if (missing.length === 0 && invalid.length === 0) return true;
+    const parts: string[] = [];
+    if (missing.length > 0) parts.push("Uzupełnij: " + missing.join(", "));
+    for (const l of invalid) parts.push(l + ": tylko litery, bez polskich znaków i spacji (a–z)");
+    errEl.textContent = parts.join("; ");
+    errEl.style.display = "block";
+    return false;
 }
 
 function buildAddInline(): void {
@@ -2511,8 +2875,15 @@ function buildAddInline(): void {
     genitiveInput.placeholder = "Dopełniacz";
     genitiveInput.autocomplete = "off";
 
+    const dativeInput = document.createElement("input");
+    dativeInput.type = "text";
+    dativeInput.className = "arkszept-input";
+    dativeInput.placeholder = "Celownik";
+    dativeInput.autocomplete = "off";
+
     inputs.appendChild(nameInput);
     inputs.appendChild(genitiveInput);
+    inputs.appendChild(dativeInput);
 
     const btns = document.createElement("div");
     btns.className = "arkszept-add-btns";
@@ -2526,7 +2897,7 @@ function buildAddInline(): void {
     err.style.display = "none";
 
     const submit = () => {
-        confirmAddContact(nameInput.value, genitiveInput.value, err);
+        confirmAddContact(nameInput.value, genitiveInput.value, dativeInput.value, err);
     };
     const onKey = (ev: KeyboardEvent) => {
         if (ev.key === "Enter") {
@@ -2536,14 +2907,24 @@ function buildAddInline(): void {
         } else if (ev.key === "Escape") {
             ev.preventDefault();
             ev.stopPropagation();
-            cancelInline();
+            if (inlineDirty) showInlineGuard(() => {});
+            else cancelInline();
         }
+    };
+    const recomputeDirty = () => {
+        inlineDirty =
+            nameInput.value !== "" || genitiveInput.value !== "" || dativeInput.value !== "";
     };
 
     ok.onclick = submit;
     cancel.onclick = () => cancelInline();
     nameInput.addEventListener("keydown", onKey);
     genitiveInput.addEventListener("keydown", onKey);
+    dativeInput.addEventListener("keydown", onKey);
+    nameInput.addEventListener("input", recomputeDirty);
+    genitiveInput.addEventListener("input", recomputeDirty);
+    dativeInput.addEventListener("input", recomputeDirty);
+    inlineSubmit = submit;
 
     wrap.appendChild(inputs);
     wrap.appendChild(btns);
@@ -2551,6 +2932,90 @@ function buildAddInline(): void {
     ui.contactInlineHost.appendChild(err);
     try {
         nameInput.focus();
+    } catch {
+        // ignore
+    }
+}
+
+// Edycja form kontaktu (MG moze zmienic odmiane imienia - edycja zamiast
+// usun + dodaj, bo to drugie zabija parowanie). Mianownik read-only:
+// maszyna v2 snapshotowana pod nazwa, zmiana imienia = nowy kontakt.
+function buildEditInline(): void {
+    if (!ui || activeContactName === null) return;
+    const c = contacts.get(activeContactName);
+    if (!c) return;
+    const wrap = document.createElement("div");
+    wrap.className = "arkszept-add";
+
+    const title = document.createElement("div");
+    title.className = "arkszept-inline-text arkszept-c-info";
+    title.textContent = "Edycja: " + c.name + " (imię bez zmian)";
+
+    const inputs = document.createElement("div");
+    inputs.className = "arkszept-add-inputs";
+
+    const genitiveInput = document.createElement("input");
+    genitiveInput.type = "text";
+    genitiveInput.className = "arkszept-input";
+    genitiveInput.placeholder = "Dopełniacz";
+    genitiveInput.autocomplete = "off";
+    genitiveInput.value = c.genitive;
+
+    const dativeInput = document.createElement("input");
+    dativeInput.type = "text";
+    dativeInput.className = "arkszept-input";
+    dativeInput.placeholder = "Celownik";
+    dativeInput.autocomplete = "off";
+    dativeInput.value = c.dative;
+
+    inputs.appendChild(genitiveInput);
+    inputs.appendChild(dativeInput);
+
+    const btns = document.createElement("div");
+    btns.className = "arkszept-add-btns";
+    const ok = makeButton("arkszept-icon-btn", "Zapisz");
+    const cancel = makeButton("arkszept-icon-btn", "Anuluj");
+    btns.appendChild(ok);
+    btns.appendChild(cancel);
+
+    const err = document.createElement("div");
+    err.className = "arkszept-inline-text arkszept-c-error";
+    err.style.display = "none";
+
+    const submit = () => {
+        confirmEditContact(c, genitiveInput.value, dativeInput.value, err);
+    };
+    const onKey = (ev: KeyboardEvent) => {
+        if (ev.key === "Enter") {
+            ev.preventDefault();
+            ev.stopPropagation();
+            submit();
+        } else if (ev.key === "Escape") {
+            ev.preventDefault();
+            ev.stopPropagation();
+            if (inlineDirty) showInlineGuard(() => {});
+            else cancelInline();
+        }
+    };
+    const recomputeDirty = () => {
+        inlineDirty = genitiveInput.value !== c.genitive || dativeInput.value !== c.dative;
+    };
+
+    ok.onclick = submit;
+    cancel.onclick = () => cancelInline();
+    genitiveInput.addEventListener("keydown", onKey);
+    dativeInput.addEventListener("keydown", onKey);
+    genitiveInput.addEventListener("input", recomputeDirty);
+    dativeInput.addEventListener("input", recomputeDirty);
+    inlineSubmit = submit;
+
+    wrap.appendChild(title);
+    wrap.appendChild(inputs);
+    wrap.appendChild(btns);
+    ui.contactInlineHost.appendChild(wrap);
+    ui.contactInlineHost.appendChild(err);
+    try {
+        genitiveInput.focus();
     } catch {
         // ignore
     }
@@ -2582,23 +3047,18 @@ function normalizeName(s: string): string {
     return lower.charAt(0).toUpperCase() + lower.slice(1);
 }
 
-function confirmAddContact(rawName: string, rawGenitive: string, errEl: HTMLElement): void {
+function confirmAddContact(rawName: string, rawGenitive: string, rawDative: string, errEl: HTMLElement): void {
     const name = trimEdges(rawName);
     const genitive = trimEdges(rawGenitive);
-    if (name === "" && genitive === "") {
-        cancelInline();
-        return;
-    }
-    if (!NAME_RE.test(name)) {
-        errEl.textContent = "Imię: tylko litery, bez polskich znaków i spacji (a–z)";
-        errEl.style.display = "block";
-        return;
-    }
-    if (!NAME_RE.test(genitive)) {
-        errEl.textContent = "Dopełniacz: tylko litery, bez polskich znaków i spacji (a–z)";
-        errEl.style.display = "block";
-        return;
-    }
+    const dative = trimEdges(rawDative);
+    // wszystkie trzy formy wymagane przy dodawaniu - gracz wpisuje raz
+    // i ma z glowy; gating w funkcjach to tylko dodatkowe bezpieczenstwo
+    const ok = validateFormFields([
+        { label: "Imię", value: name },
+        { label: "Dopełniacz", value: genitive },
+        { label: "Celownik", value: dative },
+    ], errEl);
+    if (!ok) return;
     const normName = normalizeName(name);
     const existing = findContactCi(normName);
     if (existing) {
@@ -2607,11 +3067,27 @@ function confirmAddContact(rawName: string, rawGenitive: string, errEl: HTMLElem
         setStatus("Kontakt już na liście — przełączono", "info");
         return;
     }
-    contacts.set(normName, newContact(normName, genitive.toLowerCase()));
+    contacts.set(normName, newContact(normName, genitive.toLowerCase(), dative.toLowerCase()));
     saveContacts();
     cancelInline();
     switchTo(normName);
     setStatus("", "info");
+}
+
+// Zapis edycji: tylko dopelniacz + celownik (mianownik read-only).
+function confirmEditContact(c: Contact, rawGenitive: string, rawDative: string, errEl: HTMLElement): void {
+    const genitive = trimEdges(rawGenitive);
+    const dative = trimEdges(rawDative);
+    const ok = validateFormFields([
+        { label: "Dopełniacz", value: genitive },
+        { label: "Celownik", value: dative },
+    ], errEl);
+    if (!ok) return;
+    c.genitive = genitive.toLowerCase();
+    c.dative = dative.toLowerCase();
+    saveContacts();
+    cancelInline();
+    setStatus("Zapisano formy kontaktu " + c.name, "success");
 }
 
 function confirmDeleteContact(): void {
@@ -2637,6 +3113,7 @@ async function runWipe(): Promise<void> {
     if (!apiRef || activeContactName === null) return;
     const c = contacts.get(activeContactName);
     if (!c || !c.machine.session.active) return;
+    if (!gateForms(c, bearerOf(c), "wyczyszczenie rozmowy")) return;
 
     c.history = [];
     c.unseenCount = 0;
@@ -2657,7 +3134,7 @@ async function runWipe(): Promise<void> {
         const msgId = msgIdOfMsgFrame(sealed.frame);
         // echo serwera dopiero status "dostarczone" - sledzenie w controlEcho
         controlEcho.register(msgId, { kind: "wipe", contactName: c.name });
-        const r = await sendFrameLines(c.genitive, sealed.frame, msgId);
+        const r = await sendFrameLines(c, sealed.frame, msgId);
         if (!r.ok) {
             setStatus(r.reason || "Błąd wysyłki żądania", "error");
         }
@@ -2683,6 +3160,7 @@ function removeEntry(c: Contact, e: HistoryEntry): void {
 // Zero auto-send: jedyna ramka wystrzeliwana klikiem uzytkownika.
 async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
     if (!apiRef || e.counter === undefined || !c.machine.session.active) return;
+    if (!gateForms(c, bearerOf(c), "usunięcie wiadomości")) return;
     try {
         const sealed = await c.machine.session.seal(buildDeleteInner([e.counter]));
         if (!sealed.ok) {
@@ -2691,7 +3169,7 @@ async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
         }
         const msgId = msgIdOfMsgFrame(sealed.frame);
         controlEcho.register(msgId, { kind: "del", contactName: c.name });
-        const r = await sendFrameLines(c.genitive, sealed.frame, msgId);
+        const r = await sendFrameLines(c, sealed.frame, msgId);
         if (!r.ok) {
             setStatus(r.reason || "Błąd wysyłki żądania", "error");
             return;
@@ -2724,17 +3202,22 @@ async function sendText(): Promise<void> {
     const m = ui.textarea.value.replace(/\s+$/, "");
     if (m === "") return;
 
+    const bearer = bearerOf(c);
+    if (!gateForms(c, bearer, "wysyłka wiadomości")) return;
+
     if (!c.encryptOut) {
-        // checkbox OFF: jawny szept przez gre (bez tunelu, bez markera);
+        // checkbox OFF: jawna wiadomosc przez gre (bez tunelu, bez markera);
         // parowanie nie jest wymagane, statusu dostarczenia nie sledzimy
         try {
-            await apiRef.command.send(whisperCommand(c.genitive, m), false);
+            await apiRef.command.send(bearerCommandFor(bearer, c, m), false);
         } catch (err) {
             console.error("arkszept plain send error:", err);
             setStatus("Błąd wysyłki", "error");
             return;
         }
-        pushCapped(c.history, { ts: Date.now(), dir: "out", text: m, plain: true }, HISTORY_CAP);
+        const plainEntry: HistoryEntry = { ts: Date.now(), dir: "out", text: m, plain: true };
+        pushCapped(c.history, plainEntry, HISTORY_CAP);
+        noteSent(c.name, plainEntry);
         c.unseenCount = 0;
         if (isWindowOpen() && ui) {
             renderHistory();
@@ -2782,14 +3265,22 @@ async function sendText(): Promise<void> {
     }
 
     const msgId = msgIdOfMsgFrame(sealed.frame);
-    const result = await sendFrameLines(c.genitive, sealed.frame, msgId);
+    const result = await sendFrameLines(c, sealed.frame, msgId);
     if (!result.ok) {
         setStatus(result.reason || "Błąd wysyłki", "error");
         return;
     }
     stirEntropy("send");
 
-    const entry: HistoryEntry = { ts: Date.now(), dir: "out", text: m, status: "pending" };
+    // telepatia: gra nie potwierdza echem, wiec wpis od razu "wyslano"
+    // (fallback) i NIE jest sledzony w pendingSends - timeout 5 s nigdy
+    // by nie dostal echa i falszywie oznaczal "niedostarczono"
+    const entry: HistoryEntry = {
+        ts: Date.now(),
+        dir: "out",
+        text: m,
+        status: bearer === "telepatia" ? "sent" : "pending",
+    };
     // F10: licznik ramki + epoka sesji na wpisie (zdalne kasowanie)
     const sealedFrame = parseFrame2(sealed.frame);
     if (sealedFrame && sealedFrame.type === "msg") entry.counter = sealedFrame.counter;
@@ -2801,26 +3292,29 @@ async function sendText(): Promise<void> {
         entry.expiresAt = Date.now() + ttlSec * 1000;
     }
     pushCapped(c.history, entry, HISTORY_CAP);
+    noteSent(c.name, entry);
     const contactName = c.name;
-    const timer = window.setTimeout(() => {
-        const p = pendingSends.get(msgId);
-        if (!p) return;
-        pendingSends.delete(msgId);
-        p.entry.status = "failed";
-        const open = isWindowOpen();
-        if (open && ui && activeContactName === p.contactName) {
-            renderHistory();
-        } else {
-            const ac = contacts.get(p.contactName);
-            if (ac) ac.unseenCount += 1;
-        }
-        if (open && ui) {
-            renderUnreadLead();
-            renderNewBelow();
-            renderContactsSelect();
-        }
-    }, SEND_ECHO_TIMEOUT_MS);
-    pendingSends.set(msgId, { contactName: contactName, entry: entry, timer: timer });
+    if (bearer !== "telepatia") {
+        const timer = window.setTimeout(() => {
+            const p = pendingSends.get(msgId);
+            if (!p) return;
+            pendingSends.delete(msgId);
+            p.entry.status = "failed";
+            const open = isWindowOpen();
+            if (open && ui && activeContactName === p.contactName) {
+                renderHistory();
+            } else {
+                const ac = contacts.get(p.contactName);
+                if (ac) ac.unseenCount += 1;
+            }
+            if (open && ui) {
+                renderUnreadLead();
+                renderNewBelow();
+                renderContactsSelect();
+            }
+        }, SEND_ECHO_TIMEOUT_MS);
+        pendingSends.set(msgId, { contactName: contactName, entry: entry, timer: timer });
+    }
 
     c.unseenCount = 0;
     if (isWindowOpen() && ui) {
@@ -2951,8 +3445,21 @@ function buildContent(): HTMLElement {
     enterLabel.appendChild(enterCheck);
     enterLabel.appendChild(enterText);
 
+    // master toggle telepatii: odblokowuje WYSLANIE telepatii (nosnik
+    // wybierany per kontakt w menu); odbior telepatii dziala zawsze
+    const telepathyLabel = document.createElement("label");
+    telepathyLabel.className = "arkszept-check";
+    telepathyLabel.title = "Odblokowuje wysyłanie telepatią (nośnik per kontakt w menu ⋮); odbiór działa zawsze";
+    const telepathyCheck = document.createElement("input");
+    telepathyCheck.type = "checkbox";
+    const telepathyText = document.createElement("span");
+    telepathyText.textContent = "Telepatia";
+    telepathyLabel.appendChild(telepathyCheck);
+    telepathyLabel.appendChild(telepathyText);
+
     sendLeft.appendChild(encryptLabel);
     sendLeft.appendChild(enterLabel);
+    sendLeft.appendChild(telepathyLabel);
 
     const sendBtn = makeButton("arkszept-btn", "Wyślij");
 
@@ -3012,6 +3519,7 @@ function buildContent(): HTMLElement {
         textarea: textarea,
         encryptCheck: encryptCheck,
         enterCheck: enterCheck,
+        telepathyCheck: telepathyCheck,
         sendBtn: sendBtn,
         status: status,
     };
@@ -3074,6 +3582,19 @@ function buildContent(): HTMLElement {
         saveEnterSends(enterSends);
     });
 
+    telepathyCheck.addEventListener("change", () => {
+        if (!ui) return;
+        telepathyEnabled = ui.telepathyCheck.checked;
+        saveTelepathy(telepathyEnabled);
+        setStatus(
+            telepathyEnabled
+                ? "Telepatia włączona — nośnik wybierz per kontakt w menu ⋮"
+                : "Telepatia wyłączona — wysyłka zawsze szeptem",
+            "info"
+        );
+        renderMenu(); // flip "Nosnik: telepatia" - disabled przy master OFF
+    });
+
     sendBtn.addEventListener("click", () => {
         void sendText();
     });
@@ -3092,6 +3613,15 @@ function togglePopup(): void {
     if (!popup) return;
     try {
         if (popup.isOpen) {
+            // brudny formularz inline: zamkniecie okna nie moze skasowac
+            // zmian bez pytania (popup jest persistent - tresc i tak
+            // zostaje, ale pytanie daje jawną decyzje uzytkownika)
+            if (inlineMode !== null && inlineDirty) {
+                showInlineGuard(() => {
+                    if (popup) popup.close();
+                });
+                return;
+            }
             popup.close();
         } else {
             void popup.open();
@@ -3110,6 +3640,7 @@ function togglePopup(): void {
 export async function init(api: PluginApi): Promise<PluginInfo> {
     apiRef = api;
     enterSends = loadEnterSends();
+    telepathyEnabled = loadTelepathy();
 
     entropyPool = new EntropyPool2({
         persist: persistEntropySnapshot,
@@ -3147,6 +3678,26 @@ export async function init(api: PluginApi): Promise<PluginInfo> {
     api.triggers.register(
         ECHO_RE,
         (line: AnsiAwareBuffer, matches: RegExpMatchArray) => handleEcho(line, matches),
+        TAG
+    );
+    api.triggers.register(
+        TELEPATHY_REMOTE_RE,
+        (line: AnsiAwareBuffer, matches: RegExpMatchArray) => handleIncomingTeleRemote(line, matches),
+        TAG
+    );
+    api.triggers.register(
+        TELEPATHY_LOCAL_RE,
+        (line: AnsiAwareBuffer, matches: RegExpMatchArray) => handleIncomingTeleLocal(line, matches),
+        TAG
+    );
+    api.triggers.register(
+        ERR_WHISPER_RE,
+        (line: AnsiAwareBuffer) => handleSendError(line),
+        TAG
+    );
+    api.triggers.register(
+        ERR_TELEPATHY_RE,
+        (line: AnsiAwareBuffer) => handleSendError(line),
         TAG
     );
 
@@ -3232,6 +3783,12 @@ export async function destroy(): Promise<void> {
     activeContactName = null;
     ui = null;
     inlineMode = null;
+    inlineDirty = false;
+    inlineSubmit = null;
+    inlineGuardAction = null;
+    lastSentAt = -1e15;
+    lastSentRef = null;
+    telepathyEnabled = TELEPATHY_DEFAULT;
     busy = false;
     entropyPool = null;
     keygenAsync = null;

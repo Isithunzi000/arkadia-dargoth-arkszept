@@ -305,6 +305,17 @@ export function noticeEcho(genitive) {
 }
 
 /**
+ * Notka na ekran po stronie odbiorcy telepatii (zamiast linii
+ * szyfrogramu). Osobna tresc niz noticeIncoming - gra sama nigdy nie
+ * wypisuje "Telepatia od ...", wiec notka nie udaje linii gry.
+ * @param {string} sender imie nadawcy (mianownik kontaktu)
+ * @returns {string}
+ */
+export function noticeTelepathy(sender) {
+    return "Telepatia od " + String(sender) + ": tajemnicza wiadomość";
+}
+
+/**
  * Zbior identyfikatorow z TTL: wpis wygasa po ttlMs. Czysta maszyna stanu
  * (timery wstrzykiwane). Do tlumienia powtornych ech fragmentow jednej
  * wiadomosci - notka drukowana tylko za pierwszym echem.
@@ -356,14 +367,29 @@ export class TtlSet {
 }
 
 /**
- * Komenda szeptu klienta gry. Uzywana zarowno dla szyfrogramu (payload
- * z markerem) jak i dla jawnego szeptu (checkbox "Szyfruj szepty" OFF).
+ * Komenda szeptu klienta gry ("szepnij <celownik> <tresc>", pomoc gry:
+ * szepnij <komu> - celownik, np. "szepnij andrzejowi"). Uzywana zarowno
+ * dla szyfrogramu (payload z markerem) jak i dla jawnego szeptu
+ * (checkbox "Szyfruj szepty" OFF).
+ * @param {string} dative celownik odbiorcy
+ * @param {string} payload tresc (jawna albo szyfrogram z markerem)
+ * @returns {string}
+ */
+export function whisperCommand(dative, payload) {
+    return "szepnij " + String(dative) + " " + String(payload);
+}
+
+/**
+ * Komenda telepatii ("w myslach do <dopelniacz> <tresc>", jak
+ * "powiedz do <dopelniacz>"). Gra NIE potwierdza jej echem (brak
+ * udokumentowanego wzorca), wiec wysylka telepatii ma status "wyslano"
+ * bez sledzenia dostarczenia.
  * @param {string} genitive dopelniacz odbiorcy
  * @param {string} payload tresc (jawna albo szyfrogram z markerem)
  * @returns {string}
  */
-export function whisperCommand(genitive, payload) {
-    return "szepnij " + String(genitive) + " " + String(payload);
+export function telepathyCommand(genitive, payload) {
+    return "w myslach do " + String(genitive) + " " + String(payload);
 }
 
 // ===========================================================================

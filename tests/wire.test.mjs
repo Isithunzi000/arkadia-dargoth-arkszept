@@ -262,3 +262,16 @@ test("whisperCommand: format komendy szeptu", async () => {
     assert.equal(whisperCommand("Ewie", "123ABCXYZ"), "szepnij Ewie 123ABCXYZ");
     assert.equal(whisperCommand("Adamowi", "dwa wyrazy"), "szepnij Adamowi dwa wyrazy");
 });
+
+test("telepathyCommand: format komendy telepatii (dopelniacz)", async () => {
+    const { telepathyCommand } = await import("../wire.js");
+    assert.equal(telepathyCommand("adama", "czesc"), "w myslach do adama czesc");
+    assert.equal(telepathyCommand("ewy", "123ABDXYZ"), "w myslach do ewy 123ABDXYZ");
+    assert.equal(telepathyCommand("adama", "dwa wyrazy"), "w myslach do adama dwa wyrazy");
+});
+
+test("noticeTelepathy: Telepatia od X tajemniczą wiadomość", async () => {
+    const { noticeTelepathy } = await import("../wire.js");
+    assert.equal(noticeTelepathy("Adam"), "Telepatia od Adam: tajemnicza wiadomość");
+    assert.equal(noticeTelepathy("Ewa"), "Telepatia od Ewa: tajemnicza wiadomość");
+});
