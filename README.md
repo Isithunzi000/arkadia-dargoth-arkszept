@@ -1,4 +1,4 @@
-# secret_whisper
+# ArkSzept
 
 Szyfrowane szepty między graczami — serwer gry nie widzi treści.
 Klucze sesji ustalane są automatycznie przy parowaniu (X25519) — bez haseł do przepisywania. Wystarczy porównać z rozmówcą kod bezpieczeństwa poza grą.
