@@ -1,5 +1,5 @@
 /**
- * wire.js - czysta logika drutu secret_whisper (zero DOM, zero plugin-api).
+ * wire.js - czysta logika drutu arkszept (zero DOM, zero plugin-api).
  * Wydzielona z index.ts pod testy jednostkowe (node --test) i czytelnosc.
  * Bundler edytora pluginow rozwiazuje "./wire.js" przy imporcie ZIP.
  */
@@ -877,7 +877,7 @@ export async function deriveSessionKeys2(privOwn, pubOwn, pubPeer) {
     const loFirst = compareBytes(pubOwn, pubPeer) < 0;
     const pubLO = loFirst ? pubOwn : pubPeer;
     const pubHI = loFirst ? pubPeer : pubOwn;
-    const ctx = concatBytes(strBytes("SW2"), pubLO, pubHI);
+    const ctx = concatBytes(strBytes("AS2"), pubLO, pubHI);
     const prk = await hkdfExtract2(new Uint8Array(32), shared); // sol = 32 zera
     const kLO2HI = await hkdfExpand2(prk, concatBytes(ctx, strBytes("lo2hi")), 32);
     const kHI2LO = await hkdfExpand2(prk, concatBytes(ctx, strBytes("hi2lo")), 32);

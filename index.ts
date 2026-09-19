@@ -34,9 +34,9 @@ import {
 const PLUGIN_VERSION = "2.2.2";
 const PLUGIN_BUILD_DATE = "19-09-2026";
 
-const TAG = "secret_whisper";
-const POPUP_ID = "secret_whisper";
-const STYLE_ID = "secret_whisper_style";
+const TAG = "arkszept";
+const POPUP_ID = "arkszept";
+const STYLE_ID = "arkszept_style";
 
 const NAME_RE = /^[A-Za-z]+$/;
 
@@ -49,15 +49,15 @@ const SCROLL_BOTTOM_THRESHOLD_PX = 48;
 
 const ORANGE_HEX = "#e08a3c";
 
-const LS_CONTACTS_KEY_BASE = "secret_whisper.contacts";
-const LS_ENTER_SENDS_KEY = "secret_whisper.enter_sends";
+const LS_CONTACTS_KEY_BASE = "arkszept.contacts";
+const LS_ENTER_SENDS_KEY = "arkszept.enter_sends";
 const LS_CURRENT_CHAR_KEY = "currentCharacter";
 // stan silnika v2 per kontakt (WIRE-v2 pkt. 11) i pula entropii per postac
-const LS_MACHINE_KEY_BASE = "secret_whisper.v2.machine";
-const LS_ENTROPY_KEY_BASE = "secret_whisper.v2.entropy";
+const LS_MACHINE_KEY_BASE = "arkszept.v2.machine";
+const LS_ENTROPY_KEY_BASE = "arkszept.v2.entropy";
 const ENTER_SENDS_DEFAULT = true;
 
-const ALIAS_REGEX = /^\/secret$/i;
+const ALIAS_REGEX = /^\/arkszept$/i;
 const INCOMING_RE = /^(.+?) szepcze do ciebie: (.+)$/;
 const ECHO_RE = /^Szepczesz do (.+?): (.+)$/;
 
@@ -555,7 +555,7 @@ async function sendFrameLines(
             await apiRef.command.send(whisperCommand(dative, line), false);
         }
     } catch (err) {
-        console.error("secret_whisper send error:", err);
+        console.error("arkszept send error:", err);
         return { ok: false, reason: "Błąd wysyłki" };
     }
     return { ok: true };
@@ -758,7 +758,7 @@ async function handleControlFrame2(
 // dostaje wskazowke sciezki naprawczej (RESET_NOTIFY + ponowne parowanie).
 function reportDesync(c: Contact | null): void {
     printGame(
-        "secret_whisper: nie można odszyfrować szeptu — klucze obu stron się rozminęły; kliknij „Napraw szyfrowanie” i sparuj ponownie"
+        "arkszept: nie można odszyfrować szeptu — klucze obu stron się rozminęły; kliknij „Napraw szyfrowanie” i sparuj ponownie"
     );
     if (c) {
         c.desync = true; // zrodlo banera desync (strefa 2), RAM-only
@@ -780,7 +780,7 @@ async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void>
     try {
         bytes = base32Decode(b32);
     } catch (err) {
-        console.error("secret_whisper decode error:", err);
+        console.error("arkszept decode error:", err);
         reprintLines(recs);
         return;
     }
@@ -881,7 +881,7 @@ function handleIncoming(line: AnsiAwareBuffer, matches: RegExpMatchArray): AnsiA
         // przy awarii - re-print oryginalow
         return null;
     } catch (err) {
-        console.error("secret_whisper incoming error:", err);
+        console.error("arkszept incoming error:", err);
         return line;
     }
 }
@@ -919,7 +919,7 @@ function handleEcho(line: AnsiAwareBuffer, matches: RegExpMatchArray): AnsiAware
         // obce echo z markerem (nie z tej sesji): zostaje widoczne, pomaranczowo
         return colorWhole(line);
     } catch (err) {
-        console.error("secret_whisper echo error:", err);
+        console.error("arkszept echo error:", err);
         return line;
     }
 }
@@ -1035,7 +1035,7 @@ function isWindowOpen(): boolean {
 // Tokeny UI-v2 (par. 5): jedno zrodlo prawdy - python guard parsuje ten
 // blok i liczy kontrasty WCAG (pary obowiazkowe >= 4.5; danger WYLACZNIE
 // na tle bg, bo na surface ma 4.12).
-const SW_TOKENS = {
+const ARKSZEPT_TOKENS = {
     bg: "#14161a",
     surface: "#1d2026",
     surface2: "#232730",
@@ -1050,7 +1050,7 @@ const SW_TOKENS = {
 // Uikit ikon UI-v2 (par. 6): 11 sztuk, siatka 24, obrys 1.5, currentColor,
 // zero zasobow zewnetrznych (inline SVG). Dargoth konsumuje 8; check/clock/
 // star leza na przyszle porty (par. 6 zastrzega komplet w jednym uikicie).
-const SW_ICON_PATHS: Record<string, string> = {
+const ARKSZEPT_ICON_PATHS: Record<string, string> = {
     "lock-open":
         '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.8-1.3"/>',
     "lock-closed":
@@ -1070,9 +1070,9 @@ const SW_ICON_PATHS: Record<string, string> = {
 };
 
 function swIcon(name: string, cls?: string): string {
-    const paths = SW_ICON_PATHS[name] || "";
+    const paths = ARKSZEPT_ICON_PATHS[name] || "";
     return (
-        '<svg class="sw-ic' +
+        '<svg class="arkszept-ic' +
         (cls ? " " + cls : "") +
         '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
         paths +
@@ -1080,16 +1080,16 @@ function swIcon(name: string, cls?: string): string {
     );
 }
 
-const SW_CSS_VARS =
-    "--sw-bg:" + SW_TOKENS.bg + ";" +
-    "--sw-surface:" + SW_TOKENS.surface + ";" +
-    "--sw-surface-2:" + SW_TOKENS.surface2 + ";" +
-    "--sw-text:" + SW_TOKENS.text + ";" +
-    "--sw-text-dim:" + SW_TOKENS.textDim + ";" +
-    "--sw-accent:" + SW_TOKENS.accent + ";" +
-    "--sw-ok:" + SW_TOKENS.ok + ";" +
-    "--sw-danger:" + SW_TOKENS.danger + ";" +
-    "--sw-border:" + SW_TOKENS.border + ";";
+const ARKSZEPT_CSS_VARS =
+    "--arkszept-bg:" + ARKSZEPT_TOKENS.bg + ";" +
+    "--arkszept-surface:" + ARKSZEPT_TOKENS.surface + ";" +
+    "--arkszept-surface-2:" + ARKSZEPT_TOKENS.surface2 + ";" +
+    "--arkszept-text:" + ARKSZEPT_TOKENS.text + ";" +
+    "--arkszept-text-dim:" + ARKSZEPT_TOKENS.textDim + ";" +
+    "--arkszept-accent:" + ARKSZEPT_TOKENS.accent + ";" +
+    "--arkszept-ok:" + ARKSZEPT_TOKENS.ok + ";" +
+    "--arkszept-danger:" + ARKSZEPT_TOKENS.danger + ";" +
+    "--arkszept-border:" + ARKSZEPT_TOKENS.border + ";";
 
 const STYLE_CSS =
     // F-UI-1: przy minimalnej wysokosci okna (klient: clamp 250 px) sztywne
@@ -1097,54 +1097,54 @@ const STYLE_CSS =
     // scrollowac (fallback), zamiast pozwalac krawedzi okna ciac zawartosc;
     // mniejszy gap obniza próg wejscia w scroll
     // F12: budzet pikseli - gap 0.25/padding 0.45 rem oddaja ~12 px historii
-    ".sw-root{" + SW_CSS_VARS + "position:relative;display:flex;flex-direction:column;gap:0.25rem;flex:1 1 auto;min-height:0;min-width:0;box-sizing:border-box;padding:0.45rem;overflow-y:auto;background-color:var(--sw-bg);color:var(--sw-text);}" +
+    ".arkszept-root{" + ARKSZEPT_CSS_VARS + "position:relative;display:flex;flex-direction:column;gap:0.25rem;flex:1 1 auto;min-height:0;min-width:0;box-sizing:border-box;padding:0.45rem;overflow-y:auto;background-color:var(--arkszept-bg);color:var(--arkszept-text);}" +
     // F-1b: menu jako nakladka pod paskiem kontaktu (dropdown), nie wiersz
     // w ukladzie — przy domyslnej wysokosci okna (288 px) wersja w-flow
     // ucinala "Usun parowanie" i chowala "Pomoc"; nakladka kryje historie
     // i przy braku miejsca scrolluje wewnetrznie zamiast ucinac pozycje
     // F12: top = padding 7.2 px + pasek 28 px + margines 4 px = 2.45 rem
-    ".sw-menu-host{position:absolute;top:2.45rem;left:0.45rem;right:0.45rem;bottom:0.3rem;z-index:30;pointer-events:none;}" +
+    ".arkszept-menu-host{position:absolute;top:2.45rem;left:0.45rem;right:0.45rem;bottom:0.3rem;z-index:30;pointer-events:none;}" +
     // F12: puste hosty (ukryty baner, nieaktywny inline) nie zostawiaja
     // szczelin po gap; zakres: div - textarea tez pasuje do :empty
-    ".sw-root>div:empty{display:none}" +
-    ".sw-root>*{flex:0 0 auto;}" +
+    ".arkszept-root>div:empty{display:none}" +
+    ".arkszept-root>*{flex:0 0 auto;}" +
     // The client mounts plugin content via a display:contents portal and two
     // unstyled wrapper divs, so its content-fill rule never reaches our body and
     // the column collapses. Re-establish the flex fill for our popup only.
-    ".dockable-popup-body:has(.sw-root){flex:1 1 auto;min-height:0;}" +
-    ".dockable-popup-body:has(.sw-root) div:has(.sw-root){display:flex;flex-direction:column;flex:1 1 auto;min-height:0;}" +
-    ".sw-row{display:flex;align-items:center;gap:0.4rem;}" +
-    ".sw-row-spread{display:flex;align-items:center;justify-content:space-between;gap:0.4rem;}" +
-    ".sw-grow{flex:1;min-width:0;}" +
-    ".sw-input,.sw-select,.sw-textarea{padding:0.3rem 0.5rem;border:1px solid var(--sw-border);border-radius:0.25rem;background-color:var(--sw-surface);color:var(--sw-text);font-size:13px;}" +
-    ".sw-input::placeholder,.sw-textarea::placeholder{color:var(--sw-text-dim);}" +
-    ".sw-input:focus,.sw-select:focus,.sw-textarea:focus{border-color:var(--sw-accent);outline:none;}" +
-    ".sw-select option{background-color:var(--sw-surface);color:var(--sw-text);}" +
+    ".dockable-popup-body:has(.arkszept-root){flex:1 1 auto;min-height:0;}" +
+    ".dockable-popup-body:has(.arkszept-root) div:has(.arkszept-root){display:flex;flex-direction:column;flex:1 1 auto;min-height:0;}" +
+    ".arkszept-row{display:flex;align-items:center;gap:0.4rem;}" +
+    ".arkszept-row-spread{display:flex;align-items:center;justify-content:space-between;gap:0.4rem;}" +
+    ".arkszept-grow{flex:1;min-width:0;}" +
+    ".arkszept-input,.arkszept-select,.arkszept-textarea{padding:0.3rem 0.5rem;border:1px solid var(--arkszept-border);border-radius:0.25rem;background-color:var(--arkszept-surface);color:var(--arkszept-text);font-size:13px;}" +
+    ".arkszept-input::placeholder,.arkszept-textarea::placeholder{color:var(--arkszept-text-dim);}" +
+    ".arkszept-input:focus,.arkszept-select:focus,.arkszept-textarea:focus{border-color:var(--arkszept-accent);outline:none;}" +
+    ".arkszept-select option{background-color:var(--arkszept-surface);color:var(--arkszept-text);}" +
     // F12: select paska na 28 px jak reszta kontrolek (budzet pikseli)
-    ".sw-select{height:28px;box-sizing:border-box;}" +
+    ".arkszept-select{height:28px;box-sizing:border-box;}" +
     // F-1: kompaktowe pole tekstowe (2.5 rem), zeby w niskim oknie zostalo
     // miejsce na historie; uzytkownik moze je rozciagnac (resize:vertical).
     // F11: border-box - min-height obejmuje padding i border (content-box
     // dawal realne ~47 px zamiast ~35 px i zabieral miejsce rzedowi wysylki)
     // F12: autoGrow - puste pole 1 linia (1.6 rem, rows=1), rosnie do 5 rem
     // przy pisaniu; po wyslaniu wraca do 1 linii
-    ".sw-textarea{resize:vertical;min-height:1.6rem;max-height:5rem;overflow-y:auto;font-family:inherit;box-sizing:border-box;}" +
+    ".arkszept-textarea{resize:vertical;min-height:1.6rem;max-height:5rem;overflow-y:auto;font-family:inherit;box-sizing:border-box;}" +
     // CTA: tekst bg na akcencie (kontrast 7.49)
     // F12: 28 px (podloga WCAG 2.2 SC 2.5.8 to 24 px) - budzet pikseli
-    ".sw-btn{padding:0.3rem 0.75rem;border:none;border-radius:0.25rem;background-color:var(--sw-accent);color:var(--sw-bg);cursor:pointer;font-size:13px;font-weight:500;min-height:28px;}" +
-    ".sw-btn:hover:not(:disabled){filter:brightness(0.92);}" +
-    ".sw-btn:disabled{opacity:0.5;cursor:default;}" +
+    ".arkszept-btn{padding:0.3rem 0.75rem;border:none;border-radius:0.25rem;background-color:var(--arkszept-accent);color:var(--arkszept-bg);cursor:pointer;font-size:13px;font-weight:500;min-height:28px;}" +
+    ".arkszept-btn:hover:not(:disabled){filter:brightness(0.92);}" +
+    ".arkszept-btn:disabled{opacity:0.5;cursor:default;}" +
     // destrukcyjny: danger WYLACZNIE na tle bg (4.57; na surface byloby 4.12)
-    ".sw-btn-danger{background-color:var(--sw-bg);color:var(--sw-danger);border:1px solid var(--sw-danger);}" +
-    ".sw-btn-danger:hover:not(:disabled){filter:brightness(1.15);}" +
-    ".sw-icon-btn{padding:0.2rem 0.5rem;border:1px solid var(--sw-border);border-radius:0.25rem;background-color:var(--sw-surface-2);color:var(--sw-text);cursor:pointer;font-size:12px;line-height:1.2;min-width:32px;min-height:32px;}" +
-    ".sw-icon-btn:hover:not(:disabled){filter:brightness(1.15);}" +
-    ".sw-icon-btn:disabled{opacity:0.5;cursor:default;}" +
-    ".sw-pair{display:flex;flex-direction:column;gap:0.3rem;}" +
-    ".sw-sas{font-family:monospace;font-size:13px;letter-spacing:0.08em;color:var(--sw-accent);font-weight:500;}" +
-    ".sw-history{position:relative;flex:1 1 auto;min-height:1.5rem;overflow-y:auto;border:1px solid var(--sw-border);border-radius:0.25rem;padding:0.4rem;background-color:var(--sw-bg);}" +
+    ".arkszept-btn-danger{background-color:var(--arkszept-bg);color:var(--arkszept-danger);border:1px solid var(--arkszept-danger);}" +
+    ".arkszept-btn-danger:hover:not(:disabled){filter:brightness(1.15);}" +
+    ".arkszept-icon-btn{padding:0.2rem 0.5rem;border:1px solid var(--arkszept-border);border-radius:0.25rem;background-color:var(--arkszept-surface-2);color:var(--arkszept-text);cursor:pointer;font-size:12px;line-height:1.2;min-width:32px;min-height:32px;}" +
+    ".arkszept-icon-btn:hover:not(:disabled){filter:brightness(1.15);}" +
+    ".arkszept-icon-btn:disabled{opacity:0.5;cursor:default;}" +
+    ".arkszept-pair{display:flex;flex-direction:column;gap:0.3rem;}" +
+    ".arkszept-sas{font-family:monospace;font-size:13px;letter-spacing:0.08em;color:var(--arkszept-accent);font-weight:500;}" +
+    ".arkszept-history{position:relative;flex:1 1 auto;min-height:1.5rem;overflow-y:auto;border:1px solid var(--arkszept-border);border-radius:0.25rem;padding:0.4rem;background-color:var(--arkszept-bg);}" +
     // F-UI-1 + F-1 (audyt 4) + F11 (audyt 7): override musi wygrywac
-    // specyficznoscia z .sw-root>*{flex:0 0 auto} (0,1,1), zeby historia
+    // specyficznoscia z .arkszept-root>*{flex:0 0 auto} (0,1,1), zeby historia
     // rosla na wolne miejsce. F11: historia jest elementem kompresyjnym
     // — sztywne min 5 rem (F-1) wypychalo rzad wysylki (checkboxy +
     // przycisk) o ~21 px pod dolna krawedz panelu przy domyslnym
@@ -1153,132 +1153,132 @@ const STYLE_CSS =
     // przewija wlasnym scrollem; min-height:0 z F-UI-1 nadal zabronione
     // (zwijal historie do ~13 px i ukrywal widok kodu bezpieczenstwa,
     // dymki, CTA Sparuj i pigulke). Gdy okno jest za niskie, scrolluje
-    // caly .sw-root (overflow-y:auto), wiec dolne wiersze sa osiagalne.
-    ".sw-root>.sw-history{flex:1 1 auto;min-height:1.5rem;}" +
+    // caly .arkszept-root (overflow-y:auto), wiec dolne wiersze sa osiagalne.
+    ".arkszept-root>.arkszept-history{flex:1 1 auto;min-height:1.5rem;}" +
     // dymki UI-v2 (par. 1 strefa 3): promien 12px; wlasny na surface-2,
     // przychodzacy na surface; wpisy info bez tla (nie sa dymkami)
-    ".sw-msg{margin-bottom:0.6rem;padding:0.4rem 0.6rem;border-radius:12px;border:1px solid var(--sw-border);background-color:var(--sw-surface);}" +
+    ".arkszept-msg{margin-bottom:0.6rem;padding:0.4rem 0.6rem;border-radius:12px;border:1px solid var(--arkszept-border);background-color:var(--arkszept-surface);}" +
     // UI-v2 par. 5: dymki WLASNE = surface, OBCE = surface-2
-    ".sw-msg-own{background-color:var(--sw-surface);}" +
-    ".sw-msg-in{background-color:var(--sw-surface-2);}" +
-    ".sw-msg-info{background-color:transparent;border-color:transparent;padding-left:0;padding-right:0;}" +
-    ".sw-msg-meta{display:flex;align-items:baseline;gap:0.5rem;margin-bottom:0.1rem;flex-wrap:wrap;}" +
-    ".sw-msg-time{color:var(--sw-text-dim);font-size:11px;}" +
+    ".arkszept-msg-own{background-color:var(--arkszept-surface);}" +
+    ".arkszept-msg-in{background-color:var(--arkszept-surface-2);}" +
+    ".arkszept-msg-info{background-color:transparent;border-color:transparent;padding-left:0;padding-right:0;}" +
+    ".arkszept-msg-meta{display:flex;align-items:baseline;gap:0.5rem;margin-bottom:0.1rem;flex-wrap:wrap;}" +
+    ".arkszept-msg-time{color:var(--arkszept-text-dim);font-size:11px;}" +
     // znacznik kanalu (UI-v2 par. 3.2): klodka = szyfrowana; ikona + tekst,
     // nigdy sam kolor (par. 9)
-    ".sw-msg-chan{display:inline-flex;align-items:center;color:var(--sw-ok);}" +
-    ".sw-msg-chan .sw-ic{width:13px;height:13px;}" +
-    ".sw-dir-out{color:var(--sw-accent);font-size:12px;}" +
-    ".sw-dir-in{color:var(--sw-text-dim);font-size:12px;}" +
-    ".sw-msg-mark{font-size:12px;}" +
+    ".arkszept-msg-chan{display:inline-flex;align-items:center;color:var(--arkszept-ok);}" +
+    ".arkszept-msg-chan .arkszept-ic{width:13px;height:13px;}" +
+    ".arkszept-dir-out{color:var(--arkszept-accent);font-size:12px;}" +
+    ".arkszept-dir-in{color:var(--arkszept-text-dim);font-size:12px;}" +
+    ".arkszept-msg-mark{font-size:12px;}" +
     // znacznik bledu w meta siedzi na dymku - chip na tle bg trzyma kontrast
-    ".sw-msg-meta .sw-c-error{background-color:var(--sw-bg);border-radius:0.25rem;padding:0 0.3rem;}" +
-    ".sw-msg-body{font-size:13px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;}" +
-    ".sw-newbelow{position:absolute;left:50%;bottom:0.6rem;transform:translateX(-50%);display:inline-flex;align-items:center;gap:0.4rem;background-color:var(--sw-accent);color:var(--sw-bg);border:1px solid var(--sw-accent);border-radius:999px;padding:0.3rem 0.8rem;font-size:12px;cursor:pointer;}" +
-    ".sw-newbelow-count{background-color:rgba(0,0,0,0.25);border-radius:999px;padding:0 0.45rem;font-size:11px;}" +
-    ".sw-unread-lead{width:0.9rem;text-align:center;color:var(--sw-accent);font-weight:500;}" +
+    ".arkszept-msg-meta .arkszept-c-error{background-color:var(--arkszept-bg);border-radius:0.25rem;padding:0 0.3rem;}" +
+    ".arkszept-msg-body{font-size:13px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;}" +
+    ".arkszept-newbelow{position:absolute;left:50%;bottom:0.6rem;transform:translateX(-50%);display:inline-flex;align-items:center;gap:0.4rem;background-color:var(--arkszept-accent);color:var(--arkszept-bg);border:1px solid var(--arkszept-accent);border-radius:999px;padding:0.3rem 0.8rem;font-size:12px;cursor:pointer;}" +
+    ".arkszept-newbelow-count{background-color:rgba(0,0,0,0.25);border-radius:999px;padding:0 0.45rem;font-size:11px;}" +
+    ".arkszept-unread-lead{width:0.9rem;text-align:center;color:var(--arkszept-accent);font-weight:500;}" +
     // F11: status jedna linia z ellipsis - overflow-wrap:anywhere lamal
     // go do 2 linii na waskim oknie i zabieral ~18 px rzedowi wysylki
-    ".sw-status{font-size:12px;text-align:right;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}" +
+    ".arkszept-status{font-size:12px;text-align:right;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}" +
     // wiersz statusu + stopka: jeden pasek przyklejony do dolu panelu (F-7)
-    ".sw-status-row{position:sticky;bottom:0;background-color:var(--sw-bg);}" +
-    ".sw-footer{text-align:right;margin-top:0;color:var(--sw-text-dim);font-size:11px;opacity:0.7;}" +
-    ".sw-check{display:inline-flex;align-items:center;gap:0.4rem;font-size:12px;color:var(--sw-text-dim);cursor:pointer;}" +
-    ".sw-encrypt{display:inline-flex;align-items:center;gap:0.4rem;font-size:12px;font-weight:500;color:var(--sw-accent);cursor:pointer;border:1px solid var(--sw-accent);border-radius:0.25rem;padding:0.3rem 0.6rem;background-color:var(--sw-surface-2);}" +
-    ".sw-encrypt:has(input:not(:checked)){color:var(--sw-accent);border-color:var(--sw-accent);}" +
-    ".sw-inline{display:flex;align-items:center;gap:0.4rem;margin-top:0.1rem;flex-wrap:wrap;}" +
-    ".sw-inline-text{font-size:12px;color:var(--sw-text-dim);overflow-wrap:anywhere;}" +
-    ".sw-add{display:flex;flex-direction:column;gap:0.4rem;margin-top:0.1rem;}" +
-    ".sw-add-inputs{display:flex;flex-wrap:wrap;gap:0.4rem;}" +
-    ".sw-add-inputs .sw-input{flex:1 1 8rem;min-width:7rem;}" +
-    ".sw-add-btns{display:flex;gap:0.4rem;}" +
-    ".sw-c-error{color:var(--sw-danger);}" +
-    ".sw-c-success{color:var(--sw-ok);}" +
-    ".sw-c-info{color:var(--sw-accent);}" +
-    ".sw-ic{width:16px;height:16px;display:inline-block;vertical-align:text-bottom;}" +
+    ".arkszept-status-row{position:sticky;bottom:0;background-color:var(--arkszept-bg);}" +
+    ".arkszept-footer{text-align:right;margin-top:0;color:var(--arkszept-text-dim);font-size:11px;opacity:0.7;}" +
+    ".arkszept-check{display:inline-flex;align-items:center;gap:0.4rem;font-size:12px;color:var(--arkszept-text-dim);cursor:pointer;}" +
+    ".arkszept-encrypt{display:inline-flex;align-items:center;gap:0.4rem;font-size:12px;font-weight:500;color:var(--arkszept-accent);cursor:pointer;border:1px solid var(--arkszept-accent);border-radius:0.25rem;padding:0.3rem 0.6rem;background-color:var(--arkszept-surface-2);}" +
+    ".arkszept-encrypt:has(input:not(:checked)){color:var(--arkszept-accent);border-color:var(--arkszept-accent);}" +
+    ".arkszept-inline{display:flex;align-items:center;gap:0.4rem;margin-top:0.1rem;flex-wrap:wrap;}" +
+    ".arkszept-inline-text{font-size:12px;color:var(--arkszept-text-dim);overflow-wrap:anywhere;}" +
+    ".arkszept-add{display:flex;flex-direction:column;gap:0.4rem;margin-top:0.1rem;}" +
+    ".arkszept-add-inputs{display:flex;flex-wrap:wrap;gap:0.4rem;}" +
+    ".arkszept-add-inputs .arkszept-input{flex:1 1 8rem;min-width:7rem;}" +
+    ".arkszept-add-btns{display:flex;gap:0.4rem;}" +
+    ".arkszept-c-error{color:var(--arkszept-danger);}" +
+    ".arkszept-c-success{color:var(--arkszept-ok);}" +
+    ".arkszept-c-info{color:var(--arkszept-accent);}" +
+    ".arkszept-ic{width:16px;height:16px;display:inline-block;vertical-align:text-bottom;}" +
     // tarcza stanu w naglowku (UI-v2 par. 3): ikona + tooltip, nigdy sam kolor
-    ".sw-shield{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0.25rem;border:1px solid transparent;border-radius:0.25rem;background:none;cursor:pointer;box-sizing:border-box;}" +
-    ".sw-shield:hover{background-color:var(--sw-surface-2);}" +
-    ".sw-shield .sw-ic{width:20px;height:20px;}" +
-    ".sw-shield-dim{color:var(--sw-text-dim);}" +
-    ".sw-shield-warn{color:var(--sw-accent);}" +
-    ".sw-shield-ok{color:var(--sw-ok);}" +
+    ".arkszept-shield{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0.25rem;border:1px solid transparent;border-radius:0.25rem;background:none;cursor:pointer;box-sizing:border-box;}" +
+    ".arkszept-shield:hover{background-color:var(--arkszept-surface-2);}" +
+    ".arkszept-shield .arkszept-ic{width:20px;height:20px;}" +
+    ".arkszept-shield-dim{color:var(--arkszept-text-dim);}" +
+    ".arkszept-shield-warn{color:var(--arkszept-accent);}" +
+    ".arkszept-shield-ok{color:var(--arkszept-ok);}" +
     // podwidok SAS w miejscu historii (par. 4): 4 grupy po 4 cyfry, mono, duzy kroj
-    ".sw-sasview{display:flex;flex-direction:column;align-items:flex-start;gap:0.6rem;padding:0.4rem;}" +
-    ".sw-sas-back{display:inline-flex;align-items:center;gap:0.3rem;}" +
-    ".sw-sasview .sw-sas{font-size:22px;letter-spacing:0.12em;}" +
+    ".arkszept-sasview{display:flex;flex-direction:column;align-items:flex-start;gap:0.6rem;padding:0.4rem;}" +
+    ".arkszept-sas-back{display:inline-flex;align-items:center;gap:0.3rem;}" +
+    ".arkszept-sasview .arkszept-sas{font-size:22px;letter-spacing:0.12em;}" +
     // CTA widoku SAS: przyklejone do dolu scrollportu historii (F-6)
-    ".sw-sasview .sw-btn{position:sticky;bottom:0.4rem;}" +
+    ".arkszept-sasview .arkszept-btn{position:sticky;bottom:0.4rem;}" +
     // baner warunkowy (par. 1 strefa 2): pelna szerokosc; desync = amber
     // F12: baner jedna linia (~34 px zamiast 46.8) - nowrap + ellipsis,
     // pelny tekst w title; CTA 24 px (podloga WCAG 2.2 SC 2.5.8)
-    ".sw-banner{display:flex;align-items:center;gap:0.5rem;flex-wrap:nowrap;border:1px solid var(--sw-border);border-radius:0.25rem;background-color:var(--sw-surface-2);padding:0.25rem 0.5rem;font-size:12px;color:var(--sw-text);}" +
-    ".sw-banner-warn{border-color:var(--sw-accent);border-left-width:3px;}" +
-    ".sw-banner-text{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}" +
-    ".sw-banner .sw-btn{min-height:24px;padding:0.15rem 0.5rem;font-size:12px;flex:0 0 auto;}" +
-    ".sw-banner .sw-ic{width:16px;height:16px;color:var(--sw-accent);flex:0 0 auto;}" +
+    ".arkszept-banner{display:flex;align-items:center;gap:0.5rem;flex-wrap:nowrap;border:1px solid var(--arkszept-border);border-radius:0.25rem;background-color:var(--arkszept-surface-2);padding:0.25rem 0.5rem;font-size:12px;color:var(--arkszept-text);}" +
+    ".arkszept-banner-warn{border-color:var(--arkszept-accent);border-left-width:3px;}" +
+    ".arkszept-banner-text{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}" +
+    ".arkszept-banner .arkszept-btn{min-height:24px;padding:0.15rem 0.5rem;font-size:12px;flex:0 0 auto;}" +
+    ".arkszept-banner .arkszept-ic{width:16px;height:16px;color:var(--arkszept-accent);flex:0 0 auto;}" +
     // menu trojkropkowe (par. 1): jedyne zrodlo akcji; tlo bg trzyma kontrast
     // danger (na surface-2 bylby <4.5)
-    ".sw-menu-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0.25rem;border:1px solid transparent;border-radius:0.25rem;background:none;color:var(--sw-text);cursor:pointer;box-sizing:border-box;}" +
-    ".sw-menu-btn:hover{background-color:var(--sw-surface-2);}" +
-    ".sw-menu-btn .sw-ic{width:20px;height:20px;}" +
+    ".arkszept-menu-btn{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0.25rem;border:1px solid transparent;border-radius:0.25rem;background:none;color:var(--arkszept-text);cursor:pointer;box-sizing:border-box;}" +
+    ".arkszept-menu-btn:hover{background-color:var(--arkszept-surface-2);}" +
+    ".arkszept-menu-btn .arkszept-ic{width:20px;height:20px;}" +
     // F-1b: nakladka kryje historie; gdy okno jest za niskie na wszystkie
     // pozycje (7 x 32 px celu dotyku), menu scrolluje wewnetrznie zamiast
     // ucinac pozycje o krawedz panelu (pointer-events:auto, bo host ma none)
-    ".sw-menu{display:flex;flex-direction:column;gap:0.15rem;border:1px solid var(--sw-border);border-radius:0.25rem;background-color:var(--sw-bg);padding:0.3rem;pointer-events:auto;max-height:100%;overflow-y:auto;box-shadow:0 0.5rem 1.2rem rgba(0,0,0,0.45);}" +
-    ".sw-menu-item{display:flex;align-items:center;gap:0.4rem;width:100%;min-height:32px;padding:0.4rem 0.6rem;border:none;border-radius:0.25rem;background:none;color:var(--sw-text);font-size:13px;text-align:left;cursor:pointer;box-sizing:border-box;}" +
-    ".sw-menu-item:hover{background-color:var(--sw-surface-2);}" +
-    ".sw-menu-item.sw-menu-danger{color:var(--sw-danger);}" +
-    ".sw-menu-sep{height:1px;background-color:var(--sw-border);margin:0.15rem 0;}" +
-    ".sw-menu-q{flex:1 1 auto;padding:0.4rem 0.6rem;font-size:13px;color:var(--sw-text);}" +
+    ".arkszept-menu{display:flex;flex-direction:column;gap:0.15rem;border:1px solid var(--arkszept-border);border-radius:0.25rem;background-color:var(--arkszept-bg);padding:0.3rem;pointer-events:auto;max-height:100%;overflow-y:auto;box-shadow:0 0.5rem 1.2rem rgba(0,0,0,0.45);}" +
+    ".arkszept-menu-item{display:flex;align-items:center;gap:0.4rem;width:100%;min-height:32px;padding:0.4rem 0.6rem;border:none;border-radius:0.25rem;background:none;color:var(--arkszept-text);font-size:13px;text-align:left;cursor:pointer;box-sizing:border-box;}" +
+    ".arkszept-menu-item:hover{background-color:var(--arkszept-surface-2);}" +
+    ".arkszept-menu-item.arkszept-menu-danger{color:var(--arkszept-danger);}" +
+    ".arkszept-menu-sep{height:1px;background-color:var(--arkszept-border);margin:0.15rem 0;}" +
+    ".arkszept-menu-q{flex:1 1 auto;padding:0.4rem 0.6rem;font-size:13px;color:var(--arkszept-text);}" +
     // overlay Pomocy w strefie historii (par. 7)
-    ".sw-help{display:flex;flex-direction:column;align-items:flex-start;gap:0.5rem;padding:0.4rem;font-size:12px;line-height:1.5;}" +
-    ".sw-help h3{margin:0;font-size:13px;color:var(--sw-text);}" +
-    ".sw-help p{margin:0;color:var(--sw-text-dim);}" +
-    ".sw-help-back{display:inline-flex;align-items:center;gap:0.3rem;}" +
+    ".arkszept-help{display:flex;flex-direction:column;align-items:flex-start;gap:0.5rem;padding:0.4rem;font-size:12px;line-height:1.5;}" +
+    ".arkszept-help h3{margin:0;font-size:13px;color:var(--arkszept-text);}" +
+    ".arkszept-help p{margin:0;color:var(--arkszept-text-dim);}" +
+    ".arkszept-help-back{display:inline-flex;align-items:center;gap:0.3rem;}" +
     // empty state onboarding (par. 7): niesparowany + pusta historia
-    ".sw-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0.35rem;min-height:100%;padding:0.4rem 1rem;text-align:center;box-sizing:border-box;}" +
+    ".arkszept-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:0.35rem;min-height:100%;padding:0.4rem 1rem;text-align:center;box-sizing:border-box;}" +
     // ikona na koncu (order): na krotkiej historii naglowek+CTA mieszcza sie
     // w viewporcie, ikona i podpis sa przewijalnym akcentem (F-5)
-    ".sw-empty-icon{color:var(--sw-text-dim);opacity:0.6;order:5;}" +
+    ".arkszept-empty-icon{color:var(--arkszept-text-dim);opacity:0.6;order:5;}" +
     // kompaktowa ikona: ikona+naglowek musza sie miescic w krotkiej historii
     // (domyslny popup 288 px -> historia ok. 80 px), inaczej naglowek uciety
-    ".sw-empty-icon .sw-ic{width:28px;height:28px;}" +
-    ".sw-empty-text{color:var(--sw-text);font-size:0.9rem;}" +
-    ".sw-empty-cta{min-width:7.5rem;}" +
-    ".sw-empty-cap{color:var(--sw-text-dim);font-size:0.75rem;}" +
+    ".arkszept-empty-icon .arkszept-ic{width:28px;height:28px;}" +
+    ".arkszept-empty-text{color:var(--arkszept-text);font-size:0.9rem;}" +
+    ".arkszept-empty-cta{min-width:7.5rem;}" +
+    ".arkszept-empty-cap{color:var(--arkszept-text-dim);font-size:0.75rem;}" +
     // znikajace wiadomosci (fala F9): placeholder do klikniecia z przerywana
     // ramka (odroznienie od zwyklej wiadomosci), podwidok presetow
-    ".sw-msg-timed{cursor:pointer;border:1px dashed var(--sw-border);border-radius:0.4rem;}" +
-    ".sw-msg-timed:hover{border-color:var(--sw-accent);}" +
-    ".sw-msg-timed-body{display:flex;align-items:center;gap:0.4rem;color:var(--sw-text-dim);font-style:italic;padding:0.15rem 0.2rem;}" +
-    ".sw-msg-timed-body .sw-ic{width:14px;height:14px;flex:0 0 auto;}" +
-    ".sw-msg-countdown{color:var(--sw-accent);}" +
-    ".sw-ttl{display:flex;flex-direction:column;align-items:stretch;gap:0.3rem;padding:0.4rem;}" +
-    ".sw-ttl-head{display:flex;align-items:center;gap:0.4rem;}" +
-    ".sw-ttl h3{margin:0;font-size:13px;color:var(--sw-text);}" +
-    ".sw-ttl p{margin:0 0 0.1rem;color:var(--sw-text-dim);font-size:12px;line-height:1.4;}" +
-    ".sw-ttl-item{display:flex;align-items:center;width:100%;min-height:28px;padding:0.3rem 0.6rem;border:1px solid var(--sw-border);border-radius:0.25rem;background:none;color:var(--sw-text);font-size:13px;text-align:left;cursor:pointer;box-sizing:border-box;}" +
-    ".sw-ttl-item:hover{background-color:var(--sw-surface-2);}" +
-    ".sw-ttl-current{border-color:var(--sw-accent);color:var(--sw-accent);}" +
+    ".arkszept-msg-timed{cursor:pointer;border:1px dashed var(--arkszept-border);border-radius:0.4rem;}" +
+    ".arkszept-msg-timed:hover{border-color:var(--arkszept-accent);}" +
+    ".arkszept-msg-timed-body{display:flex;align-items:center;gap:0.4rem;color:var(--arkszept-text-dim);font-style:italic;padding:0.15rem 0.2rem;}" +
+    ".arkszept-msg-timed-body .arkszept-ic{width:14px;height:14px;flex:0 0 auto;}" +
+    ".arkszept-msg-countdown{color:var(--arkszept-accent);}" +
+    ".arkszept-ttl{display:flex;flex-direction:column;align-items:stretch;gap:0.3rem;padding:0.4rem;}" +
+    ".arkszept-ttl-head{display:flex;align-items:center;gap:0.4rem;}" +
+    ".arkszept-ttl h3{margin:0;font-size:13px;color:var(--arkszept-text);}" +
+    ".arkszept-ttl p{margin:0 0 0.1rem;color:var(--arkszept-text-dim);font-size:12px;line-height:1.4;}" +
+    ".arkszept-ttl-item{display:flex;align-items:center;width:100%;min-height:28px;padding:0.3rem 0.6rem;border:1px solid var(--arkszept-border);border-radius:0.25rem;background:none;color:var(--arkszept-text);font-size:13px;text-align:left;cursor:pointer;box-sizing:border-box;}" +
+    ".arkszept-ttl-item:hover{background-color:var(--arkszept-surface-2);}" +
+    ".arkszept-ttl-current{border-color:var(--arkszept-accent);color:var(--arkszept-accent);}" +
     // usuwanie wiadomosci (fala F10): skromna akcja w meta + inline
     // potwierdzenie w miejscu tresci dymka
     // align-self:center + min-height:0: inaczej przycisk rozciaga sie na
     // wysokosc wiersza meta (flex stretch) i audyt textFit flaguje "etykiete
     // zlamana" - F10 fix po audycie 4.12
-    ".sw-msg-del{margin-left:auto;align-self:center;min-height:0;padding:0.1rem 0.3rem;border:none;border-radius:0.2rem;background:none;color:var(--sw-text-dim);font-size:13px;line-height:1;cursor:pointer;}" +
-    ".sw-msg-del:hover{color:var(--sw-danger);background-color:var(--sw-surface-2);}" +
-    ".sw-msg-confirm{display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap;padding:0.2rem 0;}" +
-    ".sw-msg-confirm .sw-btn{min-height:28px;font-size:12px;}" +
+    ".arkszept-msg-del{margin-left:auto;align-self:center;min-height:0;padding:0.1rem 0.3rem;border:none;border-radius:0.2rem;background:none;color:var(--arkszept-text-dim);font-size:13px;line-height:1;cursor:pointer;}" +
+    ".arkszept-msg-del:hover{color:var(--arkszept-danger);background-color:var(--arkszept-surface-2);}" +
+    ".arkszept-msg-confirm{display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap;padding:0.2rem 0;}" +
+    ".arkszept-msg-confirm .arkszept-btn{min-height:28px;font-size:12px;}" +
     // dostepnosc (par. 9): fokus klawiatury zawsze widoczny
-    ".sw-root :focus-visible{outline:2px solid var(--sw-accent);outline-offset:1px;}" +
+    ".arkszept-root :focus-visible{outline:2px solid var(--arkszept-accent);outline-offset:1px;}" +
     // F12: drugi stopien kompresji ponizej 240 px wysokosci roota
     // (ResizeObserver, border-box) - tekst >=11 px, textarea max 3.4 rem
-    ".sw-compact{gap:0.2rem;padding:0.35rem;}" +
-    ".sw-compact .sw-banner{font-size:11px;}" +
-    ".sw-compact .sw-textarea{max-height:3.4rem;}" +
-    ".sw-compact .sw-status{font-size:11px;}" +
-    ".sw-compact .sw-footer{font-size:10px;}";
+    ".arkszept-compact{gap:0.2rem;padding:0.35rem;}" +
+    ".arkszept-compact .arkszept-banner{font-size:11px;}" +
+    ".arkszept-compact .arkszept-textarea{max-height:3.4rem;}" +
+    ".arkszept-compact .arkszept-status{font-size:11px;}" +
+    ".arkszept-compact .arkszept-footer{font-size:10px;}";
 
 function injectStyle(): void {
     try {
@@ -1317,10 +1317,10 @@ function makeButton(cls: string, label: string, title?: string): HTMLButtonEleme
 function setStatus(text: string, kind: StatusKind = "info"): void {
     if (!ui) return;
     ui.status.textContent = text;
-    ui.status.classList.remove("sw-c-error", "sw-c-success", "sw-c-info");
+    ui.status.classList.remove("arkszept-c-error", "arkszept-c-success", "arkszept-c-info");
     if (text !== "") {
         ui.status.classList.add(
-            kind === "error" ? "sw-c-error" : kind === "success" ? "sw-c-success" : "sw-c-info"
+            kind === "error" ? "arkszept-c-error" : kind === "success" ? "arkszept-c-success" : "arkszept-c-info"
         );
     }
 }
@@ -1370,9 +1370,9 @@ function renderContactsSelect(): void {
 function renderSasView(c: Contact): void {
     if (!ui || !c.machine.fp8) return;
     const view = document.createElement("div");
-    view.className = "sw-sasview";
+    view.className = "arkszept-sasview";
 
-    const back = makeButton("sw-icon-btn sw-sas-back", "", "Wróć do rozmowy");
+    const back = makeButton("arkszept-icon-btn arkszept-sas-back", "", "Wróć do rozmowy");
     back.innerHTML = swIcon("arrow-back");
     back.setAttribute("aria-label", "Wróć do rozmowy");
     back.addEventListener("click", () => {
@@ -1383,12 +1383,12 @@ function renderSasView(c: Contact): void {
     view.appendChild(back);
 
     const sas = document.createElement("div");
-    sas.className = "sw-sas";
+    sas.className = "arkszept-sas";
     sas.textContent = sasFromFp8(c.machine.fp8);
     view.appendChild(sas);
 
     const cap = document.createElement("div");
-    cap.className = "sw-inline-text";
+    cap.className = "arkszept-inline-text";
     cap.textContent = c.machine.verified
         ? "Kod bezpieczeństwa zweryfikowany."
         : "Porównaj kod z rozmówcą poza grą — zgodność potwierdza poufność połączenia.";
@@ -1396,7 +1396,7 @@ function renderSasView(c: Contact): void {
 
     if (!c.machine.verified) {
         const cta = makeButton(
-            "sw-btn",
+            "arkszept-btn",
             "Porównaj z rozmówcą",
             "Potwierdź, że kody zgadzają się u obu stron"
         );
@@ -1416,26 +1416,26 @@ function renderSasView(c: Contact): void {
 function renderEmptyOnboarding(c: Contact): void {
     if (!ui) return;
     const view = document.createElement("div");
-    view.className = "sw-empty";
+    view.className = "arkszept-empty";
 
     const icon = document.createElement("div");
-    icon.className = "sw-empty-icon";
+    icon.className = "arkszept-empty-icon";
     icon.innerHTML = swIcon("lock-open");
     view.appendChild(icon);
 
     const text = document.createElement("div");
-    text.className = "sw-empty-text";
+    text.className = "arkszept-empty-text";
     text.textContent = "Ta rozmowa nie jest jeszcze szyfrowana";
     view.appendChild(text);
 
-    const cta = makeButton("sw-btn sw-empty-cta", "Sparuj", pairTooltip(c));
+    const cta = makeButton("arkszept-btn arkszept-empty-cta", "Sparuj", pairTooltip(c));
     cta.addEventListener("click", () => {
         doPairClick();
     });
     view.appendChild(cta);
 
     const cap = document.createElement("div");
-    cap.className = "sw-empty-cap";
+    cap.className = "arkszept-empty-cap";
     cap.textContent = "Szyfrowane od Ciebie do rozmówcy — serwer gry nie widzi treści";
     view.appendChild(cap);
 
@@ -1480,18 +1480,18 @@ function renderHistory(): void {
         for (const e of c.history) {
             const msg = document.createElement("div");
             msg.className =
-                "sw-msg " +
+                "arkszept-msg " +
                 (e.dir === "out"
-                    ? "sw-msg-own"
+                    ? "arkszept-msg-own"
                     : e.dir === "in"
-                      ? "sw-msg-in"
-                      : "sw-msg-info");
+                      ? "arkszept-msg-in"
+                      : "arkszept-msg-info");
 
             const meta = document.createElement("div");
-            meta.className = "sw-msg-meta";
+            meta.className = "arkszept-msg-meta";
 
             const time = document.createElement("span");
-            time.className = "sw-msg-time";
+            time.className = "arkszept-msg-time";
             time.textContent = formatTs(e.ts);
             meta.appendChild(time);
 
@@ -1499,7 +1499,7 @@ function renderHistory(): void {
             // jawna = brak ikony + znacznik (jawnie) - nigdy sam kolor
             if ((e.dir === "out" || e.dir === "in") && !e.plain) {
                 const chan = document.createElement("span");
-                chan.className = "sw-msg-chan";
+                chan.className = "arkszept-msg-chan";
                 chan.title = "Wiadomość szyfrowana";
                 chan.innerHTML = swIcon("lock-closed");
                 meta.appendChild(chan);
@@ -1507,24 +1507,24 @@ function renderHistory(): void {
 
             if (e.dir === "out") {
                 const dir = document.createElement("span");
-                dir.className = "sw-dir-out";
+                dir.className = "arkszept-dir-out";
                 dir.textContent = "-> ja";
                 meta.appendChild(dir);
                 if (e.status === "failed") {
                     const mark = document.createElement("span");
-                    mark.className = "sw-msg-mark sw-c-error";
+                    mark.className = "arkszept-msg-mark arkszept-c-error";
                     mark.textContent = "(niedostarczono)";
                     meta.appendChild(mark);
                 }
             } else if (e.dir === "in") {
                 const dir = document.createElement("span");
-                dir.className = "sw-dir-in";
+                dir.className = "arkszept-dir-in";
                 dir.textContent = "<- " + c.name;
                 meta.appendChild(dir);
             }
             if ((e.dir === "out" || e.dir === "in") && e.plain) {
                 const mark = document.createElement("span");
-                mark.className = "sw-msg-mark sw-c-info";
+                mark.className = "arkszept-msg-mark arkszept-c-info";
                 mark.textContent = "(jawnie)";
                 meta.appendChild(mark);
             }
@@ -1532,7 +1532,7 @@ function renderHistory(): void {
             // z ustawionym terminem wygasniecia
             if (e.expiresAt !== undefined && e.expiresAt !== null) {
                 const cd = document.createElement("span");
-                cd.className = "sw-msg-countdown";
+                cd.className = "arkszept-msg-countdown";
                 cd.textContent = "zniknie za " + formatCountdown(e.expiresAt - Date.now());
                 meta.appendChild(cd);
             }
@@ -1540,7 +1540,7 @@ function renderHistory(): void {
             // szyfrowanych dymkach z licznikiem ramki
             if (e.dir === "out" && !e.plain && e.counter !== undefined) {
                 const del = document.createElement("button");
-                del.className = "sw-msg-del";
+                del.className = "arkszept-msg-del";
                 del.title = "Usuń wiadomość";
                 del.setAttribute("aria-label", "Usuń wiadomość");
                 del.textContent = "×";
@@ -1558,20 +1558,20 @@ function renderHistory(): void {
             const timedHidden = !!(e.ttlSec && e.dir === "in" && !e.revealed);
 
             const body = document.createElement("div");
-            body.className = "sw-msg-body";
+            body.className = "arkszept-msg-body";
             if (e.dir === "info") {
                 body.classList.add(
                     e.kind === "success"
-                        ? "sw-c-success"
+                        ? "arkszept-c-success"
                         : e.kind === "error"
-                          ? "sw-c-error"
-                          : "sw-c-info"
+                          ? "arkszept-c-error"
+                          : "arkszept-c-info"
                 );
             }
             if (timedHidden) {
-                msg.classList.add("sw-msg-timed");
+                msg.classList.add("arkszept-msg-timed");
                 msg.title = "Kliknij, aby odczytać";
-                body.classList.add("sw-msg-timed-body");
+                body.classList.add("arkszept-msg-timed-body");
                 body.innerHTML =
                     swIcon("clock") + "<span>Znikająca wiadomość — kliknij, aby odczytać</span>";
                 msg.addEventListener("click", () => revealTimed(c, e));
@@ -1583,8 +1583,8 @@ function renderHistory(): void {
             if (delConfirmEntry === e) {
                 // inline potwierdzenie usuwania w miejscu tresci dymka (F10)
                 const row = document.createElement("div");
-                row.className = "sw-msg-confirm";
-                const delLocal = makeButton("sw-btn", "Usuń u siebie", "Usuwa wiadomość tylko z Twojej historii");
+                row.className = "arkszept-msg-confirm";
+                const delLocal = makeButton("arkszept-btn", "Usuń u siebie", "Usuwa wiadomość tylko z Twojej historii");
                 delLocal.addEventListener("click", () => {
                     delConfirmEntry = null;
                     removeEntry(c, e);
@@ -1593,7 +1593,7 @@ function renderHistory(): void {
                 // zdalne kasowanie: tylko wpis biezacej epoki sesji i aktywna sesja
                 if (e.sessionFp === fp8Hex(c.machine.fp8) && c.machine.session.active) {
                     const delRemote = makeButton(
-                        "sw-btn sw-btn-danger",
+                        "arkszept-btn arkszept-btn-danger",
                         "Usuń u obu stron",
                         "Usuwa wiadomość u Ciebie i u rozmówcy"
                     );
@@ -1603,7 +1603,7 @@ function renderHistory(): void {
                     });
                     row.appendChild(delRemote);
                 }
-                const cancel = makeButton("sw-icon-btn", "Anuluj", "Zostaw wiadomość");
+                const cancel = makeButton("arkszept-icon-btn", "Anuluj", "Zostaw wiadomość");
                 cancel.addEventListener("click", () => {
                     delConfirmEntry = null;
                     renderHistory();
@@ -1649,7 +1649,7 @@ function scrollHistoryToBottom(): void {
 // widoczne), lista wiadomosci = zawsze dol (najnowsze).
 function scrollHistoryToTarget(): void {
     if (!ui) return;
-    const empty = ui.history.querySelector(".sw-empty");
+    const empty = ui.history.querySelector(".arkszept-empty");
     ui.history.scrollTop = empty ? 0 : ui.history.scrollHeight;
 }
 
@@ -1794,22 +1794,22 @@ function renderShield(): void {
     let tip: string;
     if (paired && !c.encryptOut) {
         icon = "lock-slashed";
-        cls = "sw-shield-warn";
+        cls = "arkszept-shield-warn";
         tip = "Szyfrowanie wyłączone — wiadomości wychodzą jawnie";
     } else if (!paired) {
         icon = "lock-open";
-        cls = "sw-shield-dim";
+        cls = "arkszept-shield-dim";
         tip = "Rozmowa nie jest szyfrowana";
     } else if (!m.verified) {
         icon = "shield-exclaim";
-        cls = "sw-shield-warn";
+        cls = "arkszept-shield-warn";
         tip = "Sparowano — zweryfikuj kod bezpieczeństwa";
     } else {
         icon = "shield-check";
-        cls = "sw-shield-ok";
+        cls = "arkszept-shield-ok";
         tip = "Połączenie zweryfikowane";
     }
-    btn.className = "sw-shield " + cls;
+    btn.className = "arkszept-shield " + cls;
     btn.title = tip;
     btn.setAttribute("aria-label", tip);
     // literaly ikon (guard F3b): 4 stany = 4 jawne wywolania uikitu
@@ -1865,17 +1865,17 @@ function renderBanner(): void {
 
     const banner = document.createElement("div");
     const text = document.createElement("span");
-    text.className = "sw-banner-text";
+    text.className = "arkszept-banner-text";
 
     if (c.desync) {
-        banner.className = "sw-banner sw-banner-warn";
+        banner.className = "arkszept-banner arkszept-banner-warn";
         banner.innerHTML = swIcon("shield-exclaim");
         text.textContent =
             "Nie można odszyfrować wiadomości — klucze obu stron się rozminęły. Kliknij „Napraw szyfrowanie” i sparuj ponownie.";
         text.title = text.textContent;
         banner.appendChild(text);
         const cta = makeButton(
-            "sw-btn",
+            "arkszept-btn",
             "Napraw szyfrowanie",
             "Wysyła do rozmówcy sygnał naprawy i kasuje parowanie po Twojej stronie"
         );
@@ -1889,19 +1889,19 @@ function renderBanner(): void {
 
     if (m.incoming) {
         if (canAcceptOffer(c)) {
-            banner.className = "sw-banner sw-banner-warn";
+            banner.className = "arkszept-banner arkszept-banner-warn";
             text.textContent =
                 "Oferta parowania: " + c.name + " — zaakceptuj, aby ustalić szyfrowane połączenie.";
             text.title = text.textContent;
             banner.appendChild(text);
-            const cta = makeButton("sw-btn", "Akceptuj", "Akceptuj otrzymaną ofertę parowania");
+            const cta = makeButton("arkszept-btn", "Akceptuj", "Akceptuj otrzymaną ofertę parowania");
             cta.addEventListener("click", () => {
                 void doAcceptClick();
             });
             banner.appendChild(cta);
         } else {
             // skrzyzowane oferty u strony LO: tylko info, bez CTA
-            banner.className = "sw-banner";
+            banner.className = "arkszept-banner";
             text.textContent = "Obie strony wysłały ofertę naraz — poczekaj, aż rozmówca zaakceptuje Twoją.";
             text.title = text.textContent;
             banner.appendChild(text);
@@ -1911,11 +1911,11 @@ function renderBanner(): void {
     }
 
     if (m.state === "sparowany" && m.session.active && !m.verified && c.encryptOut) {
-        banner.className = "sw-banner";
+        banner.className = "arkszept-banner";
         text.textContent = "Kod bezpieczeństwa do sprawdzenia — porównaj go z rozmówcą poza grą.";
         text.title = text.textContent;
         banner.appendChild(text);
-        const cta = makeButton("sw-btn", "Zweryfikuj", "Otwiera widok kodu bezpieczeństwa");
+        const cta = makeButton("arkszept-btn", "Zweryfikuj", "Otwiera widok kodu bezpieczeństwa");
         cta.addEventListener("click", () => {
             sasViewOpen = true;
             renderHistory();
@@ -1990,7 +1990,7 @@ function toggleMenu(): void {
 }
 
 function menuItem(label: string, title: string, cls: string, onClick: () => void): HTMLButtonElement {
-    const b = makeButton("sw-menu-item" + (cls ? " " + cls : ""), label, title);
+    const b = makeButton("arkszept-menu-item" + (cls ? " " + cls : ""), label, title);
     b.addEventListener("click", onClick);
     return b;
 }
@@ -2000,14 +2000,14 @@ function renderMenu(): void {
     ui.menuHost.replaceChildren();
     if (!menuOpen) return;
     const menu = document.createElement("div");
-    menu.className = "sw-menu";
+    menu.className = "arkszept-menu";
 
     if (pendingConfirm) {
         const q = document.createElement("span");
-        q.className = "sw-menu-q";
+        q.className = "arkszept-menu-q";
         q.textContent = "Na pewno?";
-        const yes = makeButton("sw-btn sw-btn-danger", "Tak", "Potwierdź akcję");
-        const no = makeButton("sw-icon-btn", "Nie", "Anuluj");
+        const yes = makeButton("arkszept-btn arkszept-btn-danger", "Tak", "Potwierdź akcję");
+        const no = makeButton("arkszept-icon-btn", "Nie", "Anuluj");
         yes.addEventListener("click", () => {
             const action = pendingConfirm;
             pendingConfirm = null;
@@ -2043,7 +2043,7 @@ function renderMenu(): void {
         );
     }
     const sep = document.createElement("div");
-    sep.className = "sw-menu-sep";
+    sep.className = "arkszept-menu-sep";
     menu.appendChild(sep);
 
     if (c) {
@@ -2057,7 +2057,7 @@ function renderMenu(): void {
                 })
             );
             menu.appendChild(
-                menuItem("Usuń parowanie", "Kasuje klucze szyfrowania po obu stronach", "sw-menu-danger", () => {
+                menuItem("Usuń parowanie", "Kasuje klucze szyfrowania po obu stronach", "arkszept-menu-danger", () => {
                     pendingConfirm = "unpair";
                     renderMenu();
                 })
@@ -2091,7 +2091,7 @@ function renderMenu(): void {
                 })
             );
             menu.appendChild(
-                menuItem("Usuń parowanie", "Kasuje klucze szyfrowania po obu stronach", "sw-menu-danger", () => {
+                menuItem("Usuń parowanie", "Kasuje klucze szyfrowania po obu stronach", "arkszept-menu-danger", () => {
                     pendingConfirm = "unpair";
                     renderMenu();
                 })
@@ -2120,9 +2120,9 @@ function renderMenu(): void {
 function renderHelpView(): void {
     if (!ui) return;
     const view = document.createElement("div");
-    view.className = "sw-help";
+    view.className = "arkszept-help";
 
-    const back = makeButton("sw-icon-btn sw-help-back", "", "Wróć do rozmowy");
+    const back = makeButton("arkszept-icon-btn arkszept-help-back", "", "Wróć do rozmowy");
     back.innerHTML = swIcon("arrow-back");
     back.setAttribute("aria-label", "Wróć do rozmowy");
     back.addEventListener("click", () => {
@@ -2154,13 +2154,13 @@ function renderHelpView(): void {
 function renderTtlView(c: Contact): void {
     if (!ui) return;
     const view = document.createElement("div");
-    view.className = "sw-ttl";
+    view.className = "arkszept-ttl";
 
     // naglowek w jednym wierszu (strzalka + tytul): na krotkim viewporcie
     // pierwsze presety musza byc widoczne bez scrollowania
     const head = document.createElement("div");
-    head.className = "sw-ttl-head";
-    const back = makeButton("sw-icon-btn sw-help-back", "", "Wróć do rozmowy");
+    head.className = "arkszept-ttl-head";
+    const back = makeButton("arkszept-icon-btn arkszept-help-back", "", "Wróć do rozmowy");
     back.innerHTML = swIcon("arrow-back");
     back.setAttribute("aria-label", "Wróć do rozmowy");
     back.addEventListener("click", () => {
@@ -2180,7 +2180,7 @@ function renderTtlView(c: Contact): void {
     const current = loadTtlSec(c.name) ?? 0;
     for (const preset of TTL_PRESETS) {
         const b = makeButton(
-            "sw-ttl-item" + (current === preset ? " sw-ttl-current" : ""),
+            "arkszept-ttl-item" + (current === preset ? " arkszept-ttl-current" : ""),
             TTL_LABELS[preset],
             preset === 0
                 ? "Wiadomości nie znikają"
@@ -2222,7 +2222,7 @@ async function doPairClick(): Promise<void> {
         try {
             frame = c.machine.clickPair().frame;
         } catch (err) {
-            console.error("secret_whisper keygen error:", err);
+            console.error("arkszept keygen error:", err);
             setStatus("Nie udało się wygenerować kluczy — napisz coś w grze i spróbuj ponownie", "error");
             return;
         }
@@ -2260,7 +2260,7 @@ async function doAcceptClick(): Promise<void> {
         try {
             r = await c.machine.clickAccept();
         } catch (err) {
-            console.error("secret_whisper keygen error:", err);
+            console.error("arkszept keygen error:", err);
             setStatus("Nie udało się wygenerować kluczy — napisz coś w grze i spróbuj ponownie", "error");
             return;
         }
@@ -2494,20 +2494,20 @@ function enterInline(mode: Exclude<InlineMode, null>): void {
 function buildAddInline(): void {
     if (!ui) return;
     const wrap = document.createElement("div");
-    wrap.className = "sw-add";
+    wrap.className = "arkszept-add";
 
     const inputs = document.createElement("div");
-    inputs.className = "sw-add-inputs";
+    inputs.className = "arkszept-add-inputs";
 
     const nameInput = document.createElement("input");
     nameInput.type = "text";
-    nameInput.className = "sw-input";
+    nameInput.className = "arkszept-input";
     nameInput.placeholder = "Imię";
     nameInput.autocomplete = "off";
 
     const dativeInput = document.createElement("input");
     dativeInput.type = "text";
-    dativeInput.className = "sw-input";
+    dativeInput.className = "arkszept-input";
     dativeInput.placeholder = "Celownik";
     dativeInput.autocomplete = "off";
 
@@ -2515,14 +2515,14 @@ function buildAddInline(): void {
     inputs.appendChild(dativeInput);
 
     const btns = document.createElement("div");
-    btns.className = "sw-add-btns";
-    const ok = makeButton("sw-icon-btn", "Dodaj");
-    const cancel = makeButton("sw-icon-btn", "Anuluj");
+    btns.className = "arkszept-add-btns";
+    const ok = makeButton("arkszept-icon-btn", "Dodaj");
+    const cancel = makeButton("arkszept-icon-btn", "Anuluj");
     btns.appendChild(ok);
     btns.appendChild(cancel);
 
     const err = document.createElement("div");
-    err.className = "sw-inline-text sw-c-error";
+    err.className = "arkszept-inline-text arkszept-c-error";
     err.style.display = "none";
 
     const submit = () => {
@@ -2559,14 +2559,14 @@ function buildAddInline(): void {
 function buildConfirmDeleteInline(): void {
     if (!ui || activeContactName === null) return;
     const wrap = document.createElement("div");
-    wrap.className = "sw-inline";
+    wrap.className = "arkszept-inline";
 
     const text = document.createElement("span");
-    text.className = "sw-inline-text sw-grow sw-c-info";
+    text.className = "arkszept-inline-text arkszept-grow arkszept-c-info";
     text.textContent = "Usunąć kontakt " + activeContactName + "?";
 
-    const ok = makeButton("sw-icon-btn", "Usuń");
-    const cancel = makeButton("sw-icon-btn", "Anuluj");
+    const ok = makeButton("arkszept-icon-btn", "Usuń");
+    const cancel = makeButton("arkszept-icon-btn", "Anuluj");
 
     ok.onclick = () => confirmDeleteContact();
     cancel.onclick = () => cancelInline();
@@ -2662,7 +2662,7 @@ async function runWipe(): Promise<void> {
             setStatus(r.reason || "Błąd wysyłki żądania", "error");
         }
     } catch (err) {
-        console.error("secret_whisper wipe error:", err);
+        console.error("arkszept wipe error:", err);
         setStatus("Błąd wysyłki żądania", "error");
     }
 }
@@ -2699,7 +2699,7 @@ async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
         removeEntry(c, e);
         setStatus("Wysłano żądanie usunięcia do rozmówcy…", "info");
     } catch (err) {
-        console.error("secret_whisper delete error:", err);
+        console.error("arkszept delete error:", err);
         setStatus("Błąd wysyłki żądania", "error");
     }
 }
@@ -2730,7 +2730,7 @@ async function sendText(): Promise<void> {
         try {
             await apiRef.command.send(whisperCommand(c.dative, m), false);
         } catch (err) {
-            console.error("secret_whisper plain send error:", err);
+            console.error("arkszept plain send error:", err);
             setStatus("Błąd wysyłki", "error");
             return;
         }
@@ -2772,7 +2772,7 @@ async function sendText(): Promise<void> {
     try {
         sealed = await c.machine.session.seal(inner);
     } catch (err) {
-        console.error("secret_whisper seal error:", err);
+        console.error("arkszept seal error:", err);
         setStatus("Błąd szyfrowania", "error");
         return;
     }
@@ -2844,7 +2844,7 @@ function buildContent(): HTMLElement {
     injectStyle();
 
     const root = document.createElement("div");
-    root.className = "sw-root";
+    root.className = "arkszept-root";
 
     // Enter inside this window must not reach the client's global command-submit
     // handler (it fires when focus is not in an input). Own handlers run first.
@@ -2854,27 +2854,27 @@ function buildContent(): HTMLElement {
 
     // Row 1: contacts
     const contactRow = document.createElement("div");
-    contactRow.className = "sw-row";
+    contactRow.className = "arkszept-row";
 
     const unreadLead = document.createElement("span");
-    unreadLead.className = "sw-unread-lead";
+    unreadLead.className = "arkszept-unread-lead";
     unreadLead.textContent = "*";
     unreadLead.style.visibility = "hidden";
 
     const select = document.createElement("select");
-    select.className = "sw-select sw-grow";
+    select.className = "arkszept-select arkszept-grow";
     // F-A11Y-1: dostepna nazwa dla czytnikow ekranu (select nie ma
     // powiazanego label ani title)
     select.setAttribute("aria-label", "Wybór kontaktu");
 
     // tarcza stanu szyfrowania (UI-v2 par. 3): klikalna ikona, 4 stany
-    const shieldBtn = makeButton("sw-shield sw-shield-dim", "", "Stan szyfrowania");
+    const shieldBtn = makeButton("arkszept-shield arkszept-shield-dim", "", "Stan szyfrowania");
     shieldBtn.addEventListener("click", () => {
         onShieldClick();
     });
 
     // menu trojkropkowe (UI-v2 par. 1): jedyne zrodlo akcji
-    const menuBtn = makeButton("sw-menu-btn", "", "Menu akcji");
+    const menuBtn = makeButton("arkszept-menu-btn", "", "Menu akcji");
     menuBtn.innerHTML = swIcon("dots");
     menuBtn.setAttribute("aria-label", "Menu akcji");
     menuBtn.addEventListener("click", () => {
@@ -2889,7 +2889,7 @@ function buildContent(): HTMLElement {
     // F-1b: menu rozwija sie jako warstwa (overlay) nad trescia popupu,
     // zeby nigdy nie zostalo przyciete przez maly rozmiar panelu klienta
     const menuHost = document.createElement("div");
-    menuHost.className = "sw-menu-host";
+    menuHost.className = "arkszept-menu-host";
 
     const contactInlineHost = document.createElement("div");
 
@@ -2898,17 +2898,17 @@ function buildContent(): HTMLElement {
 
     // Row 3: history
     const history = document.createElement("div");
-    history.className = "sw-history";
+    history.className = "arkszept-history";
 
     const newBelow = document.createElement("div");
-    newBelow.className = "sw-newbelow";
+    newBelow.className = "arkszept-newbelow";
     newBelow.style.display = "none";
     const newBelowChevron = document.createElement("span");
     newBelowChevron.textContent = "v";
     const newBelowText = document.createElement("span");
     newBelowText.textContent = "nowe poniżej";
     const newBelowCount = document.createElement("span");
-    newBelowCount.className = "sw-newbelow-count";
+    newBelowCount.className = "arkszept-newbelow-count";
     newBelowCount.textContent = "0";
     newBelow.appendChild(newBelowChevron);
     newBelow.appendChild(newBelowText);
@@ -2917,7 +2917,7 @@ function buildContent(): HTMLElement {
 
     // Row 4: textarea
     const textarea = document.createElement("textarea");
-    textarea.className = "sw-textarea";
+    textarea.className = "arkszept-textarea";
     textarea.placeholder = "Treść szeptu";
     // F12: rows=1 - domyslne rows=2 Chromium trzyma puste pole na ~41.6 px
     // mimo min-height:1.6rem (min-height to podloga, nie sufit) i psuje
@@ -2926,13 +2926,13 @@ function buildContent(): HTMLElement {
 
     // Row 5: send controls
     const sendRow = document.createElement("div");
-    sendRow.className = "sw-row-spread";
+    sendRow.className = "arkszept-row-spread";
 
     const sendLeft = document.createElement("div");
-    sendLeft.className = "sw-row";
+    sendLeft.className = "arkszept-row";
 
     const encryptLabel = document.createElement("label");
-    encryptLabel.className = "sw-encrypt";
+    encryptLabel.className = "arkszept-encrypt";
     encryptLabel.title = "Wyłącza tylko szyfrowanie wychodzące; ustawienie chwilowe (po restarcie klienta zawsze włączone)";
     const encryptCheck = document.createElement("input");
     encryptCheck.type = "checkbox";
@@ -2943,7 +2943,7 @@ function buildContent(): HTMLElement {
     encryptLabel.appendChild(encryptText);
 
     const enterLabel = document.createElement("label");
-    enterLabel.className = "sw-check";
+    enterLabel.className = "arkszept-check";
     const enterCheck = document.createElement("input");
     enterCheck.type = "checkbox";
     const enterText = document.createElement("span");
@@ -2954,7 +2954,7 @@ function buildContent(): HTMLElement {
     sendLeft.appendChild(encryptLabel);
     sendLeft.appendChild(enterLabel);
 
-    const sendBtn = makeButton("sw-btn", "Wyślij");
+    const sendBtn = makeButton("arkszept-btn", "Wyślij");
 
     sendRow.appendChild(sendLeft);
     sendRow.appendChild(sendBtn);
@@ -2962,15 +2962,15 @@ function buildContent(): HTMLElement {
     // Row 6: pasek statusu (strefa 5): status + stopka w jednym wierszu (F-7);
     // akcje destrukcyjne zyja w menu
     const bottomRow = document.createElement("div");
-    bottomRow.className = "sw-row-spread sw-status-row";
+    bottomRow.className = "arkszept-row-spread arkszept-status-row";
 
     const status = document.createElement("div");
-    status.className = "sw-status sw-grow";
+    status.className = "arkszept-status arkszept-grow";
     status.textContent = "";
 
     // Footer
     const footer = document.createElement("div");
-    footer.className = "sw-footer";
+    footer.className = "arkszept-footer";
     footer.textContent = "v" + PLUGIN_VERSION + " | " + PLUGIN_BUILD_DATE;
 
     bottomRow.appendChild(status);
@@ -2987,13 +2987,13 @@ function buildContent(): HTMLElement {
 
     // F12: drugi stopien kompresji ponizej 240 px wysokosci roota.
     // Pomiar border-box (getBoundingClientRect), NIE contentRect z entry:
-    // contentRect nie liczy paddingu, a .sw-compact zmienia padding roota,
+    // contentRect nie liczy paddingu, a .arkszept-compact zmienia padding roota,
     // wiec pomiar contentRect oscylowalby wokol progu (petla sprzezenia:
     // ON zmniejsza padding -> pomiar rosnie -> OFF -> ... -> flapping,
     // "element is not stable" w e2e)
     if (typeof ResizeObserver !== "undefined") {
         new ResizeObserver(() => {
-            root.classList.toggle("sw-compact", root.getBoundingClientRect().height < 240);
+            root.classList.toggle("arkszept-compact", root.getBoundingClientRect().height < 240);
         }).observe(root);
     }
 
@@ -3103,7 +3103,7 @@ function togglePopup(): void {
             scheduleInitialScroll();
         }
     } catch (err) {
-        console.error("secret_whisper toggle error:", err);
+        console.error("arkszept toggle error:", err);
     }
 }
 
@@ -3154,7 +3154,7 @@ export async function init(api: PluginApi): Promise<PluginInfo> {
     window.setInterval(sweepExpired, 1000);
 
     return {
-        name: "secret_whisper",
+        name: "arkszept",
         version: PLUGIN_VERSION,
         author: "Isithunzi000",
         description: "Prywatne, szyfrowane szepty między graczami — serwer gry nie widzi treści",

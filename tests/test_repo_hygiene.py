@@ -1,4 +1,4 @@
-"""Straznik higieny repo secret_whisper (unittest, stdlib).
+"""Straznik higieny repo arkszept (unittest, stdlib).
 
 Pilnuje, zeby w repo nie ladowaly artefakty srodowiska:
   - zadnych sledzonych plikow __pycache__ / *.pyc,

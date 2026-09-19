@@ -1,4 +1,4 @@
-"""Strazniki UI secret_whisper (unittest, stdlib).
+"""Strazniki UI arkszept (unittest, stdlib).
 
 Uruchomienie z repo root: python3 -m unittest discover -s tests -t . -v
 """
@@ -146,21 +146,21 @@ class TestF7UiFixes(unittest.TestCase):
 
     def test_f1b_menu_is_overlay(self):
         # F-1b: menu musi byc warstwa nad trescia, zeby nie bylo przycinane
-        self.assertIn(".sw-menu-host{position:absolute", self.ts,
+        self.assertIn(".arkszept-menu-host{position:absolute", self.ts,
                       "F-1b: host menu musi byc warstwa absolutna")
-        self.assertIn('menuHost.className = "sw-menu-host"', self.ts,
-                      "F-1b: host menu musi miec klase sw-menu-host")
-        root_rule = re.search(r'"\.sw-root\{"[\s\S]{0,400}?\}"', self.ts)
-        self.assertIsNotNone(root_rule, "nie znaleziono reguly .sw-root")
+        self.assertIn('menuHost.className = "arkszept-menu-host"', self.ts,
+                      "F-1b: host menu musi miec klase arkszept-menu-host")
+        root_rule = re.search(r'"\.arkszept-root\{"[\s\S]{0,400}?\}"', self.ts)
+        self.assertIsNotNone(root_rule, "nie znaleziono reguly .arkszept-root")
         self.assertIn("position:relative", root_rule.group(0),
                       "F-1b: korzen popupu jest kontekstem pozycjonowania")
-        menu_rule = re.search(r'"\.sw-menu\{[\s\S]{0,400}?\}"', self.ts)
-        self.assertIsNotNone(menu_rule, "nie znaleziono reguly .sw-menu")
+        menu_rule = re.search(r'"\.arkszept-menu\{[\s\S]{0,400}?\}"', self.ts)
+        self.assertIsNotNone(menu_rule, "nie znaleziono reguly .arkszept-menu")
         for prop in ("max-height:100%", "overflow-y:auto"):
             self.assertIn(prop, menu_rule.group(0),
                           f"F-1b: menu ma scrollowac wewnetrznie ({prop})")
-        item_rule = re.search(r'"\.sw-menu-item\{[\s\S]{0,400}?\}"', self.ts)
-        self.assertIsNotNone(item_rule, "nie znaleziono reguly .sw-menu-item")
+        item_rule = re.search(r'"\.arkszept-menu-item\{[\s\S]{0,400}?\}"', self.ts)
+        self.assertIsNotNone(item_rule, "nie znaleziono reguly .arkszept-menu-item")
         self.assertIn("min-height:32px", item_rule.group(0),
                       "F-1b: cel dotyku pozycji menu musi zostac >= 32px")
 
@@ -181,7 +181,7 @@ class TestF8UiFixes(unittest.TestCase):
         return self.ts[i:i + 600].split("}")[0]
 
     def test_f5_empty_grows_down(self):
-        rule = self.css(".sw-empty")
+        rule = self.css(".arkszept-empty")
         self.assertIn("min-height:100%", rule,
                       "F-5: empty state ma rosnac w dol, nie ucinac gory")
         self.assertNotIn("height:100%", rule.replace("min-height:100%", ""),
@@ -196,7 +196,7 @@ class TestF8UiFixes(unittest.TestCase):
                       "F-5b: cel scrolla zalezny od tresci historii")
         i = self.ts.index("function scrollHistoryToTarget")
         body = self.ts[i:i + 400]
-        self.assertIn('querySelector(".sw-empty")', body)
+        self.assertIn('querySelector(".arkszept-empty")', body)
         self.assertIn("scrollTop = empty ? 0", body)
         j = self.ts.index("function applyScrollForActive")
         self.assertIn("scrollHistoryToTarget()", self.ts[j:j + 500],
@@ -206,7 +206,7 @@ class TestF8UiFixes(unittest.TestCase):
         # F-5c: przy domyslnym popupie (288 px) historia ma ok. 80 px -
         # ikona 48 px + paddingi zjadaly caly viewport i naglowek byl
         # uciety od dolu nawet przy scrollu na gorze. Ikona kompaktowa.
-        rule = self.css(".sw-empty-icon .sw-ic")
+        rule = self.css(".arkszept-empty-icon .arkszept-ic")
         self.assertIn("width:28px", rule,
                       "F-5c: ikona empty state kompaktowa, inaczej naglowek uciety")
         self.assertNotIn("48px", rule)
@@ -214,18 +214,18 @@ class TestF8UiFixes(unittest.TestCase):
     def test_f6_sticky_ctas(self):
         # SAS: CTA sticky na spodzie scrollportu historii (kod SAS zostaje
         # czytelny od gory, akcja zawsze pod reka).
-        self.assertIn("position:sticky", self.css(".sw-sasview .sw-btn"),
+        self.assertIn("position:sticky", self.css(".arkszept-sasview .arkszept-btn"),
                       "F-6: CTA widoku SAS ma byc sticky")
         # Empty state: sticky CTA nakladalo sie na naglowek przy 80 px
         # viewporcie - tam CTA siedzi w naturalnym rytmie (naglowek, CTA),
         # a ikona zjezdza na koniec (order), wiec akcja miesci sie w kadrze.
-        self.assertNotIn("position:sticky", self.css(".sw-empty-cta"),
+        self.assertNotIn("position:sticky", self.css(".arkszept-empty-cta"),
                          "F-6: CTA empty state bez sticky (overlap na naglowku)")
-        self.assertIn("order:5", self.css(".sw-empty-icon"),
+        self.assertIn("order:5", self.css(".arkszept-empty-icon"),
                       "F-6: ikona empty state po CTA, dzieki temu CTA w kadrze")
 
     def test_f7_status_row_sticky(self):
-        rule = self.css(".sw-status-row")
+        rule = self.css(".arkszept-status-row")
         self.assertIn("position:sticky", rule)
         self.assertIn("bottom:0", rule)
         self.assertIn("bottomRow.appendChild(footer)", self.ts,
@@ -283,7 +283,7 @@ class TestF9Disappearing(unittest.TestCase):
         self.assertIn("Znikająca wiadomość — kliknij, aby odczytać", self.ts,
                       "F9: placeholder zamiast tresci do klikniecia")
         self.assertIn('swIcon("clock")', self.ts,
-                      "F9: placeholder z ikona zegara (rezerwa SW_ICON_PATHS)")
+                      "F9: placeholder z ikona zegara (rezerwa ARKSZEPT_ICON_PATHS)")
         i = self.ts.index("function revealTimed")
         self.assertIn("expiresAt = Date.now() + e.ttlSec * 1000",
                       self.ts[i:i + 500],
@@ -297,7 +297,7 @@ class TestF9Disappearing(unittest.TestCase):
         self.assertIn("Math.floor(s / 60)", body, "F9: format M:SS")
 
     def test_css_placeholder(self):
-        rule = self.css(".sw-msg-timed")
+        rule = self.css(".arkszept-msg-timed")
         self.assertIn("dashed", rule,
                       "F9: placeholder z przerywana ramka (odroznienie od zwyklej)")
         self.assertIn("cursor:pointer", rule, "F9: placeholder jest klikalny")
@@ -392,12 +392,12 @@ class TestF10Delete(unittest.TestCase):
                       "F10: straznik epoki - cudze/stare wpisy nietkniete")
 
     def test_delete_action_ui(self):
-        self.assertIn("sw-msg-del", self.css(".sw-msg-del"),
+        self.assertIn("arkszept-msg-del", self.css(".arkszept-msg-del"),
                       "F10: CSS przycisku usuwania")
         self.assertIn("Usuń wiadomość", self.ts, "F10: tooltip akcji")
         for s in ("Usuń u siebie", "Usuń u obu stron", "Anuluj"):
             self.assertIn(s, self.ts, f"F10: tekst potwierdzenia: {s}")
-        self.assertIn("sw-msg-confirm", self.ts, "F10: inline potwierdzenie")
+        self.assertIn("arkszept-msg-confirm", self.ts, "F10: inline potwierdzenie")
 
     def test_remote_delete_gated_on_current_session(self):
         # "Usun u obu stron" wymaga zgodnosci epoki i aktywnej sesji.
@@ -425,7 +425,7 @@ if __name__ == "__main__":
 class TestHistoryFlexWins(unittest.TestCase):
     """F-UI-1 (2026-09-16) + F-1 z audytu 4 (2026-09-17) + F11 (2026-09-18):
     regula historii musi wygrywac specyficznoscia z gwiazdkowa
-    .sw-root>*{flex:0 0 auto} i rosna na wolne miejsce, ALE min-height:0
+    .arkszept-root>*{flex:0 0 auto} i rosna na wolne miejsce, ALE min-height:0
     z F-UI-1 zwijal historie do ~13 px przy domyslnej wysokosci okna
     (klient: 40% viewportu, clamp 250-500 px), przez co widok kodu
     bezpieczenstwa, dymki, CTA Sparuj i pigulka byly praktycznie
@@ -441,14 +441,14 @@ class TestHistoryFlexWins(unittest.TestCase):
         cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
 
     def test_history_override_rule_exists(self):
-        # override .sw-root>.sw-history (0,2,0) wygrywa z .sw-root>* (0,1,1);
+        # override .arkszept-root>.arkszept-history (0,2,0) wygrywa z .arkszept-root>* (0,1,1);
         # F11: min 1.5 rem - historia kompresyjna, kontrolki zawsze na wierzchu
-        self.assertIn(".sw-root>.sw-history{flex:1 1 auto;min-height:1.5rem;}",
+        self.assertIn(".arkszept-root>.arkszept-history{flex:1 1 auto;min-height:1.5rem;}",
                       self.ts)
 
     def test_history_never_collapses_to_zero(self):
         # F-1: regula min-height:0 na historii byla zrodlem defektu
-        self.assertNotIn(".sw-history{flex:1 1 auto;min-height:0;}", self.ts)
+        self.assertNotIn(".arkszept-history{flex:1 1 auto;min-height:0;}", self.ts)
 
     def test_textarea_min_height_compact(self):
         # F-1: pole tekstowe ma byc kompaktowe (2.5 rem zamiast 4.5 rem),
@@ -457,13 +457,13 @@ class TestHistoryFlexWins(unittest.TestCase):
         # tekstu z paddingiem, a oddaje ~5 px historii na empty state.
         # F12: 1.6 rem - puste pole trzyma dokladnie 1 linie (rows=1),
         # autoGrow rozciaga je do max 5 rem dopiero przy pisaniu
-        m = re.search(r'"\.sw-textarea\{[^}]*\}"', self.ts)
-        self.assertIsNotNone(m, "nie znaleziono reguly .sw-textarea")
+        m = re.search(r'"\.arkszept-textarea\{[^}]*\}"', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .arkszept-textarea")
         self.assertIn("min-height:1.6rem", m.group(0))
 
     def test_override_after_star_rule(self):
-        star = self.ts.find(".sw-root>*{flex:0 0 auto;}")
-        over = self.ts.find(".sw-root>.sw-history{flex:1 1 auto;min-height:1.5rem;}")
+        star = self.ts.find(".arkszept-root>*{flex:0 0 auto;}")
+        over = self.ts.find(".arkszept-root>.arkszept-history{flex:1 1 auto;min-height:1.5rem;}")
         self.assertGreater(star, -1, "regula gwiazdkowa nadal istnieje")
         self.assertGreater(over, star,
                            "override musi byc pozniej niz regula gwiazdkowa")
@@ -471,24 +471,24 @@ class TestHistoryFlexWins(unittest.TestCase):
     def test_root_scrolls_as_fallback(self):
         # sztywne wiersze + baner (~282 px) przekraczaja minimalna wysokosc
         # okna (250 px) — root ma scrollowac, nie pozwalac krawedzi okna ciac
-        m = re.search(r'"\.sw-root\{"[\s\S]{0,500}', self.ts)
-        self.assertIsNotNone(m, "nie znaleziono reguly .sw-root")
+        m = re.search(r'"\.arkszept-root\{"[\s\S]{0,500}', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .arkszept-root")
         self.assertIn("overflow-y:auto", m.group(0),
                       "przy zbyt niskim oknie root scrolluje zamiast ciac")
 
     def test_history_base_rule_compressible(self):
         # F11: bazowa regula historii tez 1.5 rem (nie 5 rem) - inaczej
         # sztywne minimum nadal wypycha rzad wysylki pod krawedz panelu
-        m = re.search(r'"\.sw-history\{[^}]*\}"', self.ts)
-        self.assertIsNotNone(m, "nie znaleziono reguly .sw-history")
+        m = re.search(r'"\.arkszept-history\{[^}]*\}"', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .arkszept-history")
         self.assertIn("min-height:1.5rem", m.group(0))
 
     def test_status_single_line_ellipsis(self):
         # F11: status jedna linia z ellipsis zamiast zawijania (overflow-
         # wrap:anywhere lamal status do 2 linii na waskim oknie i zabieral
         # ~14 px rzędowi wysylki); pelny tekst czytelny po powiekszeniu
-        m = re.search(r'"\.sw-status\{[^}]*\}"', self.ts)
-        self.assertIsNotNone(m, "nie znaleziono reguly .sw-status")
+        m = re.search(r'"\.arkszept-status\{[^}]*\}"', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .arkszept-status")
         rule = m.group(0)
         self.assertIn("white-space:nowrap", rule)
         self.assertIn("overflow:hidden", rule)
@@ -498,8 +498,8 @@ class TestHistoryFlexWins(unittest.TestCase):
         # F11: min-height textarey obejmuje padding i border (border-box) -
         # content-box dawal realne ~47 px zamiast ~35 px i zabieral miejsce
         # rzędowi wysylki na waskich oknach
-        m = re.search(r'"\.sw-textarea\{[^}]*\}"', self.ts)
-        self.assertIsNotNone(m, "nie znaleziono reguly .sw-textarea")
+        m = re.search(r'"\.arkszept-textarea\{[^}]*\}"', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .arkszept-textarea")
         self.assertIn("box-sizing:border-box", m.group(0))
 
 
@@ -511,7 +511,7 @@ class TestF12LayoutBudget(unittest.TestCase):
     kompresuje elementy stale do ergonomicznych progow (tekst >=11 px,
     kontrolki paska 28 px, CTA banera 24 px - podloga WCAG 2.2 SC 2.5.8,
     pozycje menu zostaja 32 px), a historia dostaje reszte flexa.
-    Drugi stopien: .sw-compact ponizej 240 px wysokosci roota."""
+    Drugi stopien: .arkszept-compact ponizej 240 px wysokosci roota."""
 
     @classmethod
     def setUpClass(cls):
@@ -519,55 +519,55 @@ class TestF12LayoutBudget(unittest.TestCase):
 
     def test_textarea_autogrow_css(self):
         # puste pole 1 linia (1.6 rem), autoGrow do max 5 rem
-        m = re.search(r'"\.sw-textarea\{[^}]*\}"', self.ts)
-        self.assertIsNotNone(m, "nie znaleziono reguly .sw-textarea")
+        m = re.search(r'"\.arkszept-textarea\{[^}]*\}"', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .arkszept-textarea")
         self.assertIn("min-height:1.6rem", m.group(0))
         self.assertIn("max-height:5rem", m.group(0))
 
     def test_empty_hosts_no_gaps(self):
         # puste hosty (np. baner ukryty) nie moga zostawiac szczelin
         # po gap/padding; zakres: tylko div (textarea tez pasuje do :empty)
-        self.assertIn('".sw-root>div:empty{display:none}"', self.ts)
+        self.assertIn('".arkszept-root>div:empty{display:none}"', self.ts)
 
     def test_controls_28px(self):
         # kontrolki paska: 28 px (WCAG 2.2 SC 2.5.8 dopuszcza 24 px;
         # ~8 px zysku dla historii na kazdej kontrolce)
-        m = re.search(r'"\.sw-shield\{[^}]*\}"', self.ts)
-        self.assertIsNotNone(m, "nie znaleziono reguly .sw-shield")
+        m = re.search(r'"\.arkszept-shield\{[^}]*\}"', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .arkszept-shield")
         self.assertIn("width:28px;height:28px", m.group(0))
-        m = re.search(r'"\.sw-menu-btn\{[^}]*\}"', self.ts)
-        self.assertIsNotNone(m, "nie znaleziono reguly .sw-menu-btn")
+        m = re.search(r'"\.arkszept-menu-btn\{[^}]*\}"', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .arkszept-menu-btn")
         self.assertIn("width:28px;height:28px", m.group(0))
-        self.assertIn('".sw-select{height:28px;box-sizing:border-box;}"', self.ts)
+        self.assertIn('".arkszept-select{height:28px;box-sizing:border-box;}"', self.ts)
 
     def test_send_button_28px(self):
-        m = re.search(r'"\.sw-btn\{[^}]*\}"', self.ts)
-        self.assertIsNotNone(m, "nie znaleziono reguly .sw-btn")
+        m = re.search(r'"\.arkszept-btn\{[^}]*\}"', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .arkszept-btn")
         self.assertIn("min-height:28px", m.group(0))
 
     def test_root_budget_tighter(self):
         # ciaśniejszy budzet roota: gap 0.3->0.25 rem, padding 0.6->0.45 rem
-        m = re.search(r'"\.sw-root\{"[\s\S]{0,400}', self.ts)
-        self.assertIsNotNone(m, "nie znaleziono reguly .sw-root")
+        m = re.search(r'"\.arkszept-root\{"[\s\S]{0,400}', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .arkszept-root")
         self.assertIn("gap:0.25rem", m.group(0))
         self.assertIn("padding:0.45rem", m.group(0))
 
     def test_menu_host_offset_tracks_budget(self):
         # nakladka menu: top = padding roota 7.2 + pasek 28 + margines 4
         # = 39.2 px = 2.45 rem (przy 2.7 rem nakladka zostawiala szczeline)
-        m = re.search(r'"\.sw-menu-host\{[^}]*\}"', self.ts)
-        self.assertIsNotNone(m, "nie znaleziono reguly .sw-menu-host")
+        m = re.search(r'"\.arkszept-menu-host\{[^}]*\}"', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .arkszept-menu-host")
         self.assertIn("top:2.45rem", m.group(0))
         self.assertIn("left:0.45rem;right:0.45rem", m.group(0))
 
     def test_banner_single_line_ellipsis(self):
         # baner jedna linia: bez zawijania, tekst z ellipsis (46.8 px -> 34 px)
-        m = re.search(r'"\.sw-banner\{[^}]*\}"', self.ts)
-        self.assertIsNotNone(m, "nie znaleziono reguly .sw-banner")
+        m = re.search(r'"\.arkszept-banner\{[^}]*\}"', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .arkszept-banner")
         self.assertIn("flex-wrap:nowrap", m.group(0))
         self.assertIn("padding:0.25rem 0.5rem", m.group(0))
-        m = re.search(r'"\.sw-banner-text\{[^}]*\}"', self.ts)
-        self.assertIsNotNone(m, "nie znaleziono reguly .sw-banner-text")
+        m = re.search(r'"\.arkszept-banner-text\{[^}]*\}"', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .arkszept-banner-text")
         rule = m.group(0)
         self.assertIn("min-width:0", rule)
         self.assertIn("white-space:nowrap", rule)
@@ -575,8 +575,8 @@ class TestF12LayoutBudget(unittest.TestCase):
 
     def test_banner_cta_compact(self):
         # CTA banera 24 px (podloga WCAG 2.2 SC 2.5.8) - nie 28 jak pasek
-        m = re.search(r'"\.sw-banner \.sw-btn\{[^}]*\}"', self.ts)
-        self.assertIsNotNone(m, "nie znaleziono reguly .sw-banner .sw-btn")
+        m = re.search(r'"\.arkszept-banner \.arkszept-btn\{[^}]*\}"', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .arkszept-banner .arkszept-btn")
         self.assertIn("min-height:24px", m.group(0))
 
     def test_banner_full_text_in_title(self):
@@ -587,19 +587,19 @@ class TestF12LayoutBudget(unittest.TestCase):
 
     def test_compact_mode_css(self):
         # drugi stopien kompresji ponizej 240 px wysokosci roota
-        for rule in ['".sw-compact{gap:0.2rem;padding:0.35rem;}"',
-                     '".sw-compact .sw-banner{font-size:11px;}"',
-                     '".sw-compact .sw-textarea{max-height:3.4rem;}"',
-                     '".sw-compact .sw-status{font-size:11px;}"',
-                     '".sw-compact .sw-footer{font-size:10px;}"']:
+        for rule in ['".arkszept-compact{gap:0.2rem;padding:0.35rem;}"',
+                     '".arkszept-compact .arkszept-banner{font-size:11px;}"',
+                     '".arkszept-compact .arkszept-textarea{max-height:3.4rem;}"',
+                     '".arkszept-compact .arkszept-status{font-size:11px;}"',
+                     '".arkszept-compact .arkszept-footer{font-size:10px;}"']:
             self.assertIn(rule, self.ts, f"brak reguly: {rule}")
 
     def test_compact_mode_observer(self):
         # ResizeObserver: border-box (getBoundingClientRect), NIE
-        # contentRect - contentRect nie liczy paddingu, a .sw-compact
+        # contentRect - contentRect nie liczy paddingu, a .arkszept-compact
         # zmienia padding -> petla sprzezenia i flapping wokol progu
         self.assertRegex(self.ts,
-            r'classList\.toggle\("sw-compact", root\.getBoundingClientRect\(\)\.height < 240\)')
+            r'classList\.toggle\("arkszept-compact", root\.getBoundingClientRect\(\)\.height < 240\)')
         self.assertNotIn("e.contentRect.height < 240", self.ts)
 
     def test_textarea_autogrow_js(self):
@@ -654,7 +654,7 @@ class TestContactSelectAccessibleName(unittest.TestCase):
         cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
 
     def test_contact_select_has_aria_label(self):
-        m = re.search(r'select\.className = "sw-select sw-grow";[\s\S]{0,200}',
+        m = re.search(r'select\.className = "arkszept-select arkszept-grow";[\s\S]{0,200}',
                       self.ts)
         self.assertIsNotNone(m, "nie znaleziono tworzenia selecta kontaktow")
         self.assertIn("aria-label", m.group(0),

@@ -70,15 +70,15 @@ test("TV-1: scalarmult z baza (pubkey) i shared obiema stronami", () => {
 
 // --- TV-2: efemeryczne klucze testowe ---
 
-const TV2_PRIVA = "ff5b079701bfb3141eba97aac99bb78a86f2b58d29783b381c9cde5556592a6a";
-const TV2_PRIVB = "ae1ea76e424c521fa5dd66c906f39be19cfac5d75c86ccfbb78936b8223bfc00";
-const TV2_PUBA = "102a03fa5778c811ac33c8552f157c86434a50d8797316541e83b9a7221bb263";
-const TV2_PUBB = "795e4105f960fe8584741bca9e0a486066955345e860bf7eb3ca4407660aca1b";
-const TV2_SHARED = "3f900516c38a42d47befff38317565740073c1c46f8666e0603889a028358a59";
+const TV2_PRIVA = "3c9c5c8efa63311aa4feacac1be8896e5bc99869b41e01c113e4965717d93be9";
+const TV2_PRIVB = "bdb470fece107e89397617dbf82cdbffd924e00a798e5f19c663ac102700795d";
+const TV2_PUBA = "37a77b756410336f01aa90752ae9d02a73c66c02eef67538ab62494c220aef24";
+const TV2_PUBB = "a780273fb75779136f2274db232d6a7ab22fb4f2f609e23fcaa0127051edf965";
+const TV2_SHARED = "efa2426a3c3b2042eb619e91d0f8028fa323a363f1acb95d70e1cb9ca15fd039";
 
 test("TV-2: skalary testowe = SHA256 ustalonych napisow", () => {
-    assert.equal(createHash("sha256").update("secret_whisper v2 test scalar A").digest("hex"), TV2_PRIVA);
-    assert.equal(createHash("sha256").update("secret_whisper v2 test scalar B").digest("hex"), TV2_PRIVB);
+    assert.equal(createHash("sha256").update("arkszept v2 test scalar A").digest("hex"), TV2_PRIVA);
+    assert.equal(createHash("sha256").update("arkszept v2 test scalar B").digest("hex"), TV2_PRIVB);
 });
 
 test("TV-2: puby i shared zgodne ze specyfikacja", () => {
@@ -125,12 +125,12 @@ test("buildPairAcceptFrame: typ 0x02 + pub 32B + echo 8B", () => {
     assert.equal(f.length, 41);
     assert.equal(f[0], FRAME_PAIR_ACCEPT);
     assert.equal(hexs(f.slice(1, 33)), TV2_PUBB);
-    assert.equal(hexs(f.slice(33)), "102a03fa5778c811");
+    assert.equal(hexs(f.slice(33)), "37a77b756410336f");
     assert.throws(() => buildPairAcceptFrame(hex(TV2_PUBB), new Uint8Array(7)), /8/);
 });
 
 test("buildMsgFrame: typ 0x03 + licznik 8B BE + ct+tag", () => {
-    const ctTag = hex("34430cd38e1dbf0ba96bb60b429cd99a180c09330b06f5b6af2d0e1fa0ba048f8227765779111510106ef0");
+    const ctTag = hex("baad0b1f4c4c88b395eb626de1f778d8e1b1b9111245ec147abe007dd3ec9cfa9ec249eedcf2ffeca4bdc5");
     const f = buildMsgFrame(7, ctTag);
     assert.equal(f.length, 1 + 8 + ctTag.length);
     assert.equal(f[0], FRAME_MSG);
@@ -161,7 +161,7 @@ test("parseFrame2: roundtrip wszystkich typow", () => {
     const accept = parseFrame2(buildPairAcceptFrame(hex(TV2_PUBB), hex(TV2_PUBA).slice(0, 8)));
     assert.equal(accept.type, "accept");
     assert.equal(hexs(accept.pub), TV2_PUBB);
-    assert.equal(hexs(accept.echo), "102a03fa5778c811");
+    assert.equal(hexs(accept.echo), "37a77b756410336f");
 
     const ctTag = new Uint8Array(20);
     const msg = parseFrame2(buildMsgFrame(258, ctTag)); // 0x102 - test BE
@@ -187,23 +187,23 @@ test("parseFrame2: odrzuca nieznane typy i uciete ramki", () => {
 test("TV-6a: payload PAIR_OFFER bit w bit", () => {
     const lines = armorPayload(buildPairOfferFrame(hex(TV2_PUBA)), "AAA");
     assert.equal(lines.length, 1);
-    assert.equal(lines[0], "123ABDAAAABABAEICUA72K54MQENMGPEFKLYVPSDEGSSQ3B4XGFSUD2B3TJZCDOZGG");
+    assert.equal(lines[0], "123ABDAAAABABAE32O63VMQIDG3YBVKIHKKXJ2AVHHRTMALXPM5JYVNRESTBCBLXSI");
     assert.equal(lines[0].length, 66);
 });
 
 test("TV-6b: payload PAIR_ACCEPT bit w bit", () => {
     const lines = armorPayload(buildPairAcceptFrame(hex(TV2_PUBB), hex(TV2_PUBA).slice(0, 8)), "AAA");
     assert.equal(lines.length, 1);
-    assert.equal(lines[0], "123ABDAAAABABAJ4V4QIF7FQP5BMEOQN4VHQKJBQGNFKTIXUGBP36WPFEIB3GBLFBWEBKAP5FO6GICE");
+    assert.equal(lines[0], "123ABDAAAABABAKTYAJZ7W5LXSE3PEJ2NWIZNNJ5LEL5U6L3ATYR7ZKQBE4CR5X4WKN5HPN2WIEBTN4");
     assert.equal(lines[0].length, 79);
 });
 
 test("TV-5: payload MSG licznik=7 bit w bit (bez krypto - z gotowego ct+tag)", () => {
-    const ctTag = hex("34430cd38e1dbf0ba96bb60b429cd99a180c09330b06f5b6af2d0e1fa0ba048f8227765779111510106ef0");
+    const ctTag = hex("baad0b1f4c4c88b395eb626de1f778d8e1b1b9111245ec147abe007dd3ec9cfa9ec249eedcf2ffeca4bdc5");
     const lines = armorPayload(buildMsgFrame(7, ctTag), msgIdFromCounter(7));
     assert.equal(lines.length, 1);
     assert.equal(lines[0],
-        "123ABDAAHABABAMAAAAAAAAAAABZUIMGNHDQ5X4F2S25WBNBJZWM2DAGASMYLA323NLZNBYP2BOQER6BCO5SXPEIRKEAQN3YA");
+        "123ABDAAHABABAMAAAAAAAAAAAB52VUFR6TCMRCZZL23CNXQ7O6GY4GY3SEISIXWBI6V6AB65H3E47KPMESPO3TZP73FEXXCQ");
     assert.equal(lines[0].length, 97);
 });
 
@@ -277,9 +277,9 @@ test("hkdfExpand2: granice dlugosci", async () => {
 
 // --- TV-3: wyprowadzenie kluczy sesji (pkt. 5.2) ---
 
-const TV3_KLO2HI = "18f9e84d87008fe87bee39040075e2be3f27bdf211d0046e751eefa0bfa8943d";
-const TV3_KHI2LO = "e743ced33ce87b28b6ee930cada27143ee37a287db3ae9bc92d1e5b9b9dcec93";
-const TV4_FP8 = "737454ee4769fd99";
+const TV3_KLO2HI = "d8fdf5171be489bbcbef750b15182990597c8467e09d471ac60c6d33664088a3";
+const TV3_KHI2LO = "8570661a7d8c9ead02bf449f59f43378d1c2e17d8e5805cee557592231f8bdd4";
+const TV4_FP8 = "85de34495df33b9e";
 
 test("TV-3: strona A (LO) - kSend = kLO2HI, kRecv = kHI2LO", async () => {
     const keys = await deriveSessionKeys2(hex(TV2_PRIVA), hex(TV2_PUBA), hex(TV2_PUBB));
@@ -298,7 +298,7 @@ test("TV-3: strona B (HI) - lustrzanie, fp8 identyczny", async () => {
 });
 
 test("TV-3: re-pair nowymi kluczami efemerycznymi = inne klucze sesji", async () => {
-    const privA2 = createHash("sha256").update("secret_whisper v2 test scalar A2").digest();
+    const privA2 = createHash("sha256").update("arkszept v2 test scalar A2").digest();
     const pubA2 = x25519Base(privA2);
     const k1 = await deriveSessionKeys2(hex(TV2_PRIVA), hex(TV2_PUBA), hex(TV2_PUBB));
     const k2 = await deriveSessionKeys2(privA2, pubA2, hex(TV2_PUBB));
@@ -309,7 +309,7 @@ test("TV-3: re-pair nowymi kluczami efemerycznymi = inne klucze sesji", async ()
 // --- TV-4: SAS (pkt. 8) ---
 
 test("TV-4: fp8 -> 4 grupy po 4 cyfry", () => {
-    assert.equal(sasFromFp8(hex(TV4_FP8)), "9556 1742 8281 4921");
+    assert.equal(sasFromFp8(hex(TV4_FP8)), "4270 3385 4051 5262");
 });
 
 test("sasFromFp8: kazda grupa u16BE mod 10000, zero-padding", () => {
@@ -334,7 +334,7 @@ test("aadFromCounter2: 0x02 || 0x03 || licznik 8B BE", () => {
 
 // --- TV-5: pelna sciezka MSG z krypto (pkt. 5.3) ---
 
-const TV5_CTTAG = "34430cd38e1dbf0ba96bb60b429cd99a180c09330b06f5b6af2d0e1fa0ba048f8227765779111510106ef0";
+const TV5_CTTAG = "baad0b1f4c4c88b395eb626de1f778d8e1b1b9111245ec147abe007dd3ec9cfa9ec249eedcf2ffeca4bdc5";
 
 test("TV-5: encryptMsg2(kLO2HI, 7, TEXT zazolc) bit w bit", async () => {
     const inner = textInner("zażółć gęślą jaźń");
@@ -361,7 +361,7 @@ test("TV-5: end-to-end A->B po drucie (armor -> parse -> decrypt)", async () => 
     const ctTag = await encryptMsg2(keysA.kSend, 7, inner);
     const lines = armorPayload(buildMsgFrame(7, ctTag), msgIdFromCounter(7));
     assert.equal(lines[0],
-        "123ABDAAHABABAMAAAAAAAAAAABZUIMGNHDQ5X4F2S25WBNBJZWM2DAGASMYLA323NLZNBYP2BOQER6BCO5SXPEIRKEAQN3YA");
+        "123ABDAAHABABAMAAAAAAAAAAAB52VUFR6TCMRCZZL23CNXQ7O6GY4GY3SEISIXWBI6V6AB65H3E47KPMESPO3TZP73FEXXCQ");
     // strona B: header -> fragment -> base32 -> ramka -> decrypt
     const h = matchHeader2(lines[0]);
     assert.equal(h.kind, "ok");
@@ -534,8 +534,8 @@ test("restart: sesja odtworzona ze snapshotu kontynuuje liczniki", async () => {
 // --- okno grace (pkt. 5.6) ---
 
 async function deriveAltKeys() {
-    const privA2 = createHash("sha256").update("secret_whisper v2 test scalar A2").digest();
-    const privB2 = createHash("sha256").update("secret_whisper v2 test scalar B2").digest();
+    const privA2 = createHash("sha256").update("arkszept v2 test scalar A2").digest();
+    const privB2 = createHash("sha256").update("arkszept v2 test scalar B2").digest();
     const pubA2 = x25519Base(privA2);
     const pubB2 = x25519Base(privB2);
     return {
@@ -572,9 +572,9 @@ test("grace: glebokosc 1 — druga rotacja zabija pierwszy klucz grace", async (
     a.rekey(alt.a.kSend, alt.a.kRecv);
     const mid = (await a.seal(textInner("klucze-2"))).frame;
     // trzecia para: B rotuje jeszcze raz
-    const privB3 = createHash("sha256").update("secret_whisper v2 test scalar B3").digest();
+    const privB3 = createHash("sha256").update("arkszept v2 test scalar B3").digest();
     const pubB3 = x25519Base(privB3);
-    const privA3 = createHash("sha256").update("secret_whisper v2 test scalar A3").digest();
+    const privA3 = createHash("sha256").update("arkszept v2 test scalar A3").digest();
     const pubA3 = x25519Base(privA3);
     const keys3b = await deriveSessionKeys2(privB3, pubB3, pubA3);
     b.rekey(keys3b.kSend, keys3b.kRecv);
@@ -647,8 +647,8 @@ function keypairFromLabel(label) {
     return { priv, pub: x25519Base(priv) };
 }
 
-const KP_A = keypairFromLabel("secret_whisper v2 test scalar A");
-const KP_B = keypairFromLabel("secret_whisper v2 test scalar B");
+const KP_A = keypairFromLabel("arkszept v2 test scalar A");
+const KP_B = keypairFromLabel("arkszept v2 test scalar B");
 // kotwica: pubA < pubB -> A jest LO, B jest HI (patrz TV-2)
 assert.equal(hexs(KP_A.pub), TV2_PUBA);
 assert.equal(hexs(KP_B.pub), TV2_PUBB);
@@ -709,12 +709,12 @@ test("szczescie: A oferuje -> B akceptuje -> A domyka; sesje gadaja, fp8 zgodny"
     const o2 = await A.m.session.open(f2);
     assert.equal(new TextDecoder().decode(o2.inner.slice(1)), "czesc A");
     // fp8 zgodny z TV-4 (te same klucze efemeryczne co TV)
-    assert.equal(sasFromFp8(A.m.fp8), "9556 1742 8281 4921");
-    assert.equal(sasFromFp8(B.m.fp8), "9556 1742 8281 4921");
+    assert.equal(sasFromFp8(A.m.fp8), "4270 3385 4051 5262");
+    assert.equal(sasFromFp8(B.m.fp8), "4270 3385 4051 5262");
 });
 
 test("ponowny klik Sparuj = nowa oferta; akceptacja STARSZEJ domyka sie po echu", async () => {
-    const KP_A2 = keypairFromLabel("secret_whisper v2 test scalar A2");
+    const KP_A2 = keypairFromLabel("arkszept v2 test scalar A2");
     const A = makeMachine(makeGen([KP_A, KP_A2]));
     const B = makeMachine(makeGen([KP_B]));
 
@@ -817,8 +817,8 @@ test("bufor oczekujacych ofert <=8: najstarsze wypadaja, ich echo nie dziala", a
 });
 
 test("re-pair w P: stara sesja dziala do PA, potem rekey; flaga kasowana; liczniki od 0", async () => {
-    const KP_A2 = keypairFromLabel("secret_whisper v2 test scalar A2");
-    const KP_B2 = keypairFromLabel("secret_whisper v2 test scalar B2");
+    const KP_A2 = keypairFromLabel("arkszept v2 test scalar A2");
+    const KP_B2 = keypairFromLabel("arkszept v2 test scalar B2");
     const A = makeMachine(makeGen([KP_A, KP_A2]));
     const B = makeMachine(makeGen([KP_B, KP_B2]));
     A.m.clickPair();

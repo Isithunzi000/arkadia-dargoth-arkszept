@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministyczny build paczki secret_whisper.zip dla edytora Dargoth/Delwing.
+"""Deterministyczny build paczki arkszept.zip dla edytora Dargoth/Delwing.
 
 Ten sam input -> identyczny SHA-256 bajt w bajt, niezaleznie od maszyny:
   - stala lista plikow w stalej kolejnosci (index.ts, plugin.json),
@@ -8,7 +8,7 @@ Ten sam input -> identyczny SHA-256 bajt w bajt, niezaleznie od maszyny:
   - stale atrybuty plikow.
 
 Uzycie:  python3 scripts/build_zip.py
-Wynik:   dist/secret_whisper.zip + SHA-256 na stdout.
+Wynik:   dist/arkszept.zip + SHA-256 na stdout.
 """
 import hashlib
 import json
@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parent.parent
 FILES = ["index.ts", "plugin.json", "wire.js"]  # stala kolejnosc, alfabetyczna
 FIXED_DATE = (2026, 8, 21, 12, 0, 0)
 OUT_DIR = ROOT / "dist"
-OUT_FILE = OUT_DIR / "secret_whisper.zip"
+OUT_FILE = OUT_DIR / "arkszept.zip"
 
 
 def build() -> bytes:

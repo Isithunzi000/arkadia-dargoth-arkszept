@@ -1,4 +1,4 @@
-// Testy logiki drutu secret_whisper (node:test, zero deps).
+// Testy logiki drutu arkszept (node:test, zero deps).
 // wire.js to czyste funkcje/maszyna stanu - bez DOM, bez plugin-api.
 // Uruchomienie z repo root: node --test tests/wire.test.mjs
 import { test } from "node:test";

@@ -1,4 +1,4 @@
-"""Straznik protokolu secret_whisper (unittest, stdlib).
+"""Straznik protokolu arkszept (unittest, stdlib).
 
 Po fali "WIPE bez ACK": plugin nigdy nie wysyla niczego w reakcji na
 odebrana wiadomosc. Z kodu musi zniknac cala maszyneria ACK.
@@ -148,10 +148,10 @@ class TestV2EngineCut(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# F3a: fundament wizualny wg docs/UI-v2.md (tokeny sw-*, uikit ikon, kontrast)
+# F3a: fundament wizualny wg docs/UI-v2.md (tokeny arkszept-*, uikit ikon, kontrast)
 # ---------------------------------------------------------------------------
 
-SW_TOKENS_EXPECTED = {
+ARKSZEPT_TOKENS_EXPECTED = {
     "bg": "#14161a",
     "surface": "#1d2026",
     "surface2": "#232730",
@@ -166,14 +166,14 @@ SW_TOKENS_EXPECTED = {
 # Pary obowiazkowe (UI-v2 par. 5: kontrast >= 4.5). Destrukcyjny danger
 # wystepuje WYLACZNIE na tle bg (4.57) - na surface ma 4.12, wiec pary
 # danger/surface swiadomie tu nie ma i dodanie jej jest bledem.
-SW_CONTRAST_PAIRS = [
+ARKSZEPT_CONTRAST_PAIRS = [
     ("text", "bg"), ("text", "surface"), ("text", "surface2"),
     ("textDim", "bg"), ("textDim", "surface"), ("textDim", "surface2"),
     ("bg", "accent"), ("accent", "bg"), ("accent", "surface2"),
     ("ok", "surface"), ("ok", "surface2"), ("danger", "bg"),
 ]
 
-SW_ICON_NAMES = [
+ARKSZEPT_ICON_NAMES = [
     "lock-open", "lock-closed", "lock-slashed", "shield-exclaim",
     "shield-check", "plus", "dots", "arrow-back", "check", "clock", "star",
 ]
@@ -204,27 +204,27 @@ class TestV2UiFoundation(unittest.TestCase):
         cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
 
     def _tokens(self):
-        m = re.search(r"SW_TOKENS\s*=\s*\{(.*?)\}", self.ts, re.S)
-        self.assertIsNotNone(m, "brak bloku SW_TOKENS w index.ts")
+        m = re.search(r"ARKSZEPT_TOKENS\s*=\s*\{(.*?)\}", self.ts, re.S)
+        self.assertIsNotNone(m, "brak bloku ARKSZEPT_TOKENS w index.ts")
         return dict(re.findall(r'(\w+):\s*"(#[0-9a-fA-F]{6})"', m.group(1)))
 
     def test_tokens_defined(self):
         tokens = self._tokens()
-        for name, hexv in SW_TOKENS_EXPECTED.items():
+        for name, hexv in ARKSZEPT_TOKENS_EXPECTED.items():
             self.assertEqual(tokens.get(name), hexv,
                              f"token {name} != {hexv} (jest: {tokens.get(name)})")
 
     def test_css_uses_sw_vars_only(self):
         self.assertNotIn("var(--popup", self.ts,
                          "STYLE_CSS nadal uzywa tokenow klienta var(--popup-*)")
-        for name in SW_TOKENS_EXPECTED:
-            css_name = "--sw-" + name.replace("surface2", "surface-2").replace(
+        for name in ARKSZEPT_TOKENS_EXPECTED:
+            css_name = "--arkszept-" + name.replace("surface2", "surface-2").replace(
                 "textDim", "text-dim")
             self.assertIn(css_name, self.ts, f"brak zmiennej CSS {css_name}")
 
     def test_contrast_pairs(self):
         tokens = self._tokens()
-        for fg, bg in SW_CONTRAST_PAIRS:
+        for fg, bg in ARKSZEPT_CONTRAST_PAIRS:
             ratio = _contrast(tokens[fg], tokens[bg])
             self.assertGreaterEqual(
                 ratio, 4.5,
@@ -232,7 +232,7 @@ class TestV2UiFoundation(unittest.TestCase):
 
     def test_uikit_icons(self):
         self.assertIn("function swIcon(", self.ts, "brak konstruktora swIcon()")
-        for name in SW_ICON_NAMES:
+        for name in ARKSZEPT_ICON_NAMES:
             self.assertIn(f'"{name}"', self.ts, f"brak ikony {name} w uikicie")
         self.assertIn('viewBox="0 0 24 24"', self.ts, "siatka ikon != 24")
         self.assertIn('stroke-width="1.5"', self.ts, "obrys ikon != 1.5")
@@ -243,10 +243,10 @@ class TestV2UiFoundation(unittest.TestCase):
                          "index.ts odwoluje sie do zasobu zewnetrznego (http)")
 
     def test_channel_marker_present(self):
-        self.assertIn("sw-msg-chan", self.ts,
+        self.assertIn("arkszept-msg-chan", self.ts,
                       "brak znacznika kanalu (ikona klodki) przy wiadomosci")
-        self.assertIn("sw-msg-own", self.ts, "brak klasy dymka wlasnego")
-        self.assertIn("sw-msg-in", self.ts, "brak klasy dymka przychodzacego")
+        self.assertIn("arkszept-msg-own", self.ts, "brak klasy dymka wlasnego")
+        self.assertIn("arkszept-msg-in", self.ts, "brak klasy dymka przychodzacego")
 
 
 # ---------------------------------------------------------------------------
@@ -261,14 +261,14 @@ class TestV2UiShield(unittest.TestCase):
         cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
 
     def test_shield_present(self):
-        for s in ["function renderShield(", "sw-shield", 'swIcon("lock-open")',
+        for s in ["function renderShield(", "arkszept-shield", 'swIcon("lock-open")',
                   'swIcon("shield-exclaim")', 'swIcon("shield-check")',
                   'swIcon("lock-slashed")']:
             self.assertIn(s, self.ts, f"brak elementu tarczy: {s}")
 
     def test_sas_view(self):
-        for s in ["sw-sasview", 'swIcon("arrow-back")', "Porównaj z rozmówcą",
-                  "sasViewOpen", "sw-sas-back"]:
+        for s in ["arkszept-sasview", 'swIcon("arrow-back")', "Porównaj z rozmówcą",
+                  "sasViewOpen", "arkszept-sas-back"]:
             self.assertIn(s, self.ts, f"brak elementu widoku SAS: {s}")
 
     def test_l10_checkbox_drives_shield(self):
@@ -280,9 +280,9 @@ class TestV2UiShield(unittest.TestCase):
 
     def test_bubble_colors_per_doc(self):
         # UI-v2 par. 5: dymki WLASNE = surface, OBCE = surface-2
-        self.assertIn(".sw-msg-own{background-color:var(--sw-surface);}",
+        self.assertIn(".arkszept-msg-own{background-color:var(--arkszept-surface);}",
                       self.ts, "dymek wlasny ma byc na surface (par. 5)")
-        self.assertIn(".sw-msg-in{background-color:var(--sw-surface-2);}",
+        self.assertIn(".arkszept-msg-in{background-color:var(--arkszept-surface-2);}",
                       self.ts, "dymek obcy ma byc na surface-2 (par. 5)")
 
 
@@ -298,7 +298,7 @@ class TestV2UiBanner(unittest.TestCase):
         cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
 
     def test_banner_present(self):
-        for s in ["function renderBanner(", "sw-banner", "bannerHost",
+        for s in ["function renderBanner(", "arkszept-banner", "bannerHost",
                   "Napraw szyfrowanie"]:
             self.assertIn(s, self.ts, f"brak elementu banera: {s}")
 
@@ -336,8 +336,8 @@ class TestV2UiMenu(unittest.TestCase):
         cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
 
     def test_menu_present(self):
-        for s in ["function renderMenu(", "sw-menu", "menuOpen", "menuHost",
-                  "sw-menu-danger", "Na pewno?", '"Tak"', '"Nie"',
+        for s in ["function renderMenu(", "arkszept-menu", "menuOpen", "menuHost",
+                  "arkszept-menu-danger", "Na pewno?", '"Tak"', '"Nie"',
                   "Dodaj kontakt", "Usuń kontakt", "Zweryfikuj",
                   "Wyczyść rozmowę", "Usuń parowanie",
                   "Napraw szyfrowanie", "Pomoc"]:
@@ -351,7 +351,7 @@ class TestV2UiMenu(unittest.TestCase):
             self.assertIn(s, self.ts, f"brak tooltipu par. 2: {s}")
 
     def test_help_overlay(self):
-        for s in ["sw-help", "helpOpen", "sw-help-back"]:
+        for s in ["arkszept-help", "helpOpen", "arkszept-help-back"]:
             self.assertIn(s, self.ts, f"brak elementu Pomocy: {s}")
 
     def test_old_actionbar_gone(self):
@@ -380,8 +380,8 @@ class TestV2UiEmptyState(unittest.TestCase):
 
     def test_empty_view_structure(self):
         body = self.ts.split("function renderEmptyOnboarding")[1].split("\n}\n")[0]
-        for s in ['swIcon("lock-open")', "sw-empty-icon", "sw-empty-cta",
-                  "sw-empty-cap", '"Sparuj"', "pairTooltip(c)", "doPairClick"]:
+        for s in ['swIcon("lock-open")', "arkszept-empty-icon", "arkszept-empty-cta",
+                  "arkszept-empty-cap", '"Sparuj"', "pairTooltip(c)", "doPairClick"]:
             self.assertIn(s, body, f"brak w renderEmptyOnboarding: {s}")
 
     def test_empty_branch_gating(self):
@@ -407,11 +407,11 @@ class TestV2UiEmptyState(unittest.TestCase):
         # wiadomosci (budzet pikseli, zatwierdzony plan fali F12);
         # pozycje menu i icon-btn zostaja na 32 px (menu to lista
         # dotykowa, tam 32 px ma znaczenie)
-        for sel in ['".sw-icon-btn{', '".sw-menu-item{']:
+        for sel in ['".arkszept-icon-btn{', '".arkszept-menu-item{']:
             i = self.ts.index(sel)
             block = self.ts[i:i + 600].split("}")[0]
             self.assertIn("32px", block, f"cel dotyku < 32px: {sel}")
-        for sel in ['".sw-btn{', '".sw-menu-btn{', '".sw-shield{']:
+        for sel in ['".arkszept-btn{', '".arkszept-menu-btn{', '".arkszept-shield{']:
             i = self.ts.index(sel)
             block = self.ts[i:i + 600].split("}")[0]
             self.assertIn("28px", block, f"kontrolka paska != 28px: {sel}")

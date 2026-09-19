@@ -1,4 +1,4 @@
-"""Straznik gotosci publikacyjnej secret_whisper (unittest, stdlib).
+"""Straznik gotosci publikacyjnej arkszept (unittest, stdlib).
 
 Katalog pluginow wymaga, zeby opis byl identyczny w PluginInfo (index.ts)
 i plugin.json metadata.description - to widzi katalog i uzytkownicy.

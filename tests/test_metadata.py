@@ -1,4 +1,4 @@
-"""Straznik metadanych secret_whisper (unittest, stdlib).
+"""Straznik metadanych arkszept (unittest, stdlib).
 
 Pilnuje tozsamosci publicznej pluginu i domyka luke guarda wersji:
 build_zip.py sprawdza entryPoint, ale NIE sprawdza spojnosci
