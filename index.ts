@@ -21,6 +21,7 @@ import {
     noticeEcho,
     noticeIncoming,
     noticeTelepathy,
+    noticeTelepathyEcho,
     parseFrame2,
     pushCapped,
     sasFromFp8,
@@ -33,7 +34,7 @@ import {
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "2.4.0";
+const PLUGIN_VERSION = "2.5.0";
 const PLUGIN_BUILD_DATE = "19-09-2026";
 
 const TAG = "arkszept";
@@ -68,13 +69,22 @@ const SEND_ERROR_WINDOW_MS = 3000;
 const ALIAS_REGEX = /^\/arkszept$/i;
 const INCOMING_RE = /^(.+?) szepcze do ciebie: (.+)$/;
 const ECHO_RE = /^Szepczesz do (.+?): (.+)$/;
-// telepatia: zdalna (nadawca w dopelniaczu), lokalna (ta sama lokacja,
-// nadawca w mianowniku) i bledy komend (brak echa telepatii - wzorzec
-// potwierdzenia nieznany, dlatego status "wyslano" bez sledzenia)
+// telepatia ("pomysl do <dopelniacz>"): zdalna (nadawca w dopelniaczu),
+// lokalna (ta sama lokacja, nadawca w mianowniku), echo nadawcy
+// "Myslisz do X: ..." (gra kapitalizuje forme i dokleja kropke) i bledy
+// komend - wszystkie wzorce zweryfikowane na zywej grze (fala F3b)
 const TELEPATHY_REMOTE_RE = /^W twoim umysle rozbrzmiewa glos ([A-Za-z]+): (.+)$/;
 const TELEPATHY_LOCAL_RE =
     /^([A-Za-z]+) koncentruje sie przez chwile, a w twoim umysle rozbrzmiewa (?:jej|jego) glos: (.+)$/;
+const TELEPATHY_ECHO_RE = /^Myslisz do ([A-Za-z]+): (.+)$/;
+// wygasniecie euforii: linia asynchroniczna (nie zwiazana z wysylka) -
+// zostaje na ekranie, tylko status informacyjny, pendingi nietkniete
+const TELEPATHY_EXPIRED_RE = /^Euforia mija, a twoj umysl znowu zamyka sie w sobie\.$/;
 const ERR_TELEPATHY_RE = /^Slucham\?$/;
+// cel telepatii offline/niedostepny
+const ERR_TELEPATHY_OFFLINE_RE = /^Wydaje sie, ze nikt cie nie uslyszal\.$/;
+// brak aktywnej euforii (albo zla skladnia) - gra odpowiada tak samo
+const ERR_TELEPATHY_INACTIVE_RE = /^Pomysl sobie \[co\] \?$/;
 const ERR_WHISPER_RE = /^Szepnij komu co\?$/;
 
 
@@ -85,10 +95,9 @@ const ERR_WHISPER_RE = /^Szepnij komu co\?$/;
 
 type Direction = "in" | "out" | "info";
 type StatusKind = "error" | "success" | "info";
-// "sent" = telepatia: gra nie potwierdza echem, wiec brak sledzenia
-// dostarczenia (fallback; wzorzec echa telepatii zostanie dopiety, gdy
-// beda znane dokladne logi gry)
-type SendStatus = "pending" | "delivered" | "failed" | "sent";
+// szept i telepatia sa sledzone identycznie: pending -> delivered (echo)
+// albo failed (timeout echa 5 s / kontekstowy blad gry w oknie 3 s)
+type SendStatus = "pending" | "delivered" | "failed";
 // nosnik wychodzacy per kontakt; telepatia wymaga master toggle ON
 type Bearer = "szept" | "telepatia";
 
@@ -112,7 +121,7 @@ type HistoryEntry = {
 
 type Contact = {
     name: string;
-    // dopelniacz ("kogo?"): komenda telepatii "w myslach do X" + indeks
+    // dopelniacz ("kogo?"): komenda telepatii "pomysl do X" + indeks
     // odwrotny odbioru telepatii zdalnej; "" = brak (gating dopilnuje)
     genitive: string;
     // celownik ("komu?"): komenda "szepnij X"; "" = brak
@@ -1019,11 +1028,20 @@ function handleIncomingTeleLocal(line: AnsiAwareBuffer, matches: RegExpMatchArra
     );
 }
 
-// Kontekstowe bledy wysylki: "Szepnij komu co?" / "Slucham?" nie podaja
-// adresata, wiec dopasowanie wylacznie w oknie SEND_ERROR_WINDOW_MS po
-// wlasnej wysylce tekstu. Wpis od razu "niedostarczono" (bez czekania na
-// timeout echa), linia znika z ekranu; poza oknem - zero reakcji.
-function handleSendError(line: AnsiAwareBuffer): AnsiAwareBuffer | null {
+// Kontekstowe bledy wysylki: linie gry nie podaja adresata, wiec
+// dopasowanie wylacznie w oknie SEND_ERROR_WINDOW_MS po wlasnej wysylce
+// tekstu. Wpis od razu "niedostarczono" (bez czekania na timeout echa),
+// linia znika z ekranu; poza oknem - zero reakcji. Komunikat zalezy od
+// wzorca: generyczny (zla forma/skladnia), offline (telepatia) i
+// nieaktywna euforia (telepatia).
+type SendErrorKind = "generic" | "offline" | "inactive";
+const SEND_ERROR_MSGS: Record<SendErrorKind, string> = {
+    generic: "Niedoręczono — sprawdź formy kontaktu (menu ⋮ → Edytuj kontakt) i czy rozmówca jest w grze",
+    offline: "Niedoręczono — rozmówca niedostępny (offline?)",
+    inactive: "Niedoręczono — telepatia nieaktywna (euforia wygasła?)",
+};
+
+function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind): AnsiAwareBuffer | null {
     try {
         if (!apiRef) return line;
         if (!lastSentRef || Date.now() - lastSentAt > SEND_ERROR_WINDOW_MS) return line;
@@ -1031,14 +1049,14 @@ function handleSendError(line: AnsiAwareBuffer): AnsiAwareBuffer | null {
         const entry = lastSentRef.entry;
         lastSentRef = null; // jednorazowe: kolejny blad w oknie = kolejna wysylka
         entry.status = "failed";
-        // zgas timeout echa, jesli wpis byl sledzony (szept szyfrowany)
+        // zgas timeout echa, jesli wpis byl sledzony
         for (const [id, p] of pendingSends) {
             if (p.entry === entry) {
                 window.clearTimeout(p.timer);
                 pendingSends.delete(id);
             }
         }
-        const msg = "Niedoręczono — sprawdź formy kontaktu (menu ⋮ → Edytuj kontakt) i czy rozmówca jest w grze";
+        const msg = SEND_ERROR_MSGS[errKind];
         const c = contacts.get(contactName);
         if (c) {
             appendHistory(c, { ts: Date.now(), dir: "info", kind: "error", text: msg });
@@ -1052,12 +1070,30 @@ function handleSendError(line: AnsiAwareBuffer): AnsiAwareBuffer | null {
     }
 }
 
+// Wygasniecie euforii ("Euforia mija, ..."): zdarzenie asynchroniczne,
+// NIE jest odpowiedzia na konkretna wysylke - pendingi zostaja, linia
+// zostaje na ekranie, tylko status informacyjny.
+function handleTelepathyExpired(line: AnsiAwareBuffer): AnsiAwareBuffer | null {
+    try {
+        if (!apiRef) return line;
+        setStatus("Telepatia wygasła (euforia minęła) — kolejne telepatie mogą nie dojść", "info");
+        return line;
+    } catch (err) {
+        console.error("arkszept telepathy-expired error:", err);
+        return line;
+    }
+}
+
 function noteSent(contactName: string, entry: HistoryEntry): void {
     lastSentAt = Date.now();
     lastSentRef = { contactName: contactName, entry: entry };
 }
 
-function handleEcho(line: AnsiAwareBuffer, matches: RegExpMatchArray): AnsiAwareBuffer | null {
+// bearer: "szept" (echo "Szepczesz do X:") albo "telepatia" (echo
+// "Myslisz do X:") - rozni sie tylko notka na ekranie; dopasowanie po
+// markerze ramki jest wspolne (gra kapitalizuje forme i dokleja kropke,
+// wiec marker na poczatku payloadu jest jedynym pewnikiem)
+function handleEcho(line: AnsiAwareBuffer, matches: RegExpMatchArray, bearer: Bearer): AnsiAwareBuffer | null {
     try {
         if (!apiRef) return line;
         const tRaw = trimEdges(matches && matches[2] ? matches[2] : "");
@@ -1082,7 +1118,8 @@ function handleEcho(line: AnsiAwareBuffer, matches: RegExpMatchArray): AnsiAware
                 // notka raz na wiadomosc; echa pozostalych fragmentow tego
                 // msgId znikaja cicho (TtlSet)
                 noticedEchoes.add(msgId);
-                printGame(noticeEcho(trimEdges(matches && matches[1] ? matches[1] : "")));
+                const echoTarget = trimEdges(matches && matches[1] ? matches[1] : "");
+                printGame(bearer === "telepatia" ? noticeTelepathyEcho(echoTarget) : noticeEcho(echoTarget));
                 return null;
             }
             if (noticedEchoes.has(msgId)) return null;
@@ -1736,13 +1773,7 @@ function renderHistory(): void {
                     mark.textContent = "(niedostarczono)";
                     meta.appendChild(mark);
                 }
-                if (e.status === "sent") {
-                    // telepatia: gra nie potwierdza echem - uczciwy fallback
-                    const mark = document.createElement("span");
-                    mark.className = "arkszept-msg-mark arkszept-c-info";
-                    mark.textContent = "(wysłano)";
-                    meta.appendChild(mark);
-                }
+
             } else if (e.dir === "in") {
                 const dir = document.createElement("span");
                 dir.className = "arkszept-dir-in";
@@ -3272,14 +3303,13 @@ async function sendText(): Promise<void> {
     }
     stirEntropy("send");
 
-    // telepatia: gra nie potwierdza echem, wiec wpis od razu "wyslano"
-    // (fallback) i NIE jest sledzony w pendingSends - timeout 5 s nigdy
-    // by nie dostal echa i falszywie oznaczal "niedostarczono"
+    // szept i telepatia: wpis pending do echa serwera ("Szepczesz do X:" /
+    // "Myslisz do X:"); timeout 5 s albo kontekstowy blad gry -> failed
     const entry: HistoryEntry = {
         ts: Date.now(),
         dir: "out",
         text: m,
-        status: bearer === "telepatia" ? "sent" : "pending",
+        status: "pending",
     };
     // F10: licznik ramki + epoka sesji na wpisie (zdalne kasowanie)
     const sealedFrame = parseFrame2(sealed.frame);
@@ -3294,27 +3324,25 @@ async function sendText(): Promise<void> {
     pushCapped(c.history, entry, HISTORY_CAP);
     noteSent(c.name, entry);
     const contactName = c.name;
-    if (bearer !== "telepatia") {
-        const timer = window.setTimeout(() => {
-            const p = pendingSends.get(msgId);
-            if (!p) return;
-            pendingSends.delete(msgId);
-            p.entry.status = "failed";
-            const open = isWindowOpen();
-            if (open && ui && activeContactName === p.contactName) {
-                renderHistory();
-            } else {
-                const ac = contacts.get(p.contactName);
-                if (ac) ac.unseenCount += 1;
-            }
-            if (open && ui) {
-                renderUnreadLead();
-                renderNewBelow();
-                renderContactsSelect();
-            }
-        }, SEND_ECHO_TIMEOUT_MS);
-        pendingSends.set(msgId, { contactName: contactName, entry: entry, timer: timer });
-    }
+    const timer = window.setTimeout(() => {
+        const p = pendingSends.get(msgId);
+        if (!p) return;
+        pendingSends.delete(msgId);
+        p.entry.status = "failed";
+        const open = isWindowOpen();
+        if (open && ui && activeContactName === p.contactName) {
+            renderHistory();
+        } else {
+            const ac = contacts.get(p.contactName);
+            if (ac) ac.unseenCount += 1;
+        }
+        if (open && ui) {
+            renderUnreadLead();
+            renderNewBelow();
+            renderContactsSelect();
+        }
+    }, SEND_ECHO_TIMEOUT_MS);
+    pendingSends.set(msgId, { contactName: contactName, entry: entry, timer: timer });
 
     c.unseenCount = 0;
     if (isWindowOpen() && ui) {
@@ -3677,7 +3705,12 @@ export async function init(api: PluginApi): Promise<PluginInfo> {
     );
     api.triggers.register(
         ECHO_RE,
-        (line: AnsiAwareBuffer, matches: RegExpMatchArray) => handleEcho(line, matches),
+        (line: AnsiAwareBuffer, matches: RegExpMatchArray) => handleEcho(line, matches, "szept"),
+        TAG
+    );
+    api.triggers.register(
+        TELEPATHY_ECHO_RE,
+        (line: AnsiAwareBuffer, matches: RegExpMatchArray) => handleEcho(line, matches, "telepatia"),
         TAG
     );
     api.triggers.register(
@@ -3691,13 +3724,28 @@ export async function init(api: PluginApi): Promise<PluginInfo> {
         TAG
     );
     api.triggers.register(
+        TELEPATHY_EXPIRED_RE,
+        (line: AnsiAwareBuffer) => handleTelepathyExpired(line),
+        TAG
+    );
+    api.triggers.register(
         ERR_WHISPER_RE,
-        (line: AnsiAwareBuffer) => handleSendError(line),
+        (line: AnsiAwareBuffer) => handleSendError(line, "generic"),
         TAG
     );
     api.triggers.register(
         ERR_TELEPATHY_RE,
-        (line: AnsiAwareBuffer) => handleSendError(line),
+        (line: AnsiAwareBuffer) => handleSendError(line, "generic"),
+        TAG
+    );
+    api.triggers.register(
+        ERR_TELEPATHY_OFFLINE_RE,
+        (line: AnsiAwareBuffer) => handleSendError(line, "offline"),
+        TAG
+    );
+    api.triggers.register(
+        ERR_TELEPATHY_INACTIVE_RE,
+        (line: AnsiAwareBuffer) => handleSendError(line, "inactive"),
         TAG
     );
 

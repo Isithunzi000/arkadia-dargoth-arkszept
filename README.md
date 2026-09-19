@@ -16,7 +16,7 @@ Klucze sesji ustalane są automatycznie przy parowaniu (X25519) — bez haseł d
 - Okno: alias `/arkszept` albo wpis „Szyfrowane szepty" w menu klienta.
 - Dodaj kontakt: imię, dopełniacz (forma „kogo", np. `bartka`) i celownik (forma „komu", np. `bartkowi`) — gra jest czuła na przypadek komendy, wtyczka nigdy nie zgaduje odmiany.
 - Formy można później poprawić: menu ⋮ → **Edytuj kontakt** (np. po zmianie odmiany imienia przez MG) — bez utraty parowania.
-- Opcjonalny nośnik: checkbox **Telepatia** w stopce + menu ⋮ → **Nośnik: telepatia** wysyła `w myslach do` zamiast `szepnij` (gra nie potwierdza telepatii echem — status „wysłano"; odbiór telepatii działa zawsze).
+- Opcjonalny nośnik: checkbox **Telepatia** w stopce + menu ⋮ → **Nośnik: telepatia** wysyła `pomysl do` zamiast `szepnij` (gra potwierdza echem „Myslisz do X: ..." — dostarczenie śledzone jak przy szepcie; odbiór telepatii działa zawsze; wymaga aktywnej euforii u postaci).
 - Menu ⋮ → **Sparuj** — rozmówca zobaczy baner oferty i kliknie **Akceptuj**.
 - Porównajcie kod bezpieczeństwa (4×4 cyfry) bezpiecznym kanałem poza grą i kliknijcie **Zweryfikuj** — to potwierdza, że nikt nie podmienił kluczy.
 - Piszcie — serwer gry widzi wyłącznie zaszyfrowane ramki.

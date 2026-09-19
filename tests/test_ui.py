@@ -343,9 +343,10 @@ class TestF9Disappearing(unittest.TestCase):
         self.assertIn("ttlSec: r.ttlSec", self.ts,
                       "F9: ttl przychodzi z ramki, nie z lokalnego toggle'a")
         # Wlasne kopie: licza od wyslania (kotwica na sciezce szyfrowanej,
-        # nie na jawnej - tam entry ma plain: true). Od v2.4 wpis ma status
-        # warunkowy (telepatia = "sent" bez sledzenia echa), wiec kotwica
-        # to sam poczatek wpisu wyjsciowego po sendFrameLines.
+        # nie na jawnej - tam entry ma plain: true). Od v2.5 szept i
+        # telepatia maja identyczny status "pending" (echo telepatii
+        # "Myslisz do X:" jest sledzone), wiec kotwica to sam poczatek
+        # wpisu wyjsciowego po sendFrameLines.
         i = self.ts.index('ts: Date.now(),\n        dir: "out",\n        text: m,')
         self.assertIn("expiresAt", self.ts[i:i + 700],
                       "F9: wlasna kopia czasowa liczy od wyslania")

@@ -316,6 +316,17 @@ export function noticeTelepathy(sender) {
 }
 
 /**
+ * Notka na ekranie nadawcy po echut telepatii (zamiast echa
+ * szyfrogramu "Myslisz do X: ..."). Nie udaje linii gry - gra zawsze
+ * dopisuje dwukropek i tresc po "Myslisz do X:".
+ * @param {string} genitive dopelniacz z regexa gry ("Myslisz do X:")
+ * @returns {string}
+ */
+export function noticeTelepathyEcho(genitive) {
+    return "Telepatia do " + String(genitive) + ": tajemnicza wiadomość";
+}
+
+/**
  * Zbior identyfikatorow z TTL: wpis wygasa po ttlMs. Czysta maszyna stanu
  * (timery wstrzykiwane). Do tlumienia powtornych ech fragmentow jednej
  * wiadomosci - notka drukowana tylko za pierwszym echem.
@@ -380,16 +391,16 @@ export function whisperCommand(dative, payload) {
 }
 
 /**
- * Komenda telepatii ("w myslach do <dopelniacz> <tresc>", jak
- * "powiedz do <dopelniacz>"). Gra NIE potwierdza jej echem (brak
- * udokumentowanego wzorca), wiec wysylka telepatii ma status "wyslano"
- * bez sledzenia dostarczenia.
+ * Komenda telepatii ("pomysl do <dopelniacz> <tresc>" - wzorzec
+ * zweryfikowany na zywej grze, wymaga aktywnej euforii). Gra potwierdza
+ * echem "Myslisz do <Dopelniacz>: <tresc>." (kapitalizuje forme, dokleja
+ * kropke) - dostarczenie sledzone jak przy szepcie.
  * @param {string} genitive dopelniacz odbiorcy
  * @param {string} payload tresc (jawna albo szyfrogram z markerem)
  * @returns {string}
  */
 export function telepathyCommand(genitive, payload) {
-    return "w myslach do " + String(genitive) + " " + String(payload);
+    return "pomysl do " + String(genitive) + " " + String(payload);
 }
 
 // ===========================================================================

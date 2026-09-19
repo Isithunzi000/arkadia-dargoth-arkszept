@@ -1,6 +1,6 @@
 # ArkSzept v1 — protokół szyfrowanych rozmów w Arkadii (ToS + VoS)
 
-Wersja dokumentu: 1.2 (2026-09-19)
+Wersja dokumentu: 1.3 (2026-09-19)
 Status: zacommitowany i zamrożony — repo `arkadia-dargoth-arkszept`,
 plik `docs/ARKSZEPT-v1.md`. Zmiany v1.1 (2026-09-19): wektory TV-6a/6b
 przeliczone i wpisane; korekta narzutu w budżetach 15.3/16.1 (tag GCM
@@ -11,7 +11,12 @@ nazwane (pkt. 12); wpis historii dla niekompletnego obrazu (L6/15.6).
 Zmiany v1.2 (2026-09-19): trzy formy imienia kontaktu
 (mianownik/dopełniacz/celownik) jako dane wejściowe, edycja kontaktu,
 gating brakujących form, dirty guard formularzy inline, nośnik
-telepatii (`w myslach do`) z fallbackiem statusu „wysłano" — pkt. 19.
+telepatii — pkt. 19. Zmiany v1.3 (2026-09-19): komenda telepatii
+zweryfikowana na żywej grze — `pomysl do` (nie `w myslach do`);
+znalezione echo telepatii `Myslisz do X: ...` (dostarczenie sledzone
+jak szept, fallback „wysłano" wygaszony); błędy telepatii „Wydaje
+sie, ze nikt cie nie uslyszal." i „Pomysl sobie [co] ?" w oknie 3 s;
+linia wygasniecia euforii jako status info — pkt. 19.
 
 ## 0. Nazewnictwo i historia
 
@@ -84,8 +89,9 @@ wysyła — jest regulaminowo neutralne.
 ## 3. Transport
 
 - Jedyny kanał: tekst szeptów gry (`szepnij <celownik> <payload>`;
-  v1.2 dokłada nośnik telepatii `w myslach do <dopełniacz> <payload>`
-  — pkt. 19). Żadnego GMCP w protokole — GMCP jest opcjonalny i
+  v1.2 dokłada nośnik telepatii, v1.3 weryfikuje komendę na żywej
+  grze: `pomysl do <dopełniacz> <payload>` — pkt. 19). Żadnego GMCP
+  w protokole — GMCP jest opcjonalny i
   różny między klientami; szepty tekstowe są uniwersalne. (GMCP wolno
   używać wyłącznie poza protokołem — np. UI doboru odbiorców VoS z
   drużyny, pkt. 16.6.)
@@ -116,8 +122,8 @@ wysyła — jest regulaminowo neutralne.
 - **Sufit konstrukcyjny: 3800 znaków na całą komendę** (`szepnij ` +
   celownik + spacja + linia) — margines ~296 B pod limitem, pokrywa
   najdłuższe celowniki i format linii (decyzja ownera 2026-09-19).
-  Ten sam budżet obowiązuje telepatię (`w myslach do ` jest o 5
-  znaków dłuższe niż `szepnij ` — margines pokrywa).
+  Ten sam budżet obowiązuje telepatię (`pomysl do ` jest o 2
+  znaki dłuższe niż `szepnij ` — margines pokrywa).
 - Fragment ≤ **3736 znaków base32 (CHUNK_SIZE)** — największa
   wielokrotność 8 w budżecie (3800 − ~40 na celownik − 13 nagłówka,
   w dół do pełnych bajtów base32). Linia na drucie: ≤3749 znaków.
@@ -1210,12 +1216,15 @@ odrzucana (twarda cesura, pkt. 0).
 ## 19. Formy imienia, edycja kontaktu, gating i nośnik telepatii (v1.2)
 
 Parsery komend Arkadii są czułe na przypadek: `szepnij` bierze
-celownik (`szepnij andrzejowi`), `w myslach do` — dopełniacz
-(`w myslach do andrzeja`), echo szeptu wraca z dopełniaczem
-(`Szepczesz do andrzeja: ...`), odbiór szeptu i telepatia lokalna
-niosą mianownik, a telepatia zdalna — dopełniacz nadawcy
-(`W twoim umysle rozbrzmiewa glos andrzeja: ...`). Wtyczka NIGDY nie
-zgaduje odmiany — wszystkie formy wpisuje gracz.
+celownik (`szepnij andrzejowi`), `pomysl do` — dopełniacz
+(`pomysl do andrzeja`; komenda zweryfikowana na żywej grze w v1.3,
+wcześniej błędnie `w myslach do`), echo szeptu wraca z dopełniaczem
+(`Szepczesz do andrzeja: ...`), echo telepatii — z kapitalizowanym
+dopełniaczem i doklejoną kropką (`Myslisz do Andrzeja: ...`),
+odbiór szeptu i telepatia lokalna niosą mianownik, a telepatia
+zdalna — dopełniacz nadawcy (`W twoim umysle rozbrzmiewa glos
+andrzeja: ...`). Wtyczka NIGDY nie zgaduje odmiany — wszystkie formy
+wpisuje gracz.
 
 Reguły (twarde):
 
@@ -1246,8 +1255,9 @@ Reguły (twarde):
 
 Nośnik telepatii:
 
-- Komenda: `w myslach do <dopełniacz> <payload>`; opancerzenie i
-  budżety identyczne jak szept (prefiks o 5 znaków dłuższy — kryje
+- Komenda: `pomysl do <dopełniacz> <payload>` (v1.3, zweryfikowana na
+  żywej grze; wymaga aktywnej euforii u postaci); opancerzenie i
+  budżety identyczne jak szept (prefiks o 2 znaki dłuższy — kryje
   margines budżetu 3800).
 - **Wysyłka telepatią wymaga master toggle „Telepatia"** (checkbox w
   stopce, persistowany, domyślnie OFF) **+ flipu nośnika per kontakt**
@@ -1259,15 +1269,27 @@ Nośnik telepatii:
   dopełniacz→kontakt; kolizję form rozwiązuje krypto w pętli D4),
   lokalny `<mianownik> koncentruje sie przez chwile, a w twoim
   umysle rozbrzmiewa (jej|jego) glos: <tresc>`.
-- **Gra nie potwierdza telepatii echem** (wzorzec echa nieznany) —
-  wpis wychodzącej telepatii dostaje od razu status „wysłano"
-  (fallback, znacznik `(wysłano)`) i NIE jest sledzony w pendingSends;
-  timeout 5 s nigdy nie oznacza jej „niedostarczono". Dopięcie
-  wzorca echa — po dostarczeniu logów gry.
-- Błędy komend: `Szepnij komu co?` / `Slucham?` nie podają adresata,
-  więc dopasowywane kontekstowo — tylko w oknie 3 s po własnej
-  wysyłce tekstu: wpis od razu „niedostarczono" (bez czekania na
-  timeout echa), linia znika z ekranu. Poza oknem: zero reakcji.
+- **Echo telepatii (v1.3)**: `Myslisz do <Dopełniacz>: <tresc>.` —
+  gra kapitalizuje formę i dokleja kropkę, więc dopasowanie
+  wyłącznie po markerze ramki na początku payloadu (jak szept).
+  Wpis telepatii jest sledzony identycznie jak szept: pending →
+  delivered po echu (notka „Telepatia do X: tajemnicza wiadomość"),
+  timeout 5 s → „niedostarczono". Fallback „wysłano" z v1.2
+  wygaszony.
+- Błędy komend dopasowywane kontekstowo (okno 3 s po własnej
+  wysyłce, linia znika z ekranu, wpis od razu „niedostarczono";
+  poza oknem zero reakcji): `Szepnij komu co?` / `Slucham?` →
+  komunikat generyczny; `Wydaje sie, ze nikt cie nie uslyszal.` →
+  „rozmówca niedostępny (offline?)"; `Pomysl sobie [co] ?` →
+  „telepatia nieaktywna (euforia wygasła?)" (gra odpowiada tak samo
+  przy braku euforii i złej składni — v1.3, logi z gry).
+- **Wygasniecie euforii** (v1.3): `Euforia mija, a twoj umysl znowu
+  zamyka sie w sobie.` — linia asynchroniczna, NIE jest odpowiedzią
+  na wysyłkę: zostaje na ekranie, pendingi nietknięte, tylko status
+  informacyjny „Telepatia wygasła...".
+- Wzorzec `W twym umysle dzwieczy (jego|jej) glos: ...` (anonimowy,
+  prawdopodobnie kanał MG→gracz) jest świadomie ignorowany — nie
+  niesie nadawcy, więc nie może być nośnikiem ramek protokołu.
 - Po odszyfrowaniu telepatii gra dostaje własną notkę „Telepatia od
   X: tajemnicza wiadomość" (nie „szepcze").
 - Inni gracze nie widzą telepatii cudzych — brak wycieku metadanych.
@@ -1277,6 +1299,7 @@ Nośnik telepatii:
 *Niniejszy dokument zamraża: krypto, ramki (z caps), parowanie, SAS,
 entropię, kontrakt adaptera, klucze storage, macierz stanów,
 zachowanie linii, moduły ToS + VoS + IoS, wektory (TV-6a/6b
-przeliczone), formy imienia i nośnik telepatii (v1.2). Projekt UI:
-docs/UI-v2.md + sekcje Szeptofon i IoS (do dopisania w UI-v3 przy
-fali F3).*
+przeliczone), formy imienia i nośnik telepatii (v1.2), komendę
+`pomysl do`, echo i błędy telepatii oraz linię euforii (v1.3).
+Projekt UI: docs/UI-v2.md + sekcje Szeptofon i IoS (do dopisania
+w UI-v3 przy fali F3).*

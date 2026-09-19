@@ -265,13 +265,19 @@ test("whisperCommand: format komendy szeptu", async () => {
 
 test("telepathyCommand: format komendy telepatii (dopelniacz)", async () => {
     const { telepathyCommand } = await import("../wire.js");
-    assert.equal(telepathyCommand("adama", "czesc"), "w myslach do adama czesc");
-    assert.equal(telepathyCommand("ewy", "123ABDXYZ"), "w myslach do ewy 123ABDXYZ");
-    assert.equal(telepathyCommand("adama", "dwa wyrazy"), "w myslach do adama dwa wyrazy");
+    assert.equal(telepathyCommand("adama", "czesc"), "pomysl do adama czesc");
+    assert.equal(telepathyCommand("ewy", "123ABDXYZ"), "pomysl do ewy 123ABDXYZ");
+    assert.equal(telepathyCommand("adama", "dwa wyrazy"), "pomysl do adama dwa wyrazy");
 });
 
 test("noticeTelepathy: Telepatia od X tajemniczą wiadomość", async () => {
     const { noticeTelepathy } = await import("../wire.js");
     assert.equal(noticeTelepathy("Adam"), "Telepatia od Adam: tajemnicza wiadomość");
     assert.equal(noticeTelepathy("Ewa"), "Telepatia od Ewa: tajemnicza wiadomość");
+});
+
+test("noticeTelepathyEcho: Telepatia do X tajemniczą wiadomość", async () => {
+    const { noticeTelepathyEcho } = await import("../wire.js");
+    assert.equal(noticeTelepathyEcho("Vensona"), "Telepatia do Vensona: tajemnicza wiadomość");
+    assert.equal(noticeTelepathyEcho("adama"), "Telepatia do adama: tajemnicza wiadomość");
 });
