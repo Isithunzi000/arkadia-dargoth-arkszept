@@ -239,7 +239,14 @@ class TestV2UiFoundation(unittest.TestCase):
         self.assertIn("currentColor", self.ts, "ikony nie dziedzicza koloru")
 
     def test_no_external_resources(self):
-        self.assertNotIn("http", self.ts,
+        # jedyny dozwolony URL: statyczny odnosnik do licencji w widoku
+        # Ustawien (U2) - otwiera sie w przegladarce, nic nie jest
+        # pobierane w runtime
+        ts = self.ts.replace(
+            "https://github.com/Isithunzi000/arkadia-dargoth-arkszept/blob/main/THIRD-PARTY-NOTICES.md",
+            "",
+        )
+        self.assertNotIn("http", ts,
                          "index.ts odwoluje sie do zasobu zewnetrznego (http)")
 
     def test_channel_marker_present(self):

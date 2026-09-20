@@ -844,6 +844,25 @@ export function armorPayload(frameBytes, msgId) {
 }
 
 /**
+ * Estymata arytmetyczna liczby linii przekazu (UI-v3 pkt 7.1, fala U2):
+ * rozmiar plaintextu + staly narzut ramki + zaokraglenie kubelkowe base32.
+ * Ramka MSG: 9B naglowek (typ + licznik u64) + inner (1B typ [+ 4B ttl]
+ * + tresc) + 16B tag GCM (nonce z licznika - zero bajtow na drucie);
+ * b32 = ceil(8n/5); linie = ceil(b32 / CHUNK_SIZE).
+ * Deterministyczna i dokladna (wektory: tests/wire-estimate.test.mjs).
+ * NIGDY przez seal() - estymata nie moze konsumowac licznika sesji.
+ * @param {number} textBytes rozmiar plaintextu w bajtach UTF-8
+ * @param {boolean} timed ramka TEXT_TIMED (TTL wlaczone)
+ * @returns {number} liczba linii szeptu na drucie
+ */
+export function estimateMsgLines(textBytes, timed) {
+    const inner = (timed ? 5 : 1) + textBytes;
+    const frame = 9 + inner + 16;
+    const b32 = Math.ceil((frame * 8) / 5);
+    return Math.max(1, Math.ceil(b32 / CHUNK_SIZE));
+}
+
+/**
  * Parsuje tekst szeptu jako naglowek fragmentu v2 (marker 123ABD).
  * Marker v1 (123ABC) zwraca kind "none" — protokoly rozdzielone na drucie.
  * @param {string} rawText

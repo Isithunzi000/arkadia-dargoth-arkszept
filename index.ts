@@ -15,6 +15,7 @@ import {
     buildTextTimedInner,
     buildWipeHistoryInner,
     compareBytes,
+    estimateMsgLines,
     makeKeygen2,
     matchHeader2,
     msgIdFromCounter,
@@ -35,7 +36,7 @@ import {
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "2.7.0";
+const PLUGIN_VERSION = "2.8.0";
 const PLUGIN_BUILD_DATE = "20-09-2026";
 
 const TAG = "arkszept";
@@ -56,6 +57,9 @@ const ORANGE_HEX = "#e08a3c";
 const LS_CONTACTS_KEY_BASE = "arkszept.contacts";
 const LS_ENTER_SENDS_KEY = "arkszept.enter_sends";
 const LS_TELEPATHY_KEY = "arkszept.telepathy";
+// autoplay glosowek (VoS, konsument w fali U4); domyslnie ON (UI-v3 pkt 8)
+const LS_VOICE_AUTOPLAY_KEY = "arkszept.voice_autoplay";
+const VOICE_AUTOPLAY_DEFAULT = true;
 const LS_CURRENT_CHAR_KEY = "currentCharacter";
 // stan silnika v2 per kontakt (WIRE-v2 pkt. 11) i pula entropii per postac
 const LS_MACHINE_KEY_BASE = "arkszept.v2.machine";
@@ -185,6 +189,8 @@ type UiRefs = {
     backBtn: HTMLButtonElement;
     backBadge: HTMLElement;
     convName: HTMLElement;
+    bearerChip: HTMLButtonElement;
+    ttlChip: HTMLButtonElement;
     shieldBtn: HTMLButtonElement;
     menuBtn: HTMLButtonElement;
     contactInlineHost: HTMLElement;
@@ -196,7 +202,8 @@ type UiRefs = {
     textarea: HTMLTextAreaElement;
     encryptCheck: HTMLInputElement;
     enterCheck: HTMLInputElement;
-    telepathyCheck: HTMLInputElement;
+    toolTtl: HTMLButtonElement;
+    lineCounter: HTMLElement;
     sendBtn: HTMLButtonElement;
     status: HTMLElement;
 };
@@ -1301,6 +1308,24 @@ function saveTelepathy(v: boolean): void {
     }
 }
 
+function loadVoiceAutoplay(): boolean {
+    try {
+        const raw = localStorage.getItem(LS_VOICE_AUTOPLAY_KEY);
+        if (raw === null) return VOICE_AUTOPLAY_DEFAULT;
+        return raw === "1";
+    } catch {
+        return VOICE_AUTOPLAY_DEFAULT;
+    }
+}
+
+function saveVoiceAutoplay(v: boolean): void {
+    try {
+        localStorage.setItem(LS_VOICE_AUTOPLAY_KEY, v ? "1" : "0");
+    } catch {
+        // ignore
+    }
+}
+
 // indeks odwrotny dla telepatii zdalnej: dopelniacz z linii gry -> kontakty
 // (kolizje form sa legalne; rozwiazuje je krypto w petli D4)
 function findByGenitive(genitive: string): Contact[] {
@@ -1366,6 +1391,12 @@ const ARKSZEPT_ICON_PATHS: Record<string, string> = {
     "telepathy":
         '<circle cx="12" cy="13" r="4"/><path d="M12 17v3"/><path d="M5 7c2-2.2 4.3-3.2 7-3.2"/><path d="M19 7c-2-2.2-4.3-3.2-7-3.2"/>',
     "star": '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9 6.6 19.8l1.1-6.1L3.2 9.4l6.1-.8z"/>',
+    // U2 (UI-v3 pkt 7/10): toolbar kompozera (VoS/IoS/TTL) + ustawienia
+    "mic": '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/>',
+    "image":
+        '<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4.5 17l4.5-4.5 3.5 3.5 3-3 4 4"/>',
+    "gear":
+        '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6"/><path d="M12 18.6v2.6"/><path d="M2.8 12h2.6"/><path d="M18.6 12h2.6"/><path d="M5.5 5.5l1.8 1.8"/><path d="M16.7 16.7l1.8 1.8"/><path d="M18.5 5.5l-1.8 1.8"/><path d="M7.3 16.7l-1.8 1.8"/>',
 };
 
 function swIcon(name: string, cls?: string): string {
@@ -1445,10 +1476,44 @@ const STYLE_CSS =
     ".arkszept-mini .arkszept-ic{width:12px;height:12px;}" +
     ".arkszept-mini .arkszept-ico-shield-ok{color:var(--arkszept-ok);}" +
     ".arkszept-badge{flex:0 0 auto;min-width:18px;height:18px;border-radius:999px;background-color:var(--arkszept-accent);color:var(--arkszept-bg);font-size:11px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;padding:0 0.3rem;box-sizing:border-box;}" +
-    ".arkszept-add-btn{width:100%;flex:0 0 auto;}" +
+    ".arkszept-add-btn{flex:1 1 auto;}" +
+    ".arkszept-list-foot{display:flex;gap:0.4rem;flex:0 0 auto;}" +
+    ".arkszept-list-foot .arkszept-settings-btn{flex:0 0 auto;}" +
     ".arkszept-conv-name{display:inline-flex;align-items:center;gap:0.4rem;font-weight:600;font-size:13px;min-width:0;overflow:hidden;white-space:nowrap;}" +
     ".arkszept-back-badge{position:absolute;top:-2px;right:-2px;min-width:16px;height:16px;border-radius:999px;background-color:var(--arkszept-accent);color:var(--arkszept-bg);font-size:10px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;padding:0 0.25rem;box-sizing:border-box;}" +
     ".arkszept-back{position:relative;}" +
+    // U2 (UI-v3 pkt 4): chipy naglowka - nosnik (przelacznik) i TTL
+    // (tylko gdy wlaczone); pigulki na surface-2, tekst token text
+    ".arkszept-chip{display:inline-flex;align-items:center;gap:0.25rem;min-height:24px;padding:0.1rem 0.5rem;border:1px solid var(--arkszept-border);border-radius:999px;background-color:var(--arkszept-surface-2);color:var(--arkszept-text);font-size:11px;cursor:pointer;box-sizing:border-box;flex:0 0 auto;}" +
+    ".arkszept-chip:hover{border-color:var(--arkszept-accent);}" +
+    ".arkszept-chip:focus-visible{outline:1px solid var(--arkszept-accent);outline-offset:1px;}" +
+    ".arkszept-bearer-menu .arkszept-menu-item[aria-checked='true']{box-shadow:inset 2px 0 0 var(--arkszept-accent);}" +
+    // U2 (UI-v3 pkt 7): kompozer - toolbar ikon po lewej (cele dotyku
+    // >= 32 px), textarea rosnie, Wyslij po prawej; meta-wiersz pod spodem
+    ".arkszept-composer{display:flex;align-items:flex-end;gap:0.4rem;}" +
+    ".arkszept-composer-tools{display:flex;gap:0.15rem;flex:0 0 auto;}" +
+    ".arkszept-tool-btn{min-width:32px;min-height:32px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--arkszept-border);border-radius:0.25rem;background:none;color:var(--arkszept-text-dim);cursor:pointer;padding:0;}" +
+    ".arkszept-tool-btn:hover:not(:disabled){border-color:var(--arkszept-accent);color:var(--arkszept-text);}" +
+    ".arkszept-tool-btn:disabled{cursor:not-allowed;opacity:0.5;}" +
+    ".arkszept-tool-btn:focus-visible{outline:1px solid var(--arkszept-accent);outline-offset:1px;}" +
+    ".arkszept-tool-btn .arkszept-ic{width:16px;height:16px;}" +
+    ".arkszept-tool-active{color:var(--arkszept-accent);border-color:var(--arkszept-accent);}" +
+    ".arkszept-composer .arkszept-textarea{flex:1 1 auto;min-width:0;}" +
+    ".arkszept-composer-meta{display:flex;align-items:center;gap:0.5rem;min-height:1rem;font-size:11px;}" +
+    ".arkszept-composer-meta:empty{display:none;}" +
+    ".arkszept-line-counter{color:var(--arkszept-text-dim);}" +
+    // kontrasty tokenow na tle bg (meta-wiersz lezy na roocie = bg):
+    // dim 6.9, accent 6.9, danger 4.57 - wszystkie >= 4.5 (guard F3a)
+    ".arkszept-line-counter.arkszept-accent-text{color:var(--arkszept-accent);}" +
+    ".arkszept-line-counter.arkszept-danger-text{color:var(--arkszept-danger);font-weight:600;}" +
+    // U2 (UI-v3 pkt 8): widok Ustawien (podmiana strefy historii, wzorzec
+    // Pomocy); toggly w wierszach, link licencji dim
+    ".arkszept-settings{display:flex;flex-direction:column;gap:0.5rem;}" +
+    ".arkszept-settings h3{margin:0;font-size:14px;}" +
+    ".arkszept-settings label{display:flex;align-items:center;gap:0.4rem;min-height:32px;font-size:13px;}" +
+    ".arkszept-settings .arkszept-settings-note{color:var(--arkszept-text-dim);font-size:11px;margin:0;}" +
+    ".arkszept-settings a{color:var(--arkszept-accent);}" +
+    ".arkszept-settings-head{display:flex;align-items:center;gap:0.4rem;}" +
     // F-1: kompaktowe pole tekstowe (2.5 rem), zeby w niskim oknie zostalo
     // miejsce na historie; uzytkownik moze je rozciagnac (resize:vertical).
     // F11: border-box - min-height obejmuje padding i border (content-box
@@ -1671,9 +1736,28 @@ function updateControlsEnabled(): void {
     // przy wylaczonym szyfrowaniu wysylka idzie jawnie - parowanie nie wymagane
     const encOn = c ? c.encryptOut : true;
     const canSend = hasContact && !busy && (paired || !encOn);
-    ui.sendBtn.disabled = !canSend;
+    // U2 (UI-v3 pkt 7.1): przy telepatii Wyslij disabled po przekroczeniu
+    // capa linii (estymata arytmetyczna, NIGDY seal()); twarda walidacja
+    // F4 na opancerzonych ramkach zostaje ostatecznym straznikiem
+    let overCap = false;
+    if (c && canSend && bearerOf(c) === "telepatia") {
+        const bytes = new TextEncoder().encode(ui.textarea.value).length;
+        overCap = estimateMsgLines(bytes, loadTtlSec(c.name) !== null) > TELEPATHY_MAX_LINES;
+    }
+    ui.sendBtn.disabled = !canSend || overCap;
+    ui.sendBtn.title = overCap
+        ? "Za długie na telepatię — skróć albo przełącz nośnik na szept"
+        : "";
     ui.textarea.disabled = !canSend;
     ui.encryptCheck.disabled = !hasContact || busy;
+    // chipy naglowka + licznik + stan aktywny ikony TTL (pkt 4/7)
+    renderComposerMeta();
+    renderBearerChip();
+    renderTtlChip();
+    ui.toolTtl.classList.toggle(
+        "arkszept-tool-active",
+        !!(c && loadTtlSec(c.name) !== null)
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1874,6 +1958,12 @@ function renderHistory(): void {
     if (!ui) return;
     ui.history.replaceChildren();
     const c = activeContactName !== null ? contacts.get(activeContactName) || null : null;
+    if (settingsOpen) {
+        renderSettingsView();
+        ui.history.appendChild(ui.newBelow);
+        ui.history.scrollTop = 0;
+        return;
+    }
     if (helpOpen) {
         renderHelpView();
         ui.history.appendChild(ui.newBelow);
@@ -2266,6 +2356,7 @@ function onShieldClick(): void {
         setStatus("Ta rozmowa nie jest jeszcze szyfrowana — kliknij Sparuj", "info");
         return;
     }
+    settingsOpen = false;
     sasViewOpen = true;
     renderHistory();
     renderBanner();
@@ -2346,9 +2437,28 @@ function renderBanner(): void {
         banner.appendChild(text);
         const cta = makeButton("arkszept-btn", "Zweryfikuj", "Otwiera widok kodu bezpieczeństwa");
         cta.addEventListener("click", () => {
+            settingsOpen = false;
             sasViewOpen = true;
             renderHistory();
             renderBanner();
+        });
+        banner.appendChild(cta);
+        ui.bannerHost.appendChild(banner);
+        return;
+    }
+
+    // U2 (UI-v3 pkt 5): niesparowany z niepusta historia - stan wymagajacy
+    // akcji nie moze kryc sie w menu; amber + [Sparuj] jak desync. Pusta
+    // historia zostaje z duzym CTA onboardingowym (renderEmptyOnboarding).
+    if (m.state === "niesparowany" && c.history.length > 0) {
+        banner.className = "arkszept-banner arkszept-banner-warn";
+        banner.innerHTML = swIcon("shield-exclaim");
+        text.textContent = "Rozmowa niesparowana";
+        text.title = "Ta rozmowa nie jest szyfrowana — sparuj, aby ustalić klucze";
+        banner.appendChild(text);
+        const cta = makeButton("arkszept-btn", "Sparuj", pairTooltip(c));
+        cta.addEventListener("click", () => {
+            void doPairClick();
         });
         banner.appendChild(cta);
         ui.bannerHost.appendChild(banner);
@@ -2404,6 +2514,11 @@ let pendingConfirm: null | "wipe" | "unpair" = null;
 let helpOpen = false;
 let ttlMenuOpen = false;
 let delConfirmEntry: HistoryEntry | null = null;
+// U2: przełącznik nosnika z chipa w naglowku (dropdown w menuHost,
+// wzajemnie rozlaczny z menu trojkropkowym) i widok Ustawien (podmiana
+// strefy historii, wzorzec Pomocy; UI-v3 pkt 4/8)
+let bearerMenuOpen = false;
+let settingsOpen = false;
 
 function closeMenu(): void {
     menuOpen = false;
@@ -2423,7 +2538,10 @@ function toggleMenu(): void {
     }
     menuOpen = !menuOpen;
     pendingConfirm = null;
-    if (menuOpen) cancelInline();
+    if (menuOpen) {
+        cancelInline();
+        bearerMenuOpen = false; // wzajemnie rozlaczne z przelacznikiem nosnika
+    }
     renderMenu();
 }
 
@@ -2436,6 +2554,45 @@ function menuItem(label: string, title: string, cls: string, onClick: () => void
 function renderMenu(): void {
     if (!ui) return;
     ui.menuHost.replaceChildren();
+    // U2 (UI-v3 pkt 4): przełącznik nosnika jako dropdown z chipa; zyje
+    // w tym samym hoscie co menu trojkropkowe, wzajemnie rozlaczne
+    if (bearerMenuOpen) {
+        const c = activeContact();
+        if (c) {
+            const bm = document.createElement("div");
+            bm.className = "arkszept-menu arkszept-bearer-menu";
+            bm.setAttribute("role", "menu");
+            for (const b of ["szept", "telepatia"] as Bearer[]) {
+                const label = b === "szept" ? "Szept" : "Telepatia";
+                const item = menuItem(
+                    label,
+                    b === "telepatia" && !telepathyEnabled
+                        ? "Włącz Telepatię w ustawieniach"
+                        : "Nośnik wychodzący dla " + c.name + ": " + label.toLowerCase(),
+                    "",
+                    () => {
+                        bearerMenuOpen = false;
+                        c.bearer = b;
+                        saveContacts();
+                        setStatus("Nośnik dla " + c.name + ": " + label.toLowerCase(), "info");
+                        renderMenu();
+                        renderBearerChip();
+                        updateControlsEnabled();
+                    }
+                );
+                item.setAttribute("role", "menuitemradio");
+                item.setAttribute("aria-checked", c.bearer === b ? "true" : "false");
+                if (b === "telepatia") {
+                    item.insertAdjacentHTML("afterbegin", swIcon("telepathy") + " ");
+                    if (!telepathyEnabled) item.disabled = true;
+                }
+                bm.appendChild(item);
+            }
+            ui.menuHost.appendChild(bm);
+            return;
+        }
+        bearerMenuOpen = false; // brak aktywnego kontaktu - nie ma czego przelaczac
+    }
     if (!menuOpen) return;
     const menu = document.createElement("div");
     menu.className = "arkszept-menu";
@@ -2466,81 +2623,18 @@ function renderMenu(): void {
     }
 
     const c = activeContact();
-    menu.appendChild(
-        menuItem("Dodaj kontakt", "Dodaj nowy kontakt", "", () => {
-            closeMenu();
-            enterInline("add");
-        })
-    );
-    if (c) {
-        menu.appendChild(
-            menuItem(
-                "Edytuj kontakt",
-                "Zmień dopełniacz lub celownik (np. po zmianie odmiany imienia przez MG)",
-                "",
-                () => {
-                    closeMenu();
-                    enterInline("edit");
-                }
-            )
-        );
-        const bearerFlip = menuItem(
-            c.bearer === "telepatia" ? "Nośnik: szept" : "Nośnik: telepatia",
-            telepathyEnabled
-                ? "Przełącza nośnik wychodzący dla tego kontaktu"
-                : "Włącz telepatię checkboxem „Telepatia” pod polem wiadomości",
-            "",
-            () => {
-                c.bearer = c.bearer === "telepatia" ? "szept" : "telepatia";
-                saveContacts();
-                setStatus(
-                    c.bearer === "telepatia"
-                        ? "Nośnik dla " + c.name + ": telepatia"
-                        : "Nośnik dla " + c.name + ": szept",
-                    "info"
-                );
-                renderMenu();
-            }
-        );
-        if (!telepathyEnabled) bearerFlip.disabled = true;
-        menu.appendChild(bearerFlip);
-        menu.appendChild(
-            menuItem("Usuń kontakt", "Usuń kontakt z listy", "", () => {
-                closeMenu();
-                enterInline("confirmDelete");
-            })
-        );
-    }
-    const sep = document.createElement("div");
-    sep.className = "arkszept-menu-sep";
-    menu.appendChild(sep);
-
+    // U2 (UI-v3 pkt 4): menu wylacznie z akcjami rozmowy. Przeniesione:
+    // Dodaj kontakt -> lista (pkt 3), Sparuj -> baner amber (pkt 5),
+    // Nosnik -> chip w naglowku (pkt 4), Znikajace wiadomosci -> ikona
+    // TTL w kompozerze (pkt 7), Napraw szyfrowanie -> baner desync.
     if (c) {
         const m = c.machine;
         const paired = m.state === "sparowany" && m.session.active;
-        if (c.desync) {
-            menu.appendChild(
-                menuItem("Napraw szyfrowanie", "Wysyła do rozmówcy sygnał naprawy i kasuje parowanie po Twojej stronie", "", () => {
-                    closeMenu();
-                    void doResetNotifyClick();
-                })
-            );
-            menu.appendChild(
-                menuItem("Usuń parowanie", "Kasuje klucze szyfrowania po obu stronach", "arkszept-menu-danger", () => {
-                    pendingConfirm = "unpair";
-                    renderMenu();
-                })
-            );
-        } else if (paired) {
-            menu.appendChild(
-                menuItem("Sparuj", pairTooltip(c), "", () => {
-                    closeMenu();
-                    void doPairClick();
-                })
-            );
+        if (paired) {
             menu.appendChild(
                 menuItem("Zweryfikuj", "Otwiera widok kodu bezpieczeństwa", "", () => {
                     closeMenu();
+                    settingsOpen = false;
                     sasViewOpen = true;
                     renderHistory();
                     renderBanner();
@@ -2552,24 +2646,32 @@ function renderMenu(): void {
                     renderMenu();
                 })
             );
-            menu.appendChild(
-                menuItem("Znikające wiadomości", "Nowe wiadomości znikają po wybranym czasie od odczytania", "", () => {
+        }
+        menu.appendChild(
+            menuItem(
+                "Edytuj kontakt",
+                "Zmień dopełniacz lub celownik (np. po zmianie odmiany imienia przez MG)",
+                "",
+                () => {
                     closeMenu();
-                    ttlMenuOpen = true;
-                    renderHistory();
-                })
-            );
+                    enterInline("edit");
+                }
+            )
+        );
+        menu.appendChild(
+            menuItem("Usuń kontakt", "Usuń kontakt z listy", "", () => {
+                closeMenu();
+                enterInline("confirmDelete");
+            })
+        );
+        if (paired || c.desync) {
+            const sep = document.createElement("div");
+            sep.className = "arkszept-menu-sep";
+            menu.appendChild(sep);
             menu.appendChild(
                 menuItem("Usuń parowanie", "Kasuje klucze szyfrowania po obu stronach", "arkszept-menu-danger", () => {
                     pendingConfirm = "unpair";
                     renderMenu();
-                })
-            );
-        } else {
-            menu.appendChild(
-                menuItem("Sparuj", pairTooltip(c), "", () => {
-                    closeMenu();
-                    void doPairClick();
                 })
             );
         }
@@ -2577,6 +2679,7 @@ function renderMenu(): void {
     menu.appendChild(
         menuItem("Pomoc", "Co daje parowanie, po co kod bezpieczeństwa, jak działają akcje kasujące", "", () => {
             closeMenu();
+            settingsOpen = false;
             helpOpen = true;
             renderHistory();
         })
@@ -2615,6 +2718,19 @@ function renderHelpView(): void {
         view.appendChild(el);
     }
     ui.history.appendChild(view);
+}
+
+// U2 (UI-v3 pkt 4/7): wejscia do widoku presetow TTL = ikona ⏱ w
+// toolbarze kompozera + chip TTL w naglowku (gdy wlaczone)
+function openTtlView(): void {
+    if (!activeContact()) return;
+    settingsOpen = false;
+    helpOpen = false;
+    sasViewOpen = false;
+    bearerMenuOpen = false;
+    menuOpen = false;
+    ttlMenuOpen = true;
+    renderHistory();
 }
 
 // Podwidok "Znikajace wiadomosci" w strefie historii (wzorce overlayu
@@ -2664,6 +2780,8 @@ function renderTtlView(c: Contact): void {
                     : "Znikające wiadomości: " + TTL_LABELS[preset],
                 "info"
             );
+            renderTtlChip();
+            updateControlsEnabled(); // estymata linii zalezy od TTL
             renderHistory();
         });
         view.appendChild(b);
@@ -2847,10 +2965,9 @@ function renderAll(): void {
     renderPaneVisibility();
     renderNewBelow();
     ui.enterCheck.checked = enterSends;
-    ui.telepathyCheck.checked = telepathyEnabled;
     updateControlsEnabled();
     if (contacts.size === 0) {
-        setStatus("Brak kontaktów — otwórz menu ⋮ i wybierz „Dodaj kontakt”");
+        setStatus("Brak kontaktów — dodaj pierwszy przyciskiem „+ Dodaj kontakt”");
     }
 }
 
@@ -2926,6 +3043,8 @@ function switchTo(name: string, openConversation = false): void {
     sasViewOpen = false;
     helpOpen = false;
     ttlMenuOpen = false;
+    settingsOpen = false;
+    bearerMenuOpen = false;
     delConfirmEntry = null;
     menuOpen = false;
     pendingConfirm = null;
@@ -3003,6 +3122,170 @@ function renderConvName(): void {
     ui.convName.appendChild(nm);
 }
 
+// U2 (UI-v3 pkt 4): chip nosnika w naglowku - pigulka z EFEKTYWNYM
+// nosnikiem (bearerOf: telepatia tylko przy master ON); klik rozwija
+// przelacznik Szept/Telepatia (dropdown w menuHost)
+function renderBearerChip(): void {
+    if (!ui) return;
+    const c = activeContact();
+    const eff = c ? bearerOf(c) : "szept";
+    ui.bearerChip.textContent = (eff === "telepatia" ? "Telepatia" : "Szept") + " ▾";
+    ui.bearerChip.title = "Nośnik wychodzący — kliknij, aby zmienić";
+    ui.bearerChip.disabled = !c;
+    ui.bearerChip.setAttribute("aria-expanded", bearerMenuOpen ? "true" : "false");
+}
+
+function toggleBearerMenu(): void {
+    if (bearerMenuOpen) {
+        bearerMenuOpen = false;
+    } else {
+        if (!activeContact()) return;
+        bearerMenuOpen = true;
+        menuOpen = false; // wzajemnie rozlaczne z menu trojkropkowym
+        pendingConfirm = null;
+    }
+    renderMenu();
+    renderBearerChip();
+}
+
+// U2 (UI-v3 pkt 4): chip TTL w naglowku - widoczny tylko przy wlaczonym
+// TTL; klik otwiera widok presetow (jak v2)
+function renderTtlChip(): void {
+    if (!ui) return;
+    const c = activeContact();
+    const sec = c ? loadTtlSec(c.name) : null;
+    ui.ttlChip.classList.toggle("arkszept-hidden", sec === null);
+    if (sec !== null) {
+        ui.ttlChip.textContent = "⏱ " + TTL_LABELS[sec];
+        ui.ttlChip.title = "Znikające wiadomości: " + TTL_LABELS[sec] + " — kliknij, aby zmienić";
+    }
+}
+
+// U2 (UI-v3 pkt 7.1): licznik linii telepatii - estymata arytmetyczna
+// (wire.js estimateMsgLines, NIGDY seal()); dim -> accent przy 2/2 ->
+// danger + Wyslij disabled przy przekroczeniu. Przy szepcie brak licznika.
+function renderComposerMeta(): void {
+    if (!ui) return;
+    const c = activeContact();
+    const tele = !!c && bearerOf(c) === "telepatia";
+    ui.lineCounter.classList.toggle("arkszept-hidden", !tele);
+    if (!tele || !c) return;
+    const bytes = new TextEncoder().encode(ui.textarea.value).length;
+    const lines = estimateMsgLines(bytes, loadTtlSec(c.name) !== null);
+    ui.lineCounter.textContent = "linie: " + lines + "/" + TELEPATHY_MAX_LINES;
+    ui.lineCounter.classList.toggle("arkszept-accent-text", lines === TELEPATHY_MAX_LINES);
+    ui.lineCounter.classList.toggle("arkszept-danger-text", lines > TELEPATHY_MAX_LINES);
+    ui.lineCounter.title =
+        lines > TELEPATHY_MAX_LINES
+            ? "Za długie na telepatię — skróć albo przełącz nośnik na szept"
+            : "Szacunkowa liczba linii przekazu telepatycznego";
+}
+
+// U2 (UI-v3 pkt 8): widok Ustawien - podmiana strefy historii (wzorzec
+// Pomocy). Master Telepatia (domyslnie OFF), autoplay glosowek (domyslnie
+// ON, konsumowany przez VoS w fali U4), odnosnik do licencji.
+function renderSettingsView(): void {
+    if (!ui) return;
+    const view = document.createElement("div");
+    view.className = "arkszept-settings";
+
+    const head = document.createElement("div");
+    head.className = "arkszept-settings-head";
+    const back = makeButton("arkszept-icon-btn arkszept-settings-back", "", "Wróć");
+    back.innerHTML = swIcon("arrow-back");
+    back.setAttribute("aria-label", "Wróć");
+    back.addEventListener("click", () => {
+        closeSettingsView();
+    });
+    head.appendChild(back);
+    const h = document.createElement("h3");
+    h.textContent = "Ustawienia";
+    head.appendChild(h);
+    view.appendChild(head);
+
+    const teleLabel = document.createElement("label");
+    teleLabel.title = "Odblokowuje wysyłanie telepatią (nośnik wybierasz per kontakt chipem w nagłówku); odbiór działa zawsze";
+    const teleCheck = document.createElement("input");
+    teleCheck.type = "checkbox";
+    teleCheck.checked = telepathyEnabled;
+    const teleText = document.createElement("span");
+    teleText.textContent = "Telepatia (wysyłka)";
+    teleLabel.appendChild(teleCheck);
+    teleLabel.appendChild(teleText);
+    teleCheck.addEventListener("change", () => {
+        telepathyEnabled = teleCheck.checked;
+        saveTelepathy(telepathyEnabled);
+        setStatus(
+            telepathyEnabled
+                ? "Telepatia włączona — nośnik wybierz per kontakt chipem w nagłówku"
+                : "Telepatia wyłączona — wysyłka zawsze szeptem",
+            "info"
+        );
+        renderBearerChip();
+        updateControlsEnabled();
+        renderMenu(); // otwarty dropdown nosnika: Telepatia disabled przy master OFF
+    });
+    view.appendChild(teleLabel);
+
+    const autoplayLabel = document.createElement("label");
+    autoplayLabel.title = "Automatycznie odtwarzaj przychodzące głosówki (VoS)";
+    const autoplayCheck = document.createElement("input");
+    autoplayCheck.type = "checkbox";
+    autoplayCheck.checked = loadVoiceAutoplay();
+    const autoplayText = document.createElement("span");
+    autoplayText.textContent = "Autoplay głosówek";
+    autoplayLabel.appendChild(autoplayCheck);
+    autoplayLabel.appendChild(autoplayText);
+    autoplayCheck.addEventListener("change", () => {
+        saveVoiceAutoplay(autoplayCheck.checked);
+        setStatus(
+            autoplayCheck.checked
+                ? "Autoplay głosówek włączony"
+                : "Autoplay głosówek wyłączony",
+            "info"
+        );
+    });
+    view.appendChild(autoplayLabel);
+
+    const note = document.createElement("p");
+    note.className = "arkszept-settings-note";
+    note.textContent = "Wtyczka korzysta z komponentów osób trzecich — ";
+    const link = document.createElement("a");
+    link.href = "https://github.com/Isithunzi000/arkadia-dargoth-arkszept/blob/main/THIRD-PARTY-NOTICES.md";
+    link.target = "_blank";
+    link.rel = "noreferrer";
+    link.textContent = "THIRD-PARTY-NOTICES";
+    note.appendChild(link);
+    view.appendChild(note);
+
+    ui.history.appendChild(view);
+}
+
+function openSettingsView(): void {
+    if (!ui) return;
+    // widoki modalne wzajemnie rozlaczne (jak SAS/Pomoc/TTL)
+    sasViewOpen = false;
+    helpOpen = false;
+    ttlMenuOpen = false;
+    bearerMenuOpen = false;
+    menuOpen = false;
+    pendingConfirm = null;
+    settingsOpen = true;
+    if (!twoPane) singlePaneView = "conversation";
+    renderPaneVisibility();
+    renderHistory();
+}
+
+function closeSettingsView(): void {
+    settingsOpen = false;
+    if (!twoPane) {
+        // ustawienia otwiera sie z panelu listy - powrot do listy
+        singlePaneView = "list";
+        renderPaneVisibility();
+    }
+    renderHistory();
+}
+
 // U1 (UI-v3 pkt 2): otwarcie okna - nieprzeczytane wygrywaja (rozmowa z
 // najswiezszymi nieprzeczytanymi), inaczej stan z RAM (lista przy
 // pierwszym otwarciu / ostatnia aktywna przy kolejnych)
@@ -3024,6 +3307,8 @@ function applyOpenLanding(): void {
 function renderEmptyState(): void {
     activeContactName = null;
     singlePaneView = "list"; // U1: bez kontaktow lądujemy na liscie
+    settingsOpen = false;
+    bearerMenuOpen = false;
     if (!ui) return;
     renderContactList();
     renderConvName();
@@ -3032,7 +3317,7 @@ function renderEmptyState(): void {
     renderPaneVisibility();
     renderNewBelow();
     updateControlsEnabled();
-    setStatus("Brak kontaktów — otwórz menu ⋮ i wybierz „Dodaj kontakt”");
+    setStatus("Brak kontaktów — dodaj pierwszy przyciskiem „+ Dodaj kontakt”");
 }
 
 // ---------------------------------------------------------------------------
@@ -3620,6 +3905,41 @@ async function sendText(): Promise<void> {
 // Content build
 // ---------------------------------------------------------------------------
 
+// U2 (UI-v3 pkt 7): toolbar ikon kompozera. VoS/IoS to puste kontrolki
+// w tej fali - disabled Z POWODEM (tooltip), nigdy ukryte; kontekstowe
+// powody (caps bit0, nosnik) wpinaja fale U4/U5. ⏱ otwiera presety TTL.
+function buildComposerTools(): {
+    host: HTMLElement;
+    micBtn: HTMLButtonElement;
+    imgBtn: HTMLButtonElement;
+    ttlBtn: HTMLButtonElement;
+} {
+    const host = document.createElement("div");
+    host.className = "arkszept-composer-tools";
+
+    const micBtn = makeButton("arkszept-tool-btn arkszept-tool-mic", "", "Głosówki (VoS) — w przygotowaniu, dojdą w fali U4");
+    micBtn.innerHTML = swIcon("mic");
+    micBtn.setAttribute("aria-label", "Głosówka (w przygotowaniu)");
+    micBtn.disabled = true;
+
+    const imgBtn = makeButton("arkszept-tool-btn arkszept-tool-img", "", "Obrazy (IoS) — w przygotowaniu, dojdą w fali U5");
+    imgBtn.innerHTML = swIcon("image");
+    imgBtn.setAttribute("aria-label", "Obraz (w przygotowaniu)");
+    imgBtn.disabled = true;
+
+    const ttlBtn = makeButton("arkszept-tool-btn arkszept-tool-ttl", "", "Znikające wiadomości — wybierz czas");
+    ttlBtn.innerHTML = swIcon("clock");
+    ttlBtn.setAttribute("aria-label", "Znikające wiadomości");
+    ttlBtn.addEventListener("click", () => {
+        openTtlView();
+    });
+
+    host.appendChild(micBtn);
+    host.appendChild(imgBtn);
+    host.appendChild(ttlBtn);
+    return { host, micBtn, imgBtn, ttlBtn };
+}
+
 function buildContent(): HTMLElement {
     injectStyle();
 
@@ -3658,9 +3978,22 @@ function buildContent(): HTMLElement {
         enterInline("add");
     });
 
+    // U2 (UI-v3 pkt 3/8): stopka listy = [+ Dodaj kontakt] + [⚙ Ustawienia]
+    const settingsBtn = makeButton("arkszept-icon-btn arkszept-settings-btn", "", "Ustawienia");
+    settingsBtn.innerHTML = swIcon("gear");
+    settingsBtn.setAttribute("aria-label", "Ustawienia");
+    settingsBtn.addEventListener("click", () => {
+        openSettingsView();
+    });
+
+    const listFoot = document.createElement("div");
+    listFoot.className = "arkszept-list-foot";
+    listFoot.appendChild(addBtn);
+    listFoot.appendChild(settingsBtn);
+
     listPane.appendChild(search);
     listPane.appendChild(list);
-    listPane.appendChild(addBtn);
+    listPane.appendChild(listFoot);
 
     // Naglowek rozmowy (U1): [strzalka wstecz (tryb 1-panel)] [awatar+imie]
     // [tarcza] [menu]; strzalka ma sumaryczny badge nieprzeczytanych
@@ -3681,6 +4014,19 @@ function buildContent(): HTMLElement {
     const convName = document.createElement("span");
     convName.className = "arkszept-conv-name arkszept-grow";
 
+    // U2 (UI-v3 pkt 4): chip nosnika (przelacznik Szept/Telepatia) i chip
+    // TTL (tylko gdy wlaczone) w naglowku, miedzy imieniem a tarcza
+    const bearerChip = makeButton("arkszept-chip arkszept-bearer-chip", "Szept ▾", "Nośnik wychodzący — kliknij, aby zmienić");
+    bearerChip.setAttribute("aria-haspopup", "menu");
+    bearerChip.setAttribute("aria-expanded", "false");
+    bearerChip.addEventListener("click", () => {
+        toggleBearerMenu();
+    });
+    const ttlChip = makeButton("arkszept-chip arkszept-ttl-chip arkszept-hidden", "", "Znikające wiadomości — kliknij, aby zmienić");
+    ttlChip.addEventListener("click", () => {
+        openTtlView();
+    });
+
     // tarcza stanu szyfrowania (UI-v2 par. 3): klikalna ikona, 4 stany
     const shieldBtn = makeButton("arkszept-shield arkszept-shield-dim", "", "Stan szyfrowania");
     shieldBtn.addEventListener("click", () => {
@@ -3697,6 +4043,8 @@ function buildContent(): HTMLElement {
 
     contactRow.appendChild(backBtn);
     contactRow.appendChild(convName);
+    contactRow.appendChild(bearerChip);
+    contactRow.appendChild(ttlChip);
     contactRow.appendChild(shieldBtn);
     contactRow.appendChild(menuBtn);
 
@@ -3729,7 +4077,7 @@ function buildContent(): HTMLElement {
     newBelow.appendChild(newBelowCount);
     history.appendChild(newBelow);
 
-    // Row 4: textarea
+    // Row 4: kompozer (U2, UI-v3 pkt 7): [toolbar ikon | textarea | Wyslij]
     const textarea = document.createElement("textarea");
     textarea.className = "arkszept-textarea";
     textarea.placeholder = "Treść szeptu";
@@ -3738,12 +4086,28 @@ function buildContent(): HTMLElement {
     // autoGrow (scrollHeight liczylby 2 linie na pustym polu)
     textarea.rows = 1;
 
-    // Row 5: send controls
-    const sendRow = document.createElement("div");
-    sendRow.className = "arkszept-row-spread";
+    const sendBtn = makeButton("arkszept-btn", "Wyślij");
 
-    const sendLeft = document.createElement("div");
-    sendLeft.className = "arkszept-row";
+    const composerRow = document.createElement("div");
+    composerRow.className = "arkszept-composer";
+    const toolRefs = buildComposerTools();
+    const toolTtl = toolRefs.ttlBtn;
+    composerRow.appendChild(toolRefs.host);
+    composerRow.appendChild(textarea);
+    composerRow.appendChild(sendBtn);
+
+    // meta-wiersz pod kompozerem: licznik linii telepatii (pkt 7.1);
+    // wiersz "Do:" (multicast) dojdzie w fali U3 (pkt 7.2)
+    const metaRow = document.createElement("div");
+    metaRow.className = "arkszept-composer-meta";
+    const lineCounter = document.createElement("span");
+    lineCounter.className = "arkszept-line-counter arkszept-hidden";
+    metaRow.appendChild(lineCounter);
+
+    // Row 5: checkboxy rozmowy (Szyfruj szepty zostaje - pkt 7; Enter
+    // wysyla - zachowanie v2). Master Telepatia znika -> Ustawienia (pkt 8)
+    const checkRow = document.createElement("div");
+    checkRow.className = "arkszept-row";
 
     const encryptLabel = document.createElement("label");
     encryptLabel.className = "arkszept-encrypt";
@@ -3765,26 +4129,8 @@ function buildContent(): HTMLElement {
     enterLabel.appendChild(enterCheck);
     enterLabel.appendChild(enterText);
 
-    // master toggle telepatii: odblokowuje WYSLANIE telepatii (nosnik
-    // wybierany per kontakt w menu); odbior telepatii dziala zawsze
-    const telepathyLabel = document.createElement("label");
-    telepathyLabel.className = "arkszept-check";
-    telepathyLabel.title = "Odblokowuje wysyłanie telepatią (nośnik per kontakt w menu ⋮); odbiór działa zawsze";
-    const telepathyCheck = document.createElement("input");
-    telepathyCheck.type = "checkbox";
-    const telepathyText = document.createElement("span");
-    telepathyText.textContent = "Telepatia";
-    telepathyLabel.appendChild(telepathyCheck);
-    telepathyLabel.appendChild(telepathyText);
-
-    sendLeft.appendChild(encryptLabel);
-    sendLeft.appendChild(enterLabel);
-    sendLeft.appendChild(telepathyLabel);
-
-    const sendBtn = makeButton("arkszept-btn", "Wyślij");
-
-    sendRow.appendChild(sendLeft);
-    sendRow.appendChild(sendBtn);
+    checkRow.appendChild(encryptLabel);
+    checkRow.appendChild(enterLabel);
 
     // Row 6: pasek statusu (strefa 5): status + stopka w jednym wierszu (F-7);
     // akcje destrukcyjne zyja w menu
@@ -3811,8 +4157,9 @@ function buildContent(): HTMLElement {
     convPane.appendChild(contactInlineHost);
     convPane.appendChild(bannerHost);
     convPane.appendChild(history);
-    convPane.appendChild(textarea);
-    convPane.appendChild(sendRow);
+    convPane.appendChild(composerRow);
+    convPane.appendChild(metaRow);
+    convPane.appendChild(checkRow);
     convPane.appendChild(bottomRow);
 
     const bodyRow = document.createElement("div");
@@ -3850,6 +4197,8 @@ function buildContent(): HTMLElement {
         backBtn: backBtn,
         backBadge: backBadge,
         convName: convName,
+        bearerChip: bearerChip,
+        ttlChip: ttlChip,
         shieldBtn: shieldBtn,
         menuBtn: menuBtn,
         contactInlineHost: contactInlineHost,
@@ -3861,7 +4210,8 @@ function buildContent(): HTMLElement {
         textarea: textarea,
         encryptCheck: encryptCheck,
         enterCheck: enterCheck,
-        telepathyCheck: telepathyCheck,
+        toolTtl: toolTtl,
+        lineCounter: lineCounter,
         sendBtn: sendBtn,
         status: status,
     };
@@ -3906,6 +4256,7 @@ function buildContent(): HTMLElement {
 
     textarea.addEventListener("input", () => {
         autoGrowTextarea();
+        updateControlsEnabled(); // U2: licznik linii + blokada Wyslij (pkt 7.1)
     });
 
     textarea.addEventListener("keydown", (ev: KeyboardEvent) => {
@@ -3943,19 +4294,6 @@ function buildContent(): HTMLElement {
         if (!ui) return;
         enterSends = ui.enterCheck.checked;
         saveEnterSends(enterSends);
-    });
-
-    telepathyCheck.addEventListener("change", () => {
-        if (!ui) return;
-        telepathyEnabled = ui.telepathyCheck.checked;
-        saveTelepathy(telepathyEnabled);
-        setStatus(
-            telepathyEnabled
-                ? "Telepatia włączona — nośnik wybierz per kontakt w menu ⋮"
-                : "Telepatia wyłączona — wysyłka zawsze szeptem",
-            "info"
-        );
-        renderMenu(); // flip "Nosnik: telepatia" - disabled przy master OFF
     });
 
     sendBtn.addEventListener("click", () => {

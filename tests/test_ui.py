@@ -699,3 +699,79 @@ class TestU1LayoutStatic(unittest.TestCase):
         palette = set(re.findall(r"#[0-9a-fA-F]{6}", m.group(1)))
         tokens = {"#d99a4e", "#6fbf73", "#9aa0ab", "#e6e8ec"}  # accent/ok/dim/text
         self.assertTrue(palette <= tokens, f"paleta poza tokenami: {palette - tokens}")
+
+
+# ---------------------------------------------------------------------------
+# U2: kompozer + chipy naglowka + baner Sparuj + ustawienia (UI-v3 4/5/7/7.1/8)
+# ---------------------------------------------------------------------------
+
+class TestU2ComposerStatic(unittest.TestCase):
+    """Straznik U2: toolbar kompozera (puste kontrolki disabled z powodami),
+    licznik linii telepatii (estymata arytmetyczna z wire.js), chip nosnika
+    i chip TTL w naglowku, baner Sparuj, widok Ustawien z master Telepatia,
+    stopka bez checkboxa Telepatia, menu bez pozycji przeniesionych."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+        cls.wire = (ROOT / "wire.js").read_text(encoding="utf-8")
+
+    def test_toolbar_buttons(self):
+        for s in ["arkszept-tool-mic", "arkszept-tool-img", "arkszept-tool-ttl",
+                  "arkszept-tool-active"]:
+            self.assertIn(s, self.ts, f"brak toolbaru: {s}")
+        # puste kontrolki VoS/IoS: disabled z powodem (tooltip), nie ukryte
+        body = self.ts.split("function buildComposerTools")[1].split("\n}\n")[0]
+        self.assertIn(".disabled = true", body, "VoS/IoS musza byc disabled")
+
+    def test_new_icons_in_uikit(self):
+        for s in ['"mic":', '"image":', '"gear":']:
+            self.assertIn(s, self.ts, f"brak ikony w uikicie: {s}")
+
+    def test_line_counter(self):
+        for s in ["arkszept-line-counter", "arkszept-accent-text",
+                  "arkszept-danger-text", "estimateMsgLines",
+                  "linie: ", '"/" + TELEPATHY_MAX_LINES']:
+            self.assertIn(s, self.ts, f"brak licznika: {s}")
+        # tooltip disabled Wyslij - verbatim ze specu (UI-v3 pkt 7.1)
+        self.assertIn("Za długie na telepatię — skróć albo przełącz nośnik na szept",
+                      self.ts)
+
+    def test_estimate_in_wire(self):
+        self.assertIn("export function estimateMsgLines", self.wire)
+        self.assertIn("estimateMsgLines", self.ts)
+
+    def test_bearer_chip(self):
+        for s in ["arkszept-bearer-chip", "arkszept-bearer-menu",
+                  '"Telepatia" : "Szept"', '+ " ▾"', "aria-expanded"]:
+            self.assertIn(s, self.ts, f"brak chipa nosnika: {s}")
+        # tooltip disabled telepatii - verbatim ze specu (UI-v3 pkt 4)
+        self.assertIn("Włącz Telepatię w ustawieniach", self.ts)
+
+    def test_ttl_chip(self):
+        self.assertIn("arkszept-ttl-chip", self.ts)
+
+    def test_unpaired_banner(self):
+        self.assertIn("Rozmowa niesparowana", self.ts)
+
+    def test_settings_view(self):
+        for s in ["arkszept-settings-btn", "arkszept-settings",
+                  "arkszept-settings-back", "settingsOpen",
+                  "arkszept.voice_autoplay", "THIRD-PARTY-NOTICES"]:
+            self.assertIn(s, self.ts, f"brak ustawien: {s}")
+
+    def test_footer_telepathy_gone(self):
+        # master Telepatia znika ze stopki -> Ustawienia (UI-v3 pkt 7/13)
+        self.assertNotIn("telepathyCheck", self.ts,
+                         "checkbox Telepatia ma zniknac ze stopki")
+        self.assertIn("LS_TELEPATHY_KEY", self.ts,
+                      "klucz persystencji master Telepatia zostaje (Ustawienia)")
+
+    def test_menu_moved_items_gone(self):
+        # pozycje przeniesione (chip nosnika / baner / toolbar / stopka
+        # listy) znikaja z MENU; napisy moga zyc dalej jako tooltipy
+        # mini-ikon wiersza listy albo przyciskow - wylacznie pozycje menu
+        for bad in ['menuItem("Nośnik:', 'menuItem("Znikające wiadomości"',
+                    'menuItem("Sparuj"', 'menuItem("Napraw szyfrowanie"',
+                    'menuItem("Dodaj kontakt"']:
+            self.assertNotIn(bad, self.ts, f"resztka menu v2: {bad}")
