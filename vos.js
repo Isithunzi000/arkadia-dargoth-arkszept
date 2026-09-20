@@ -1,0 +1,125 @@
+// ---------------------------------------------------------------------------
+// ArkSzept VoS — czysta logika modulu glosu (spec ARKSZEPT-v1 pkt. 16).
+// Bez DOM, bez Web Audio: trim ciszy, drabinka auto-doboru kodeka (16.5),
+// podzial multicastu na warianty wg caps (16.6 pkt 6, decyzja 26).
+// Wejscie/wyjscie: Int16Array PCM 8 kHz mono + liczby. Testy: vos.test.mjs.
+// ---------------------------------------------------------------------------
+
+import { VOICE_MAX_BODY } from "./wire.js";
+
+export const VOICE_HARD_STOP_MS = 10000; // V2: twardy stop nagrywania
+
+// etykiety jakosci do podgladu (16.5: "jakosc: dobra radiowa" itd.)
+export const CODEC_LABELS = {
+    4: "komunikatorowa",
+    0: "dobra radiowa",
+    1: "radiowa",
+    2: "radiowa taktyczna",
+};
+
+// parametry ramek Codec2 (zmierzone 2026-09-18/19, spec pkt. 16.2):
+// [frame_ms, bytes_per_frame]; 700C (3) poza drabinka (16.5)
+const C2_FRAME = { 0: [20, 8], 1: [20, 6], 2: [40, 7], 3: [40, 4] };
+
+// trim ciszy (16.6 pkt 2): energy-gate z hiszterza czasowa ~150 ms -
+// krotka pauza w mowie nie jest cieta, szeptany poczatek slowa zostaje
+const TRIM_THRESHOLD = 500; // prog energii int16 (konserwatywny)
+const TRIM_HYSTERESIS_MS = 150;
+const TRIM_WINDOW_MS = 10;
+
+/**
+ * @param {Int16Array} pcm 8 kHz mono
+ * @param {number} sampleRate
+ * @returns {{pcm: Int16Array, durationMs: number}} durationMs=0 = sama cisza
+ */
+export function trimSilence(pcm, sampleRate) {
+    const win = Math.max(1, Math.round((TRIM_WINDOW_MS * sampleRate) / 1000));
+    const hang = Math.round((TRIM_HYSTERESIS_MS * sampleRate) / 1000);
+    const n = pcm.length;
+    let first = -1;
+    for (let i = 0; i < n; i += win) {
+        let peak = 0;
+        const end = Math.min(i + win, n);
+        for (let j = i; j < end; j++) {
+            const v = Math.abs(pcm[j]);
+            if (v > peak) peak = v;
+        }
+        if (peak >= TRIM_THRESHOLD) {
+            first = i;
+            break;
+        }
+    }
+    if (first < 0) return { pcm: new Int16Array(0), durationMs: 0 };
+    let last = -1;
+    for (let i = n - 1; i >= first; i--) {
+        if (Math.abs(pcm[i]) >= TRIM_THRESHOLD) {
+            last = i;
+            break;
+        }
+    }
+    const from = Math.max(0, first - hang);
+    const to = Math.min(n, last + hang);
+    return {
+        pcm: pcm.slice(from, to),
+        durationMs: Math.round(((to - from) / sampleRate) * 1000),
+    };
+}
+
+/**
+ * Rozmiar bitstreamu Codec2 dla nagrania (sufit ramek x bajty ramki).
+ * @param {number} codecId 0-3
+ * @param {number} durationMs
+ */
+export function codec2Bytes(codecId, durationMs) {
+    const [frameMs, bpf] = C2_FRAME[codecId];
+    return Math.ceil(durationMs / frameMs) * bpf;
+}
+
+/**
+ * Drabinka auto-doboru (16.5): najlepszy kodek, ktory sie miesci.
+ * budzet_audio = 2305 - caption_len; Opus (codec 4) tylko gdy peer
+ * dekoduje (caps bit3) i kontener WebM z nagrania miesci sie w budzecie;
+ * potem Codec2 3200 -> 2400 -> 1300. Ponad 10 s -> null (twardy stop).
+ * @param {{durationMs: number, captionLen: number,
+ *   webmBytes: number|null, peerCaps: number}} arg
+ * @returns {number|null} codec_id albo null (nie miesci sie)
+ */
+export function pickCodec({ durationMs, captionLen, webmBytes, peerCaps }) {
+    if (durationMs > VOICE_HARD_STOP_MS) return null;
+    const budget = VOICE_MAX_BODY - captionLen;
+    if ((peerCaps & 0x08) !== 0 && webmBytes !== null && webmBytes <= budget) return 4;
+    for (const id of [0, 1, 2]) {
+        if (codec2Bytes(id, durationMs) <= budget) return id;
+    }
+    return null;
+}
+
+/**
+ * Multicast z doborem kodeka per odbiorca (decyzja 26): drabinka liczona
+ * osobno wg caps kazdego odbiorcy; odbiorcy grupowani wg wariantu (co
+ * najwyzej dwa: Opus i Codec2). Odbiorcy bez caps bit0 (stara wersja,
+ * brak glosu) pomijani z powodem (spec 16.4).
+ * @param {{durationMs: number, captionLen: number, webmBytes: number|null,
+ *   recipients: {name: string, caps: number}[]}} arg
+ * @returns {{variants: {codecId: number, names: string[]}[],
+ *   skipped: {name: string, reason: string}[]}}
+ */
+export function planMulticastVariants({ durationMs, captionLen, webmBytes, recipients }) {
+    const skipped = [];
+    const byCodec = new Map();
+    for (const r of recipients) {
+        if ((r.caps & 0x01) === 0) {
+            skipped.push({ name: r.name, reason: "starsza wersja — brak głosu (VoS)" });
+            continue;
+        }
+        const codecId = pickCodec({ durationMs, captionLen, webmBytes, peerCaps: r.caps });
+        if (codecId === null) {
+            skipped.push({ name: r.name, reason: "nagranie nie mieści się w budżecie" });
+            continue;
+        }
+        if (!byCodec.has(codecId)) byCodec.set(codecId, []);
+        byCodec.get(codecId).push(r.name);
+    }
+    const variants = [...byCodec.entries()].map(([codecId, names]) => ({ codecId, names }));
+    return { variants, skipped };
+}

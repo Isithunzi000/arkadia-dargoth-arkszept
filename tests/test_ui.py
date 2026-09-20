@@ -852,7 +852,7 @@ class TestU4aEngineV3Static(unittest.TestCase):
 
     def test_mic_tooltips(self):
         for s in ["Głosówki (VoS) — sparuj najpierw",
-                  "Głosówki (VoS) — w przygotowaniu, dojdą w fali U4b",
+                  "Nagraj głosówkę (VoS)",
                   "Rozmówca ma starszą wersję pluginu bez głosu — sparujcie się ponownie po aktualizacji"]:
             self.assertIn(s, self.ts, f"brak tooltipu VoS: {s}")
 

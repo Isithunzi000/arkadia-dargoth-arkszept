@@ -30,13 +30,23 @@ import {
     telepathyCommand,
     whisperCommand,
     x25519Base,
+    buildVoiceInner,
 } from "./wire.js";
+import {
+    CODEC_LABELS,
+    VOICE_HARD_STOP_MS,
+    pickCodec,
+    planMulticastVariants,
+    trimSilence,
+} from "./vos.js";
+import { CODEC2_WASM_B64, OPUS_WASM_B64 } from "./vos_wasm.js";
+import { demuxOpusWebM } from "./webm.js";
 
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "3.0.0";
+const PLUGIN_VERSION = "3.1.0";
 const PLUGIN_BUILD_DATE = "20-09-2026";
 
 const TAG = "arkszept";
@@ -143,6 +153,9 @@ type HistoryEntry = {
     // zwijany (mcExpanded = rozwiniety RAM-only)
     recipients?: McLeg[];
     mcExpanded?: boolean;
+    // VoS (U4b): bitstream glosowki RAM-only (efemerycznosc z zalozenia,
+    // pkt. 16.7); replay dowolny w ramach sesji
+    voice?: { codecId: number; durationMs: number; caption: string; bitstream: Uint8Array };
 };
 
 // U3 (UI-v3 pkt 6): jedna noga multicastu - wlasny tor pending -> echo,
@@ -172,6 +185,9 @@ type Contact = {
     // RAM-only: stawiana przez reportDesync, kasowana przez pomyslny decrypt,
     // re-pair, reset (obu stron) i unpair. Zrodlo banera desync (strefa 2).
     desync: boolean;
+    // U4b: wyciszenie glosu per kontakt (lokalne; nie rusza parowania;
+    // wyciszone glosowki nie graja, wpis z replay zostaje) - persist
+    voiceMuted: boolean;
 };
 
 type PendingSend = {
@@ -235,6 +251,236 @@ type PopupHandle = {
     open: () => Promise<void> | void;
     close: () => void;
 } | null;
+
+// ---------------------------------------------------------------------------
+// VoS (ArkSzept v1 pkt. 16): adapter audio. Produkcyjny = Web Audio +
+// MediaRecorder + WASM (Codec2 zawsze z bundle'a; Opus natywnie albo WASM
+// na Safari). Testy (rt) wstrzykuja fake przez globalThis.__arkszeptVosAdapter
+// - cala polityka (drabinka, trim, warianty) zyje w czystym vos.js.
+// ---------------------------------------------------------------------------
+
+type VosStopResult = { pcm: Int16Array; sampleRate: number; webm: Uint8Array | null };
+
+type VosAdapter = {
+    start(): Promise<void>;
+    stop(): Promise<VosStopResult>;
+    encodeCodec2(pcm: Int16Array, codecId: number): Promise<Uint8Array>;
+    decodeCodec2(bits: Uint8Array, codecId: number): Promise<Int16Array>;
+    playPcm(pcm: Int16Array, sampleRate: number): Promise<void>;
+    playWebm(bytes: Uint8Array): Promise<void>;
+};
+
+// binaria WASM z base64 bundle'a; strictna wersja b64ToBytes (istnieje
+// nizej, parser LS) dla modulow kodekow - tu wiadomo, ze dane sa nasze
+function wasmFromB64(b64: string): Uint8Array {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+}
+
+function createWebVosAdapter(): VosAdapter {
+    let stream: MediaStream | null = null;
+    let ctx: AudioContext | null = null;
+    let recorder: MediaRecorder | null = null;
+    let pcmChunks: Float32Array[] = [];
+    let webmChunks: Blob[] = [];
+    let processor: ScriptProcessorNode | null = null;
+    let c2Mod: any = null;
+    let opusMod: any = null;
+    let playCtx: AudioContext | null = null;
+
+    async function c2(): Promise<any> {
+        if (!c2Mod) {
+            const mod = await import("./arkszept_codec2.js");
+            c2Mod = await mod.default({ wasmBinary: wasmFromB64(CODEC2_WASM_B64) });
+        }
+        return c2Mod;
+    }
+
+    async function opus(): Promise<any> {
+        if (!opusMod) {
+            const mod = await import("./arkszept_opus.js");
+            opusMod = await mod.default({ wasmBinary: wasmFromB64(OPUS_WASM_B64) });
+        }
+        return opusMod;
+    }
+
+    return {
+        async start() {
+            // spec 16.6 pkt 1a: mono + echokancelaria + noise + AGC
+            stream = await navigator.mediaDevices.getUserMedia({
+                audio: {
+                    channelCount: 1,
+                    echoCancellation: true,
+                    noiseSuppression: true,
+                    autoGainControl: true,
+                },
+            });
+            ctx = new AudioContext({ sampleRate: 8000 });
+            const src = ctx.createMediaStreamSource(stream);
+            // ScriptProcessor: brak osobnego pliku workletu w bundlu blob:
+            pcmChunks = [];
+            processor = ctx.createScriptProcessor(4096, 1, 1);
+            processor.onaudioprocess = (ev) => {
+                pcmChunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+            };
+            src.connect(processor);
+            processor.connect(ctx.destination);
+            // kandydat Opus rownolegle (wybor po trimie - drabinka)
+            webmChunks = [];
+            if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported("audio/webm;codecs=opus")) {
+                recorder = new MediaRecorder(stream, {
+                    mimeType: "audio/webm;codecs=opus",
+                    audioBitsPerSecond: 6000,
+                });
+                recorder.ondataavailable = (e) => {
+                    if (e.data.size > 0) webmChunks.push(e.data);
+                };
+                recorder.start();
+            }
+        },
+        async stop() {
+            if (recorder && recorder.state !== "inactive") {
+                const done = new Promise<void>((r) => {
+                    recorder!.onstop = () => r();
+                });
+                recorder.stop();
+                await done;
+            }
+            if (processor) processor.disconnect();
+            if (ctx) await ctx.close().catch(() => undefined);
+            if (stream) for (const t of stream.getTracks()) t.stop();
+            const sr = ctx ? ctx.sampleRate : 8000;
+            const total = pcmChunks.reduce((n, c) => n + c.length, 0);
+            const f32 = new Float32Array(total);
+            let off = 0;
+            for (const c of pcmChunks) {
+                f32.set(c, off);
+                off += c.length;
+            }
+            const pcm = new Int16Array(total);
+            for (let i = 0; i < total; i++) {
+                const v = Math.max(-1, Math.min(1, f32[i]));
+                pcm[i] = Math.round(v * 32767);
+            }
+            const webm =
+                webmChunks.length > 0
+                    ? new Uint8Array(await new Blob(webmChunks, { type: "audio/webm" }).arrayBuffer())
+                    : null;
+            stream = null;
+            ctx = null;
+            recorder = null;
+            processor = null;
+            // AudioContext z sampleRate 8000 jest wspierany przez Chromium;
+            // gdy przegladarka zignoruje sampleRate, resampling do 8 kHz:
+            if (sr !== 8000) {
+                const ratio = sr / 8000;
+                const n = Math.floor(pcm.length / ratio);
+                const ds = new Int16Array(n);
+                for (let i = 0; i < n; i++) ds[i] = pcm[Math.floor(i * ratio)];
+                return { pcm: ds, sampleRate: 8000, webm };
+            }
+            return { pcm, sampleRate: 8000, webm };
+        },
+        async encodeCodec2(pcm, codecId) {
+            const M = await c2();
+            const st = M._c2_create(codecId);
+            const spf = M._c2_samples_per_frame(st);
+            const bpf = M._c2_bytes_per_frame(st);
+            const frames = Math.floor(pcm.length / spf);
+            const pcmPtr = M._malloc(spf * 2);
+            const outPtr = M._malloc(bpf);
+            const out = new Uint8Array(frames * bpf);
+            for (let f = 0; f < frames; f++) {
+                M.HEAPU8.set(new Uint8Array(pcm.buffer, pcm.byteOffset + f * spf * 2, spf * 2), pcmPtr);
+                M._c2_encode(st, pcmPtr, outPtr);
+                out.set(M.HEAPU8.slice(outPtr, outPtr + bpf), f * bpf);
+            }
+            M._c2_destroy(st);
+            M._free(pcmPtr);
+            M._free(outPtr);
+            return out;
+        },
+        async decodeCodec2(bits, codecId) {
+            const M = await c2();
+            const st = M._c2_create(codecId);
+            const spf = M._c2_samples_per_frame(st);
+            const bpf = M._c2_bytes_per_frame(st);
+            const frames = Math.floor(bits.length / bpf);
+            const bitsPtr = M._malloc(bpf);
+            const pcmPtr = M._malloc(spf * 2);
+            const pcm = new Int16Array(frames * spf);
+            for (let f = 0; f < frames; f++) {
+                M.HEAPU8.set(bits.subarray(f * bpf, (f + 1) * bpf), bitsPtr);
+                M._c2_decode(st, bitsPtr, pcmPtr);
+                pcm.set(new Int16Array(M.HEAPU8.buffer, pcmPtr, spf), f * spf);
+            }
+            M._c2_destroy(st);
+            M._free(bitsPtr);
+            M._free(pcmPtr);
+            return pcm;
+        },
+        async playPcm(pcm, sampleRate) {
+            if (!playCtx) playCtx = new AudioContext();
+            if (playCtx.state === "suspended") await playCtx.resume();
+            const buf = playCtx.createBuffer(1, pcm.length, sampleRate);
+            const ch = buf.getChannelData(0);
+            for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
+            const srcNode = playCtx.createBufferSource();
+            srcNode.buffer = buf;
+            srcNode.connect(playCtx.destination);
+            await new Promise<void>((r) => {
+                srcNode.onended = () => r();
+                srcNode.start();
+            });
+        },
+        async playWebm(bytes) {
+            if (!playCtx) playCtx = new AudioContext();
+            if (playCtx.state === "suspended") await playCtx.resume();
+            try {
+                const copy = bytes.slice().buffer;
+                const buf = await playCtx.decodeAudioData(copy);
+                const srcNode = playCtx.createBufferSource();
+                srcNode.buffer = buf;
+                srcNode.connect(playCtx.destination);
+                await new Promise<void>((r) => {
+                    srcNode.onended = () => r();
+                    srcNode.start();
+                });
+            } catch {
+                // Safari: brak natywnego WebM/Opus - demux + dekoder WASM
+                // (decyzja 23; pakiety z cap 5760 probek wg README)
+                const M = await opus();
+                const d = demuxOpusWebM(bytes);
+                const dec = M._vos_dec_create();
+                const pktPtr = M._malloc(4000);
+                const outPtr = M._malloc(5760 * 2);
+                const parts: Int16Array[] = [];
+                for (const p of d.packets) {
+                    M.HEAPU8.set(p, pktPtr);
+                    const n = M._vos_dec_decode(dec, pktPtr, p.length, outPtr, 5760);
+                    if (n > 0) parts.push(new Int16Array(M.HEAPU8.buffer, outPtr, n).slice());
+                }
+                M._vos_dec_destroy(dec);
+                M._free(pktPtr);
+                M._free(outPtr);
+                const total = parts.reduce((n, a) => n + a.length, 0);
+                const pcm = new Int16Array(total);
+                let off = 0;
+                for (const a of parts) {
+                    pcm.set(a, off);
+                    off += a.length;
+                }
+                await this.playPcm(pcm, 48000);
+            }
+        },
+    };
+}
+
+const vos: VosAdapter =
+    (globalThis as unknown as { __arkszeptVosAdapter?: VosAdapter }).__arkszeptVosAdapter ||
+    createWebVosAdapter();
 
 // ---------------------------------------------------------------------------
 // Module state (memory only; trwaly stan v2 zyje w localStorage per kontakt)
@@ -800,19 +1046,26 @@ function dispatchInner(
             contact.desync = false;
             refreshPairUi(contact);
         }
-        // U4a: wpis w historii + notka w grze jak przy tekscie (pkt. 16.8);
-        // odtwarzanie dojdzie w fali U4b
-        const sec = (r.voice.durationMs / 1000).toFixed(1).replace(".", ",");
+        // U4b: wpis w historii z bitstreamem (RAM-only) + autoplay wg
+        // ustawien/wyciszenia/kolejki; notka w grze jak przy tekscie (16.8)
         const cap = new TextDecoder().decode(r.voice.caption);
-        appendHistory(contact, {
+        const entry: HistoryEntry = {
             ts: Date.now(),
             dir: "in",
-            text: "głosówka (" + sec + " s)" + (cap ? " — " + cap : "") + " — odtwarzanie dojdzie w fali U4b",
+            text: voiceLabelText(r.voice.durationMs, cap),
             counter: counter,
             sessionFp: fp8Hex(contact.machine.fp8),
-        });
+            voice: {
+                codecId: r.voice.codecId,
+                durationMs: r.voice.durationMs,
+                caption: cap,
+                bitstream: r.voice.bitstream,
+            },
+        };
+        appendHistory(contact, entry);
         const whoV = sender !== "" ? sender : contact.name;
         printGame(bearer === "telepatia" ? noticeTelepathy(whoV) : noticeIncoming(whoV));
+        vosEnqueue(contact, entry, false);
         return;
     }
     if (r.kind === "text") {
@@ -838,6 +1091,7 @@ function dispatchInner(
     }
     if (r.kind === "wipe") {
         contact.history = [];
+        vosPurgeContact(contact.name); // U4b: wipe obejmuje glos (16.7)
         const tsWipe = formatTs(Date.now());
         appendHistory(contact, {
             ts: Date.now(),
@@ -1308,6 +1562,7 @@ function newContact(name: string, genitive: string, dative: string, bearer: Bear
         scrollTop: -1,
         encryptOut: true,
         desync: false,
+        voiceMuted: false,
     };
     c.machine = new ContactMachine2({
         generateKeyPair: generateKeyPair,
@@ -1354,8 +1609,11 @@ function loadContacts(): void {
                 : "";
         const rawBearer = (item as { bearer?: unknown }).bearer;
         const bearer: Bearer = rawBearer === "telepatia" ? "telepatia" : "szept";
+        const voiceMuted = (item as { voiceMuted?: unknown }).voiceMuted === true;
         seen.add(lc);
-        contacts.set(name, newContact(name, genitive, dative, bearer));
+        const nc = newContact(name, genitive, dative, bearer);
+        nc.voiceMuted = voiceMuted;
+        contacts.set(name, nc);
     }
 }
 
@@ -1366,6 +1624,7 @@ function saveContacts(): void {
             genitive: c.genitive,
             dative: c.dative,
             bearer: c.bearer,
+            voiceMuted: c.voiceMuted === true ? true : undefined,
         }));
         localStorage.setItem(contactsKey(), JSON.stringify(list));
     } catch {
@@ -1622,6 +1881,18 @@ const STYLE_CSS =
     ".arkszept-mc-status{display:flex;align-items:baseline;gap:0.4rem;flex-wrap:wrap;font-size:11px;color:var(--arkszept-dim);margin-top:0.15rem;}" +
     ".arkszept-mc-toggle{background:none;border:none;color:var(--arkszept-accent);cursor:pointer;font-size:11px;padding:0 0.2rem;min-height:1.25rem;}" +
     ".arkszept-mc-row{font-size:11px;color:var(--arkszept-dim);padding-left:0.5rem;}" +
+    // U4b: VoS - wskaznik nagrywania + podglad glosowki + replay
+    ".arkszept-rec{display:inline-flex;align-items:center;gap:0.3rem;color:var(--arkszept-danger);font-size:11px;}" +
+    ".arkszept-rec-dot{width:0.5rem;height:0.5rem;border-radius:50%;background:var(--arkszept-danger);animation:arkszept-rec-pulse 1s infinite;}" +
+    "@keyframes arkszept-rec-pulse{50%{opacity:0.35;}}" +
+    ".arkszept-vos-preview{display:flex;flex-direction:column;gap:0.5rem;padding:0.5rem;}" +
+    ".arkszept-vos-meta{color:var(--arkszept-dim);font-size:12px;}" +
+    ".arkszept-vos-caplabel{display:flex;align-items:center;gap:0.4rem;font-size:12px;color:var(--arkszept-text);}" +
+    ".arkszept-vos-caption{flex:1;background:var(--arkszept-surface);color:var(--arkszept-text);border:1px solid var(--arkszept-surface-2);border-radius:0.3rem;padding:0.25rem 0.4rem;}" +
+    ".arkszept-vos-capcount{font-size:11px;color:var(--arkszept-dim);}" +
+    ".arkszept-vos-recipients{font-size:12px;color:var(--arkszept-dim);}" +
+    ".arkszept-vos-skipped{font-size:11px;color:var(--arkszept-danger);}" +
+    ".arkszept-vos-replay{background:none;border:none;color:var(--arkszept-accent);cursor:pointer;font-size:11px;padding:0 0.2rem;min-height:1.25rem;}" +
     ".arkszept-line-counter{color:var(--arkszept-text-dim);}" +
     // kontrasty tokenow na tle bg (meta-wiersz lezy na roocie = bg):
     // dim 6.9, accent 6.9, danger 4.57 - wszystkie >= 4.5 (guard F3a)
@@ -2092,6 +2363,13 @@ function renderHistory(): void {
         ui.history.appendChild(ui.newBelow);
         return;
     }
+    if (c && vosPreview) {
+        // U4b: podglad glosowki podmienia strefe historii (wzorzec TTL)
+        renderVosPreview();
+        ui.history.appendChild(ui.newBelow);
+        ui.history.scrollTop = 0;
+        return;
+    }
     if (c && ttlMenuOpen) {
         renderTtlView(c);
         ui.history.appendChild(ui.newBelow);
@@ -2258,6 +2536,14 @@ function renderHistory(): void {
             // U3 (pkt 6): zwijany wiersz statusu multicast per odbiorca
             if (e.dir === "out" && e.recipients) {
                 msg.appendChild(buildMcStatus(e));
+            }
+            // U4b (pkt. 16.7): replay glosowki w ramach sesji (RAM-only)
+            if (e.voice && (e.dir === "in" || e.dir === "out")) {
+                const rep = makeButton("arkszept-vos-replay", "Odtwórz ponownie", "Odtwórz głosówkę jeszcze raz");
+                rep.addEventListener("click", () => {
+                    vosEnqueue(c, e, true); // reczny replay omija cap kolejki
+                });
+                msg.appendChild(rep);
             }
             ui.history.appendChild(msg);
         }
@@ -2842,6 +3128,29 @@ function renderMenu(): void {
                 enterInline("confirmDelete");
             })
         );
+        // U4b (pkt. 16.7 pkt 7): wyciszenie glosu per kontakt - lokalne,
+        // nie rusza parowania; wyciszone glosowki nie graja, replay zostaje.
+        // Glos wymaga parowania, wiec pozycja tylko u sparowanego
+        if (paired) {
+            menu.appendChild(
+                menuItem(
+                    c.voiceMuted ? "Odcisz głos" : "Wycisz głos",
+                    c.voiceMuted
+                        ? "Przywróć auto-odtwarzanie głosówek od tego kontaktu"
+                        : "Wycisz auto-odtwarzanie głosówek od tego kontaktu (wpis i replay zostają)",
+                    "",
+                    () => {
+                        c.voiceMuted = !c.voiceMuted;
+                        saveContacts();
+                        closeMenu();
+                        setStatus(
+                            c.voiceMuted ? "Wyciszono głos od " + c.name : "Odciszono głos od " + c.name,
+                            "info"
+                        );
+                    }
+                )
+            );
+        }
         if (paired || c.desync) {
             const sep = document.createElement("div");
             sep.className = "arkszept-menu-sep";
@@ -2909,6 +3218,7 @@ function openTtlView(): void {
     menuOpen = false;
     pickerOpen = false; // U3: widok TTL zamyka picker odbiorcow
     renderPicker();
+    vosAbort(); // U4b: widok TTL porzuca podglad/nagrywanie glosowki
     ttlMenuOpen = true;
     renderHistory();
 }
@@ -3233,6 +3543,8 @@ function switchTo(name: string, openConversation = false): void {
     pickerOpen = false;
     mcMode = "current";
     mcPicked = new Set<string>();
+    // U4b: podglad/nagrywanie glosowki porzucane przy przelaczeniu rozmowy
+    vosAbort();
     activeContactName = name;
     if (openConversation && !twoPane) singlePaneView = "conversation";
     if (!ui) return;
@@ -3390,17 +3702,28 @@ function renderComposerMeta(): void {
             : "Szacunkowa liczba linii przekazu telepatycznego";
 }
 
-// U4a (spec 16.4): caps gate kontrolki VoS - kontrolka zawsze disabled
-// w tej fali (nagrywanie = U4b), ale POWOD zalezy od caps peera
+// U4b (spec 16.4): caps gate kontrolki VoS - odblokowana dla sparowanego
+// peera z caps bit0; disabled Z POWODEM w pozostalych stanach
 function renderMicGate(): void {
     if (!ui) return;
     const c = activeContact();
     const paired = !!(c && c.machine.state === "sparowany" && c.machine.session.active);
+    const capsOk = !!(c && (c.machine.peerCaps & 1) !== 0);
+    if (vosRecording) {
+        ui.micBtn.disabled = false;
+        ui.micBtn.title = "Zatrzymaj nagrywanie";
+        ui.micBtn.classList.add("arkszept-tool-active");
+        return;
+    }
+    ui.micBtn.classList.remove("arkszept-tool-active");
+    ui.micBtn.disabled = !paired || !capsOk || busy || !!(c && !c.encryptOut);
     ui.micBtn.title = !paired
         ? "Głosówki (VoS) — sparuj najpierw"
-        : (c.machine.peerCaps & 1) === 0
+        : !capsOk
           ? "Rozmówca ma starszą wersję pluginu bez głosu — sparujcie się ponownie po aktualizacji"
-          : "Głosówki (VoS) — w przygotowaniu, dojdą w fali U4b";
+          : c && !c.encryptOut
+            ? "Głosówki wymagają szyfrowania — włącz „Szyfruj szepty”"
+            : "Nagraj głosówkę (VoS)";
 }
 
 // ---------------------------------------------------------------------------
@@ -3646,6 +3969,7 @@ function openSettingsView(): void {
     pendingConfirm = null;
     pickerOpen = false; // U3: widok Ustawien zamyka picker odbiorcow
     renderPicker();
+    vosAbort(); // U4b: widok Ustawien porzuca podglad/nagrywanie glosowki
     settingsOpen = true;
     if (!twoPane) singlePaneView = "conversation";
     renderPaneVisibility();
@@ -4071,6 +4395,7 @@ async function runWipe(): Promise<void> {
     if (!gateForms(c, bearerOf(c), "wyczyszczenie rozmowy")) return;
 
     c.history = [];
+    vosPurgeContact(c.name); // U4b: wipe obejmuje glos (16.7)
     c.unseenCount = 0;
     if (isWindowOpen() && ui) {
         renderHistory();
@@ -4293,6 +4618,16 @@ async function sendText(): Promise<void> {
 // U3: multicast (UI-v3 pkt 6, 7.2)
 // ---------------------------------------------------------------------------
 
+// ramka wewnetrzna tekstu (wspolna dla nog): TEXT albo TEXT_TIMED
+function mcTextInner(m: string, ttlSec: number | null): Uint8Array {
+    if (ttlSec !== null) return buildTextTimedInner(ttlSec, m);
+    const body = new TextEncoder().encode(m);
+    const inner = new Uint8Array(1 + body.length);
+    inner[0] = INNER2_TEXT;
+    inner.set(body, 1);
+    return inner;
+}
+
 // Agregat stanu dymka multicast z nog per odbiorca: dowolna pending ->
 // pending; wszystkie delivered -> delivered; inaczej failed (czesciowo
 // albo w calosci niedostarczona)
@@ -4308,28 +4643,19 @@ function mcAggregate(entry: HistoryEntry): void {
 // (forceBearer - multicast zakazany na telepatii) + sledzenie echa.
 // Promise rozstrzyga sie dopiero na echcie / bledzie gry / timeoutcie,
 // co serializuje kolejke (atrybucja bledow wymaga jednej nogi w locie).
+// U4b: inner przekazane z zewnatrz (tekst wspolny / glos per wariant).
 function sendMulticastLeg(
     host: Contact,
     rc: Contact,
     entry: HistoryEntry,
     leg: McLeg,
-    m: string,
-    ttlSec: number | null
+    inner: Uint8Array
 ): Promise<void> {
     return new Promise((resolve) => {
         void (async () => {
             if (!apiRef) {
                 resolve();
                 return;
-            }
-            const body = new TextEncoder().encode(m);
-            let inner: Uint8Array;
-            if (ttlSec !== null) {
-                inner = buildTextTimedInner(ttlSec, m);
-            } else {
-                inner = new Uint8Array(1 + body.length);
-                inner[0] = INNER2_TEXT;
-                inner.set(body, 1);
             }
             let sealed: { ok: true; frame: Uint8Array } | { ok: false; reason: string };
             try {
@@ -4457,7 +4783,7 @@ async function sendMulticast(host: Contact, m: string): Promise<void> {
             failed.push({ name: leg.name, reason: leg.reason });
             continue;
         }
-        await sendMulticastLeg(host, rc, entry, leg, m, ttlSec);
+        await sendMulticastLeg(host, rc, entry, leg, mcTextInner(m, ttlSec));
         if (leg.status === "failed") failed.push({ name: leg.name, reason: leg.reason || "niedoręczono" });
     }
     mcAggregate(entry);
@@ -4468,6 +4794,427 @@ async function sendMulticast(host: Contact, m: string): Promise<void> {
         parts.push("Niedoręczono: " + failed.map((s) => s.name + " (" + s.reason + ")").join(", "));
     setStatus(parts.join(" · "), parts.length ? "error" : "info");
     if (isWindowOpen() && ui && activeContactName === host.name) renderHistory();
+}
+
+// ---------------------------------------------------------------------------
+// U4b: VoS — nagrywanie, podglad, odtwarzanie (spec pkt. 16, UI-v3 pkt 7-8)
+// ---------------------------------------------------------------------------
+
+let vosRecording: { tickTimer: number; stopTimer: number; startedAt: number } | null = null;
+let vosPreview: {
+    pcm: Int16Array;
+    durationMs: number;
+    webm: Uint8Array | null;
+    caption: string;
+} | null = null;
+// kolejka odtwarzania sekwencyjna, cap 4 (anty-spam, pkt. 16.7 pkt 4)
+const vosQueue: { c: Contact; e: HistoryEntry }[] = [];
+let vosPlaying = false;
+const VOS_QUEUE_CAP = 4;
+
+function voiceLabelText(durationMs: number, caption: string): string {
+    const sec = (durationMs / 1000).toFixed(1).replace(".", ",");
+    return "głosówka (" + sec + " s)" + (caption ? " — " + caption : "");
+}
+
+// odbiorcy glosowki: jak w U3 (biezacy kontakt albo Wybrani), ale tylko
+// sparowani; noga glosu zawsze szyfrowana (encryptOut OFF pomija z powodem)
+function mcVoiceTargets(c: Contact): { targets: Contact[]; skipped: { name: string; reason: string }[] } {
+    const skipped: { name: string; reason: string }[] = [];
+    let targets: Contact[];
+    if (mcMode === "picked" && bearerOf(c) === "szept") {
+        targets = mcSortedContacts().filter((k) => mcPicked.has(k.name));
+        targets = targets.filter((k) => {
+            if (!isPaired(k)) {
+                skipped.push({ name: k.name, reason: "niesparowany" });
+                return false;
+            }
+            return true;
+        });
+    } else {
+        targets = [c];
+    }
+    targets = targets.filter((k) => {
+        if (!k.encryptOut) {
+            skipped.push({ name: k.name, reason: "szyfrowanie wyłączone (kontakt)" });
+            return false;
+        }
+        return true;
+    });
+    return { targets, skipped };
+}
+
+async function startVosRecording(): Promise<void> {
+    if (!apiRef || !ui || vosRecording || vosPreview) return;
+    const c = activeContact();
+    if (!c) return;
+    if (!c.encryptOut) {
+        setStatus("Głosówki wymagają szyfrowania — włącz „Szyfruj szepty”", "error");
+        return;
+    }
+    try {
+        await vos.start();
+    } catch (err) {
+        console.error("arkszept vos start error:", err);
+        setStatus("Brak dostępu do mikrofonu — sprawdź uprawnienia przeglądarki", "error");
+        return;
+    }
+    const startedAt = Date.now();
+    const tickTimer = window.setInterval(() => {
+        if (!ui || !vosRecording) return;
+        const el = ui.root.querySelector(".arkszept-rec-time");
+        if (el) {
+            const s = Math.floor((Date.now() - startedAt) / 1000);
+            el.textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+        }
+    }, 500);
+    // V2: twardy stop 10 s z auto-podgladem
+    const stopTimer = window.setTimeout(() => {
+        void finishVosRecording();
+    }, VOICE_HARD_STOP_MS);
+    vosRecording = { tickTimer, stopTimer, startedAt };
+    renderVosRecIndicator();
+    setStatus("Nagrywanie… kliknij 🎤 ponownie, aby zakończyć (max 10 s)", "info");
+    updateControlsEnabled();
+}
+
+async function finishVosRecording(): Promise<void> {
+    if (!vosRecording) return;
+    window.clearInterval(vosRecording.tickTimer);
+    window.clearTimeout(vosRecording.stopTimer);
+    vosRecording = null;
+    let res: VosStopResult;
+    try {
+        res = await vos.stop();
+    } catch (err) {
+        console.error("arkszept vos stop error:", err);
+        setStatus("Błąd nagrywania", "error");
+        renderVosRecIndicator();
+        return;
+    }
+    renderVosRecIndicator();
+    const trimmed = trimSilence(res.pcm, res.sampleRate);
+    if (trimmed.durationMs < 1) {
+        setStatus("Za cicho — nic nie nagrano", "info");
+        return;
+    }
+    vosPreview = {
+        pcm: trimmed.pcm,
+        durationMs: Math.min(trimmed.durationMs, VOICE_HARD_STOP_MS),
+        webm: res.webm,
+        caption: "",
+    };
+    settingsOpen = false;
+    helpOpen = false;
+    ttlMenuOpen = false;
+    sasViewOpen = false;
+    pickerOpen = false;
+    renderPicker();
+    renderHistory();
+    setStatus("");
+    updateControlsEnabled();
+}
+
+function renderVosRecIndicator(): void {
+    if (!ui) return;
+    const el = ui.root.querySelector(".arkszept-rec");
+    if (!el) return;
+    el.classList.toggle("arkszept-hidden", !vosRecording);
+}
+
+// warianty kodeka dla biezacego podgladu (caption wchodzi do budzetu,
+// wiec przeliczane przy kazdej edycji)
+function vosPreviewPlan(): ReturnType<typeof planMulticastVariants> & { targets: Contact[] } {
+    const c = activeContact();
+    const { targets, skipped } = c
+        ? mcVoiceTargets(c)
+        : { targets: [] as Contact[], skipped: [] as { name: string; reason: string }[] };
+    const capLen = new TextEncoder().encode(vosPreview ? vosPreview.caption : "").length;
+    const plan = planMulticastVariants({
+        durationMs: vosPreview ? vosPreview.durationMs : 0,
+        captionLen: capLen,
+        webmBytes: vosPreview && vosPreview.webm ? vosPreview.webm.length : null,
+        recipients: targets.map((t) => ({ name: t.name, caps: t.machine.peerCaps })),
+    });
+    return { ...plan, skipped: [...skipped, ...plan.skipped], targets };
+}
+
+// odsłuch ZDEKODOWANEGO bitstreamu (slyszysz to, co uslyszy odbiorca)
+async function vosPreviewPlay(codecId: number): Promise<void> {
+    if (!vosPreview) return;
+    try {
+        if (codecId === 4) {
+            if (vosPreview.webm) await vos.playWebm(vosPreview.webm);
+        } else {
+            const bits = await vos.encodeCodec2(vosPreview.pcm, codecId);
+            const pcm = await vos.decodeCodec2(bits, codecId);
+            await vos.playPcm(pcm, 8000);
+        }
+    } catch (err) {
+        console.error("arkszept vos preview play error:", err);
+        setStatus("Błąd odtwarzania podglądu", "error");
+    }
+}
+
+async function sendVosPreview(): Promise<void> {
+    if (!apiRef || !ui || !vosPreview) return;
+    const host = activeContact();
+    if (!host) return;
+    const plan = vosPreviewPlan();
+    if (plan.variants.length === 0) {
+        setStatus("Zaznacz co najmniej jednego odbiorcę z VoS", "error");
+        return;
+    }
+    const capBytes = new TextEncoder().encode(vosPreview.caption);
+    const caption = vosPreview.caption;
+    const durationMs = vosPreview.durationMs;
+
+    // enkodowanie per wariant (co najwyzej dwa - decyzja 26)
+    const bitsByCodec = new Map<number, Uint8Array>();
+    try {
+        for (const v of plan.variants) {
+            if (v.codecId === 4) {
+                if (vosPreview.webm) bitsByCodec.set(4, vosPreview.webm);
+            } else {
+                bitsByCodec.set(v.codecId, await vos.encodeCodec2(vosPreview.pcm, v.codecId));
+            }
+        }
+    } catch (err) {
+        console.error("arkszept vos encode error:", err);
+        setStatus("Błąd enkodowania głosu", "error");
+        return;
+    }
+
+    // jeden dymek w aktywnej rozmowie; nogi szeregowo (jak U3)
+    const legsAll: { rc: Contact; leg: McLeg; codecId: number }[] = [];
+    for (const v of plan.variants) {
+        for (const name of v.names) {
+            const rc = contacts.get(name);
+            if (rc) legsAll.push({ rc, leg: { name, status: "pending" }, codecId: v.codecId });
+        }
+    }
+    const firstBits = bitsByCodec.get(legsAll[0].codecId) as Uint8Array;
+    const entry: HistoryEntry = {
+        ts: Date.now(),
+        dir: "out",
+        text: voiceLabelText(durationMs, caption),
+        status: "pending",
+        voice: { codecId: legsAll[0].codecId, durationMs, caption, bitstream: firstBits },
+    };
+    if (legsAll.length > 1) entry.recipients = legsAll.map((l) => l.leg);
+    pushCapped(host.history, entry, HISTORY_CAP);
+    host.unseenCount = 0;
+    vosPreview = null;
+    if (isWindowOpen() && ui) {
+        renderHistory();
+        scrollHistoryToBottom();
+        renderBackBadge();
+        renderNewBelow();
+        renderContactList();
+    }
+
+    const failed: { name: string; reason: string }[] = [];
+    for (const { rc, leg, codecId } of legsAll) {
+        const bits = bitsByCodec.get(codecId);
+        if (!bits) {
+            leg.status = "failed";
+            leg.reason = "brak bitstreamu";
+            mcAggregate(entry);
+            failed.push({ name: leg.name, reason: leg.reason });
+            continue;
+        }
+        if (!gateForms(rc, bearerOf(rc) === "telepatia" && legsAll.length === 1 ? "telepatia" : "szept", "wysyłka głosówki")) {
+            leg.status = "failed";
+            leg.reason = "zła forma";
+            mcAggregate(entry);
+            failed.push({ name: leg.name, reason: leg.reason });
+            continue;
+        }
+        const inner = buildVoiceInner(codecId, durationMs, capBytes, bits);
+        await sendMulticastLeg(host, rc, entry, leg, inner);
+        if (leg.status === "failed") failed.push({ name: leg.name, reason: leg.reason || "niedoręczono" });
+    }
+    if (entry.recipients) mcAggregate(entry);
+    else entry.status = legsAll[0].leg.status;
+    const parts: string[] = [];
+    if (plan.skipped.length)
+        parts.push("Pominięto: " + plan.skipped.map((s) => s.name + " (" + s.reason + ")").join(", "));
+    if (failed.length)
+        parts.push("Niedoręczono: " + failed.map((s) => s.name + " (" + s.reason + ")").join(", "));
+    setStatus(parts.join(" · "), parts.length ? "error" : "info");
+    if (isWindowOpen() && ui && activeContactName === host.name) renderHistory();
+}
+
+function cancelVosPreview(): void {
+    vosPreview = null;
+    renderHistory();
+    setStatus("Głosówka anulowana", "info");
+}
+
+// podglad glosowki (UI-v3 pkt 8): odtwarzacz zdekodowanego bitstreamu,
+// caption z licznikiem bajtow, jakosc, lista odbiorcow, Wyslij/Anuluj
+function renderVosPreview(): void {
+    if (!ui || !vosPreview) return;
+    const plan = vosPreviewPlan();
+    const view = document.createElement("div");
+    view.className = "arkszept-vos-preview";
+
+    const h = document.createElement("h3");
+    h.textContent = "Głosówka — podgląd";
+    view.appendChild(h);
+
+    const sec = (vosPreview.durationMs / 1000).toFixed(1).replace(".", ",");
+    const meta = document.createElement("div");
+    meta.className = "arkszept-vos-meta";
+    const qualities = plan.variants.map((v) => CODEC_LABELS[v.codecId] || "?");
+    meta.textContent =
+        sec + " s · jakość: " + (qualities.length ? [...new Set(qualities)].join(" + ") : "—");
+    view.appendChild(meta);
+
+    // odslych per wariant (przy rozszczepieniu multicastu oba, 16.6 pkt 6)
+    for (const v of plan.variants) {
+        const codecName = v.codecId === 4 ? "Opus" : "Codec2";
+        const play = makeButton(
+            "arkszept-btn arkszept-vos-play",
+            plan.variants.length > 1 ? "Odtwórz (" + codecName + ")" : "Odtwórz",
+            "Odsłuch zdekodowanego bitstreamu — dokładnie to usłyszy odbiorca"
+        );
+        play.addEventListener("click", () => {
+            void vosPreviewPlay(v.codecId);
+        });
+        view.appendChild(play);
+    }
+
+    const capLabel = document.createElement("label");
+    capLabel.className = "arkszept-vos-caplabel";
+    capLabel.textContent = "Podpis (opcjonalny):";
+    const capInput = document.createElement("input");
+    capInput.className = "arkszept-vos-caption";
+    capInput.value = vosPreview.caption;
+    capInput.placeholder = "np. atakujemy o świcie";
+    const capCount = document.createElement("span");
+    capCount.className = "arkszept-vos-capcount";
+    const updateCapCount = () => {
+        const bytes = new TextEncoder().encode(capInput.value).length;
+        capCount.textContent = bytes + "/100 B";
+        capCount.classList.toggle("arkszept-danger-text", bytes > 100);
+    };
+    updateCapCount();
+    capInput.addEventListener("input", () => {
+        if (vosPreview) vosPreview.caption = capInput.value;
+        updateCapCount();
+        renderHistory(); // przeliczenie wariantow (caption je budzet)
+    });
+    capLabel.appendChild(capInput);
+    capLabel.appendChild(capCount);
+    view.appendChild(capLabel);
+
+    const rec = document.createElement("div");
+    rec.className = "arkszept-vos-recipients";
+    const names = plan.variants.map((v) => v.names.join(", ")).join(", ");
+    rec.textContent = "Do: " + (names || "—");
+    view.appendChild(rec);
+    if (plan.skipped.length) {
+        const sk = document.createElement("div");
+        sk.className = "arkszept-vos-skipped";
+        sk.textContent =
+            "Pominięto: " + plan.skipped.map((s) => s.name + " (" + s.reason + ")").join(", ");
+        view.appendChild(sk);
+    }
+
+    const row = document.createElement("div");
+    row.className = "arkszept-row";
+    const send = makeButton("arkszept-btn arkszept-vos-send", "Wyślij", "Wyślij głosówkę do wskazanych odbiorców");
+    send.disabled = new TextEncoder().encode(vosPreview.caption).length > 100 || plan.variants.length === 0;
+    send.addEventListener("click", () => {
+        void sendVosPreview();
+    });
+    const cancel = makeButton("arkszept-btn arkszept-vos-cancel", "Anuluj", "Porzuć nagranie");
+    cancel.addEventListener("click", () => cancelVosPreview());
+    row.appendChild(send);
+    row.appendChild(cancel);
+    view.appendChild(row);
+
+    ui.history.appendChild(view);
+}
+
+// ---------------------------------------------------------------------------
+// U4b: odtwarzanie glosowek (pkt. 16.7)
+// ---------------------------------------------------------------------------
+
+async function vosPlayEntry(e: HistoryEntry): Promise<void> {
+    if (!e.voice) return;
+    try {
+        if (e.voice.codecId === 4) {
+            await vos.playWebm(e.voice.bitstream);
+        } else {
+            const pcm = await vos.decodeCodec2(e.voice.bitstream, e.voice.codecId);
+            await vos.playPcm(pcm, 8000);
+        }
+    } catch (err) {
+        console.error("arkszept vos play error:", err);
+        setStatus("Błąd odtwarzania głosówki", "error");
+    }
+}
+
+async function vosPump(): Promise<void> {
+    if (vosPlaying) return;
+    const next = vosQueue.shift();
+    if (!next) return;
+    vosPlaying = true;
+    try {
+        await vosPlayEntry(next.e);
+    } finally {
+        vosPlaying = false;
+    }
+    void vosPump();
+}
+
+// autoplay: toggle w ustawieniach (domyslnie ON) + wyciszenie per kontakt;
+// ponad cap 4 -> odrzut z wpisem (anty-spam); replay reczny omija cap
+function vosEnqueue(c: Contact, e: HistoryEntry, manual: boolean): void {
+    if (manual) {
+        vosQueue.push({ c, e });
+        void vosPump();
+        return;
+    }
+    if (c.voiceMuted) return;
+    if (!loadVoiceAutoplay()) return;
+    // cap 4 liczy grajaca + czekajace (anty-spam od sparowanego kontaktu)
+    if (vosQueue.length + (vosPlaying ? 1 : 0) >= VOS_QUEUE_CAP) {
+        appendHistory(c, {
+            ts: Date.now(),
+            dir: "info",
+            kind: "info",
+            text: "głosówka pominięta — kolejka odtwarzania pełna (cap 4)",
+        });
+        return;
+    }
+    vosQueue.push({ c, e });
+    void vosPump();
+}
+
+// wipe obejmuje glos (korekta 2026-09-19): wpisy z historii znikaja jak
+// kazde inne + kolejka odtwarzania kontaktu czyszczona natychmiast
+function vosPurgeContact(name: string): void {
+    for (let i = vosQueue.length - 1; i >= 0; i--) {
+        if (vosQueue[i].c.name === name) vosQueue.splice(i, 1);
+    }
+}
+
+// porzucenie nagrywania/podgladu bez wysylki (przelaczenie rozmowy,
+// otwarcie innego widoku modalnego)
+function vosAbort(): void {
+    if (vosRecording) {
+        window.clearInterval(vosRecording.tickTimer);
+        window.clearTimeout(vosRecording.stopTimer);
+        vosRecording = null;
+        void vos.stop().catch(() => undefined);
+        renderVosRecIndicator();
+    }
+    if (vosPreview) {
+        vosPreview = null;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -4486,12 +5233,15 @@ function buildComposerTools(): {
     const host = document.createElement("div");
     host.className = "arkszept-composer-tools";
 
-    // U4a: nagrywanie dojdzie w U4b - kontrolka disabled Z POWODEM wg caps
-    // peera (spec 16.4): renderMicGate liczy tooltip ze stanu parowania
+    // U4b: nagrywanie VoS - klik start/stop; dostepnosc wg caps peera
+    // (spec 16.4): renderMicGate liczy stan i tooltip
     const micBtn = makeButton("arkszept-tool-btn arkszept-tool-mic", "", "Głosówki (VoS)");
     micBtn.innerHTML = swIcon("mic");
-    micBtn.setAttribute("aria-label", "Głosówka (w przygotowaniu)");
-    micBtn.disabled = true;
+    micBtn.setAttribute("aria-label", "Nagraj głosówkę");
+    micBtn.addEventListener("click", () => {
+        if (vosRecording) void finishVosRecording();
+        else void startVosRecording();
+    });
 
     const imgBtn = makeButton("arkszept-tool-btn arkszept-tool-img", "", "Obrazy (IoS) — w przygotowaniu, dojdą w fali U5");
     imgBtn.innerHTML = swIcon("image");
@@ -4677,6 +5427,17 @@ function buildContent(): HTMLElement {
     const doBtn = makeButton("arkszept-do-btn", "Do: —", "Odbiorcy — kliknij, aby zmienić");
     doBtn.addEventListener("click", () => togglePicker());
     metaRow.appendChild(doBtn);
+    // U4b: wskaznik nagrywania przy textarei (czerwona kropka + czas, pkt 7)
+    const recInd = document.createElement("span");
+    recInd.className = "arkszept-rec arkszept-hidden";
+    const recDot = document.createElement("span");
+    recDot.className = "arkszept-rec-dot";
+    recInd.appendChild(recDot);
+    const recTime = document.createElement("span");
+    recTime.className = "arkszept-rec-time";
+    recTime.textContent = "0:00";
+    recInd.appendChild(recTime);
+    metaRow.appendChild(recInd);
     const pickerHost = document.createElement("div");
     pickerHost.className = "arkszept-picker-host";
 

@@ -17,7 +17,19 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FILES = ["THIRD-PARTY-NOTICES.md", "index.ts", "plugin.json", "wire.js"]  # stala kolejnosc, alfabetyczna
+# stala kolejnosc, alfabetyczna; U4b: moduly VoS (kodeki WASM jako base64
+# w vos_wasm.js - bundler Dargoth obsluguje tylko ts/js/json)
+FILES = [
+    "THIRD-PARTY-NOTICES.md",
+    "arkszept_codec2.js",
+    "arkszept_opus.js",
+    "index.ts",
+    "plugin.json",
+    "vos.js",
+    "vos_wasm.js",
+    "webm.js",
+    "wire.js",
+]
 FIXED_DATE = (2026, 8, 21, 12, 0, 0)
 OUT_DIR = ROOT / "dist"
 OUT_FILE = OUT_DIR / "arkszept.zip"
