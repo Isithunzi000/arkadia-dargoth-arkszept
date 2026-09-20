@@ -498,6 +498,9 @@ załączaniu obrazu.
 typ(1) = 0x04
 format(1)              — 0=webp, 1=jpeg, 2=png, 3=avif; 128+ zarezerwowane
 width(2 LE), height(2 LE)
+ttl_flag(1)            — 0/1 (korekta z fali U5, 2026-09-20: ramka nie miała
+                         pola czasu, a pkt. 15.6 każe stosować TTL jak tekst)
+[ttl_sec(4 BE)]        — tylko gdy ttl_flag = 1
 caption_len(1)         — 0 = brak podpisu
 caption(caption_len B, UTF-8, ≤100 B)
 image_bytes(reszta)
@@ -510,10 +513,10 @@ Pomiary na prawdziwym screenshocie klienta Arkadii z telefonu
 linia 2335 B (pkt. 4). Narzut liczony **raz na wiadomość** (korekta
 v1.1 — wcześniejszy szkic błędnie mnożył tag GCM × linia i pomijał
 nagłówek MSG): ramka MSG [typ 1 B + licznik 8 B] + tag GCM 16 B +
-nagłówek IMAGE 7 B = **32 B**, niezależnie od liczby linii. **Twardy
-budżet: 6 linii = 13 978 B (~14,0 KB)** (cap linii — decyzja ownera
-2026-09-18; pojemność przeliczona 2026-09-19 po wzroście CHUNK_SIZE
-do 3736).
+nagłówek IMAGE 8 B (z ttl_flag, korekta U5) = **33 B**, niezależnie od
+liczby linii. **Twardy budżet: 6 linii = 13 977 B (~14,0 KB)** (cap
+linii — decyzja ownera 2026-09-18; pojemność przeliczona 2026-09-19 po
+wzroście CHUNK_SIZE do 3736, korekta −1 B przy rozszerzeniu TTL z U5).
 
 Budżety per liczba linii (N × 2335 B − 32 B narzutu; budżet obejmuje
 caption + image_bytes):
