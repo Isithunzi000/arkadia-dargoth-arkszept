@@ -35,8 +35,8 @@ import {
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "2.6.2";
-const PLUGIN_BUILD_DATE = "19-09-2026";
+const PLUGIN_VERSION = "2.7.0";
+const PLUGIN_BUILD_DATE = "20-09-2026";
 
 const TAG = "arkszept";
 const POPUP_ID = "arkszept";
@@ -107,6 +107,13 @@ type Bearer = "szept" | "telepatia";
 // drutem) i odbioru (partCount > cap = ignor + notka).
 const TELEPATHY_MAX_LINES = 2;
 
+// U1 (UI-v3 pkt 2): prog auto-doboru layoutu - szerokosc wewnetrzna roota
+const TWO_PANE_MIN_PX = 640;
+// U1 (UI-v3 pkt 3/10): paleta awatarow wylacznie z tokenow UI-v2
+// (accent/ok/dim/text) - kazda para z tlem surface-2 trzyma kontrast
+// >= 4.5:1 (zmierzone: 6.18 / 6.68 / 5.69 / 12.19; danger 3.77 odrzucony)
+const AVATAR_COLORS = ["#d99a4e", "#6fbf73", "#9aa0ab", "#e6e8ec"];
+
 type HistoryEntry = {
     ts: number;
     dir: Direction;
@@ -171,8 +178,13 @@ type InlineMode = null | "add" | "edit" | "confirmDelete";
 
 type UiRefs = {
     root: HTMLElement;
-    unreadLead: HTMLElement;
-    select: HTMLSelectElement;
+    listPane: HTMLElement;
+    convPane: HTMLElement;
+    contactList: HTMLElement;
+    search: HTMLInputElement;
+    backBtn: HTMLButtonElement;
+    backBadge: HTMLElement;
+    convName: HTMLElement;
     shieldBtn: HTMLButtonElement;
     menuBtn: HTMLButtonElement;
     contactInlineHost: HTMLElement;
@@ -204,6 +216,12 @@ let apiRef: PluginApi | null = null;
 let popup: PopupHandle = null;
 let menuHandle: MenuHandle = null;
 let aliasId: string | null = null;
+
+// U1 (UI-v3 pkt 2/9): stan layoutu i nawigacji jednopanelowej - RAM per
+// okno; ResizeObserver koryguje twoPane na zywo z szerokosci roota
+let twoPane = true; // domyslnie desktop; RO przestawi przy pierwszym pomiarze
+let singlePaneView: "list" | "conversation" = "list";
+let listSearch = "";
 
 const contacts = new Map<string, Contact>();
 // skladanie fragmentow - czysta maszyna stanu z wire.js; onComplete dopiety nizej
@@ -800,7 +818,7 @@ function deleteIncoming(contact: Contact, counters: number[]): void {
         renderHistory();
     }
     if (isWindowOpen() && ui) {
-        renderUnreadLead();
+        renderBackBadge();
         renderNewBelow();
     }
 }
@@ -1344,6 +1362,9 @@ const ARKSZEPT_ICON_PATHS: Record<string, string> = {
     "arrow-back": '<path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/>',
     "check": '<path d="M4 12l5 5L20 6"/>',
     "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>',
+    // U1: mini-ikona nosnika telepatia na liscie kontaktow (UI-v3 pkt 3)
+    "telepathy":
+        '<circle cx="12" cy="13" r="4"/><path d="M12 17v3"/><path d="M5 7c2-2.2 4.3-3.2 7-3.2"/><path d="M19 7c-2-2.2-4.3-3.2-7-3.2"/>',
     "star": '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9 6.6 19.8l1.1-6.1L3.2 9.4l6.1-.8z"/>',
 };
 
@@ -1394,12 +1415,40 @@ const STYLE_CSS =
     ".arkszept-row{display:flex;align-items:center;gap:0.4rem;}" +
     ".arkszept-row-spread{display:flex;align-items:center;justify-content:space-between;gap:0.4rem;}" +
     ".arkszept-grow{flex:1;min-width:0;}" +
-    ".arkszept-input,.arkszept-select,.arkszept-textarea{padding:0.3rem 0.5rem;border:1px solid var(--arkszept-border);border-radius:0.25rem;background-color:var(--arkszept-surface);color:var(--arkszept-text);font-size:13px;}" +
+    ".arkszept-input,.arkszept-search,.arkszept-textarea{padding:0.3rem 0.5rem;border:1px solid var(--arkszept-border);border-radius:0.25rem;background-color:var(--arkszept-surface);color:var(--arkszept-text);font-size:13px;}" +
     ".arkszept-input::placeholder,.arkszept-textarea::placeholder{color:var(--arkszept-text-dim);}" +
-    ".arkszept-input:focus,.arkszept-select:focus,.arkszept-textarea:focus{border-color:var(--arkszept-accent);outline:none;}" +
-    ".arkszept-select option{background-color:var(--arkszept-surface);color:var(--arkszept-text);}" +
-    // F12: select paska na 28 px jak reszta kontrolek (budzet pikseli)
-    ".arkszept-select{height:28px;box-sizing:border-box;}" +
+    ".arkszept-input:focus,.arkszept-search:focus,.arkszept-textarea:focus{border-color:var(--arkszept-accent);outline:none;}" +
+    // U1: dwupanelowy layout z auto-doborem (UI-v3 pkt 2); .arkszept-body
+    // musi nadpisac regule .arkszept-root>*{flex:0 0 auto}
+    ".arkszept-body{display:flex;flex:1 1 auto;min-height:0;min-width:0;gap:0.4rem;}" +
+    ".arkszept-root>.arkszept-body{flex:1 1 auto;min-height:0;}" +
+    ".arkszept-list-pane{display:flex;flex-direction:column;gap:0.4rem;min-height:0;min-width:0;}" +
+    ".arkszept-two-pane .arkszept-list-pane{flex:0 0 13.5rem;border-right:1px solid var(--arkszept-border);padding-right:0.4rem;}" +
+    ".arkszept-root:not(.arkszept-two-pane) .arkszept-list-pane{flex:1 1 auto;}" +
+    ".arkszept-conv-pane{display:flex;flex-direction:column;gap:0.25rem;flex:1 1 auto;min-height:0;min-width:0;}" +
+    ".arkszept-conv-pane>div:empty{display:none}" +
+    ".arkszept-conv-pane>*{flex:0 0 auto;}" +
+    ".arkszept-hidden{display:none!important;}" +
+    // U1: lista kontaktow (UI-v3 pkt 3) - awatar, podglad, mini-ikony, badge
+    ".arkszept-search{width:100%;box-sizing:border-box;}" +
+    ".arkszept-contact-list{display:flex;flex-direction:column;gap:0.15rem;flex:1 1 auto;min-height:0;overflow-y:auto;outline:none;}" +
+    ".arkszept-contact-row{display:flex;align-items:center;gap:0.5rem;padding:0.35rem 0.4rem;border-radius:0.25rem;cursor:pointer;min-height:32px;box-sizing:border-box;}" +
+    ".arkszept-contact-row:hover{background-color:var(--arkszept-surface-2);}" +
+    ".arkszept-contact-row:focus-visible{outline:1px solid var(--arkszept-accent);outline-offset:-1px;}" +
+    ".arkszept-row-active{background-color:var(--arkszept-surface);box-shadow:inset 2px 0 0 var(--arkszept-accent);}" +
+    ".arkszept-avatar{flex:0 0 auto;width:26px;height:26px;border-radius:50%;background-color:var(--arkszept-surface-2);display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:600;}" +
+    ".arkszept-row-main{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;}" +
+    ".arkszept-row-top{display:flex;align-items:center;gap:0.3rem;min-width:0;}" +
+    ".arkszept-contact-name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px;}" +
+    ".arkszept-preview{color:var(--arkszept-text-dim);font-size:11px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}" +
+    ".arkszept-mini{display:inline-flex;align-items:center;gap:0.15rem;color:var(--arkszept-text-dim);flex:0 0 auto;}" +
+    ".arkszept-mini .arkszept-ic{width:12px;height:12px;}" +
+    ".arkszept-mini .arkszept-ico-shield-ok{color:var(--arkszept-ok);}" +
+    ".arkszept-badge{flex:0 0 auto;min-width:18px;height:18px;border-radius:999px;background-color:var(--arkszept-accent);color:var(--arkszept-bg);font-size:11px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;padding:0 0.3rem;box-sizing:border-box;}" +
+    ".arkszept-add-btn{width:100%;flex:0 0 auto;}" +
+    ".arkszept-conv-name{display:inline-flex;align-items:center;gap:0.4rem;font-weight:600;font-size:13px;min-width:0;overflow:hidden;white-space:nowrap;}" +
+    ".arkszept-back-badge{position:absolute;top:-2px;right:-2px;min-width:16px;height:16px;border-radius:999px;background-color:var(--arkszept-accent);color:var(--arkszept-bg);font-size:10px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;padding:0 0.25rem;box-sizing:border-box;}" +
+    ".arkszept-back{position:relative;}" +
     // F-1: kompaktowe pole tekstowe (2.5 rem), zeby w niskim oknie zostalo
     // miejsce na historie; uzytkownik moze je rozciagnac (resize:vertical).
     // F11: border-box - min-height obejmuje padding i border (content-box
@@ -1421,8 +1470,9 @@ const STYLE_CSS =
     ".arkszept-pair{display:flex;flex-direction:column;gap:0.3rem;}" +
     ".arkszept-sas{font-family:monospace;font-size:13px;letter-spacing:0.08em;color:var(--arkszept-accent);font-weight:500;}" +
     ".arkszept-history{position:relative;flex:1 1 auto;min-height:1.5rem;overflow-y:auto;border:1px solid var(--arkszept-border);border-radius:0.25rem;padding:0.4rem;background-color:var(--arkszept-bg);}" +
-    // F-UI-1 + F-1 (audyt 4) + F11 (audyt 7): override musi wygrywac
-    // specyficznoscia z .arkszept-root>*{flex:0 0 auto} (0,1,1), zeby historia
+    // F-UI-1 + F-1 (audyt 4) + F11 (audyt 7) + U1: historia siedzi teraz w
+    // .arkszept-conv-pane, wiec override musi wygrywac specyficznoscia z
+    // .arkszept-conv-pane>*{flex:0 0 auto} (0,1,1), zeby historia
     // rosla na wolne miejsce. F11: historia jest elementem kompresyjnym
     // — sztywne min 5 rem (F-1) wypychalo rzad wysylki (checkboxy +
     // przycisk) o ~21 px pod dolna krawedz panelu przy domyslnym
@@ -1432,7 +1482,7 @@ const STYLE_CSS =
     // (zwijal historie do ~13 px i ukrywal widok kodu bezpieczenstwa,
     // dymki, CTA Sparuj i pigulke). Gdy okno jest za niskie, scrolluje
     // caly .arkszept-root (overflow-y:auto), wiec dolne wiersze sa osiagalne.
-    ".arkszept-root>.arkszept-history{flex:1 1 auto;min-height:1.5rem;}" +
+    ".arkszept-conv-pane>.arkszept-history{flex:1 1 auto;min-height:1.5rem;}" +
     // dymki UI-v2 (par. 1 strefa 3): promien 12px; wlasny na surface-2,
     // przychodzacy na surface; wpisy info bez tla (nie sa dymkami)
     ".arkszept-msg{margin-bottom:0.6rem;padding:0.4rem 0.6rem;border-radius:12px;border:1px solid var(--arkszept-border);background-color:var(--arkszept-surface);}" +
@@ -1454,7 +1504,7 @@ const STYLE_CSS =
     ".arkszept-msg-body{font-size:13px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;}" +
     ".arkszept-newbelow{position:absolute;left:50%;bottom:0.6rem;transform:translateX(-50%);display:inline-flex;align-items:center;gap:0.4rem;background-color:var(--arkszept-accent);color:var(--arkszept-bg);border:1px solid var(--arkszept-accent);border-radius:999px;padding:0.3rem 0.8rem;font-size:12px;cursor:pointer;}" +
     ".arkszept-newbelow-count{background-color:rgba(0,0,0,0.25);border-radius:999px;padding:0 0.45rem;font-size:11px;}" +
-    ".arkszept-unread-lead{width:0.9rem;text-align:center;color:var(--arkszept-accent);font-weight:500;}" +
+    // U1: gwiazdka '*' z v2 wygaszona - badge liczbowy na liscie kontaktow
     // F11: status jedna linia z ellipsis - overflow-wrap:anywhere lamal
     // go do 2 linii na waskim oknie i zabieral ~18 px rzedowi wysylki
     ".arkszept-status{font-size:12px;text-align:right;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}" +
@@ -1630,16 +1680,115 @@ function updateControlsEnabled(): void {
 // Rendering
 // ---------------------------------------------------------------------------
 
-function renderContactsSelect(): void {
+// U1 (UI-v3 pkt 3): kolor awatara deterministyczny z hasha imienia (djb2)
+// - ta sama osoba = zawsze ten sam kolor, w kazdej sesji i u rozmowcy
+function avatarColor(name: string): string {
+    let h = 5381;
+    for (let i = 0; i < name.length; i++) h = ((h << 5) + h + name.charCodeAt(i)) >>> 0;
+    return AVATAR_COLORS[h % AVATAR_COLORS.length];
+}
+
+// aktywnosc = timestamp ostatniego wpisu historii (0 gdy pusta);
+// sortowanie listy: ostatnia aktywnosc na gorze (UI-v3 pkt 3)
+function lastActivity(c: Contact): number {
+    const last = c.history[c.history.length - 1];
+    return last ? last.ts : 0;
+}
+
+function sortedContacts(): Contact[] {
+    // Array.sort jest stabilny: kontakty bez historii (ts=0) trzymaja
+    // kolejnosc wstawiania pod tymi z aktywnoscia
+    return Array.from(contacts.values()).sort((a, b) => lastActivity(b) - lastActivity(a));
+}
+
+// podglad ostatniej wiadomosci (dim, 1 linia); "• • •" gdy tresc
+// nieodszyfrowywalna (UI-v3 pkt 3 - defensywnie: historia jest RAM-only,
+// wiec dziś ta galezi nie osiagnie)
+function contactPreview(c: Contact): string {
+    const last = c.history[c.history.length - 1];
+    if (!last) return "—";
+    if (!last.text) return "• • •";
+    return last.text.split("\n")[0];
+}
+
+// U1: lista kontaktow zamiast selecta z v2 (UI-v3 pkt 3) - wiersz:
+// [awatar] imie + mini-ikony stanu + badge nieprzeczytanych / podglad
+function renderContactList(): void {
     if (!ui) return;
-    ui.select.replaceChildren();
-    for (const c of contacts.values()) {
-        const opt = document.createElement("option");
-        opt.value = c.name;
-        const inactiveUnseen = c.name !== activeContactName && c.unseenCount > 0;
-        opt.textContent = (inactiveUnseen ? "* " : "") + c.name;
-        if (c.name === activeContactName) opt.selected = true;
-        ui.select.appendChild(opt);
+    const q = listSearch.trim().toLowerCase();
+    ui.contactList.replaceChildren();
+    for (const c of sortedContacts()) {
+        if (q && !c.name.toLowerCase().includes(q)) continue;
+        const isActive = c.name === activeContactName;
+        const row = document.createElement("div");
+        row.className = "arkszept-contact-row" + (isActive ? " arkszept-row-active" : "");
+        row.setAttribute("role", "option");
+        row.setAttribute("aria-selected", isActive ? "true" : "false");
+        row.tabIndex = -1;
+
+        const av = document.createElement("span");
+        av.className = "arkszept-avatar";
+        av.style.color = avatarColor(c.name);
+        av.textContent = c.name.charAt(0).toUpperCase();
+        av.setAttribute("aria-hidden", "true");
+
+        const main = document.createElement("span");
+        main.className = "arkszept-row-main";
+        const top = document.createElement("span");
+        top.className = "arkszept-row-top";
+        const nm = document.createElement("span");
+        nm.className = "arkszept-contact-name";
+        nm.textContent = c.name;
+        top.appendChild(nm);
+
+        // mini-ikony stanu (dim; zawsze ikona + tooltip, nigdy sam kolor)
+        const mini = document.createElement("span");
+        mini.className = "arkszept-mini";
+        if (c.machine.state === "sparowany") {
+            const i = document.createElement("span");
+            const ok = c.machine.verified;
+            i.className = ok ? "arkszept-ico-shield arkszept-ico-shield-ok" : "arkszept-ico-shield";
+            i.title = ok ? "Sparowany, zweryfikowany" : "Sparowany";
+            i.innerHTML = swIcon(ok ? "shield-check" : "shield-exclaim");
+            mini.appendChild(i);
+        }
+        if (c.bearer === "telepatia") {
+            const i = document.createElement("span");
+            i.className = "arkszept-ico-tele";
+            i.title = "Nośnik: telepatia";
+            i.innerHTML = swIcon("telepathy");
+            mini.appendChild(i);
+        }
+        if (loadTtlSec(c.name) !== null) {
+            const i = document.createElement("span");
+            i.className = "arkszept-ico-ttl";
+            i.title = "Znikające wiadomości włączone";
+            i.innerHTML = swIcon("clock");
+            mini.appendChild(i);
+        }
+        top.appendChild(mini);
+
+        const prev = document.createElement("span");
+        prev.className = "arkszept-preview";
+        prev.textContent = contactPreview(c);
+        main.appendChild(top);
+        main.appendChild(prev);
+        row.appendChild(av);
+        row.appendChild(main);
+
+        // badge liczbowy nieprzeczytanych (zastepuje gwiazdke '*' z v2);
+        // aktywna rozmowa nie dostaje badge'a
+        if (!isActive && c.unseenCount > 0) {
+            const badge = document.createElement("span");
+            badge.className = "arkszept-badge";
+            badge.textContent = String(c.unseenCount);
+            row.appendChild(badge);
+        }
+
+        row.addEventListener("click", () => {
+            rowSelect(c.name);
+        });
+        ui.contactList.appendChild(row);
     }
 }
 
@@ -1907,16 +2056,16 @@ function renderNewBelow(): void {
     if (show && c) ui.newBelowCount.textContent = String(c.unseenCount);
 }
 
-function renderUnreadLead(): void {
+// U1 (UI-v3 pkt 9): sumaryczny badge nieprzeczytanych z pozostalych
+// rozmow przy strzalce wstecz (tryb jednopanelowy)
+function renderBackBadge(): void {
     if (!ui) return;
-    let anyInactive = false;
+    let n = 0;
     for (const c of contacts.values()) {
-        if (c.name !== activeContactName && c.unseenCount > 0) {
-            anyInactive = true;
-            break;
-        }
+        if (c.name !== activeContactName) n += c.unseenCount;
     }
-    ui.unreadLead.style.visibility = anyInactive ? "visible" : "hidden";
+    ui.backBadge.textContent = String(n);
+    ui.backBadge.classList.toggle("arkszept-hidden", n === 0);
 }
 
 function scrollHistoryToBottom(): void {
@@ -1971,7 +2120,7 @@ function sweepExpired(): void {
     }
     if ((activeTouched || activeTicks) && isWindowOpen() && ui) {
         renderHistory();
-        renderUnreadLead();
+        renderBackBadge();
         renderNewBelow();
     }
 }
@@ -1999,9 +2148,9 @@ function appendHistory(contact: Contact, entry: HistoryEntry): void {
     }
 
     if (open && ui) {
-        renderUnreadLead();
+        renderBackBadge();
         renderNewBelow();
-        renderContactsSelect();
+        renderContactList();
     }
 }
 
@@ -2013,8 +2162,8 @@ function onHistoryScroll(): void {
     if (atBottom(ui.history)) {
         c.unseenCount = 0;
         renderNewBelow();
-        renderUnreadLead();
-        renderContactsSelect();
+        renderBackBadge();
+        renderContactList();
     }
 }
 
@@ -2690,11 +2839,12 @@ function doVerifyClick(): void {
 
 function renderAll(): void {
     if (!ui) return;
-    renderContactsSelect();
+    renderContactList();
+    renderConvName();
     renderHistory();
     renderPairZone();
     renderEncryptToggle();
-    renderUnreadLead();
+    renderPaneVisibility();
     renderNewBelow();
     ui.enterCheck.checked = enterSends;
     ui.telepathyCheck.checked = telepathyEnabled;
@@ -2750,9 +2900,9 @@ function scheduleInitialScroll(): void {
             c.scrollTop = ui.history.scrollTop;
             if (atBottom(ui.history)) c.unseenCount = 0;
         }
-        renderUnreadLead();
+        renderBackBadge();
         renderNewBelow();
-        renderContactsSelect();
+        renderContactList();
         const h = ui.history.scrollHeight;
         if (attempts < OPEN_SCROLL_RETRIES && h !== lastHeight) {
             lastHeight = h;
@@ -2762,12 +2912,14 @@ function scheduleInitialScroll(): void {
     schedule();
 }
 
-function switchTo(name: string): void {
+// U1: openConversation = klik w wiersz listy w trybie jednopanelowym
+// przechodzi do panelu rozmowy (UI-v3 pkt 9)
+function switchTo(name: string, openConversation = false): void {
     // brudny formularz inline: pytanie Zapisz/Odrzuc/Wroc zamiast cichej
-    // utraty danych; select wraca na aktywny kontakt do czasu decyzji
+    // utraty danych; lista wraca na aktywny kontakt do czasu decyzji
     if (inlineMode !== null && inlineDirty && ui) {
-        ui.select.value = activeContactName || "";
-        showInlineGuard(() => switchTo(name));
+        renderContactList();
+        showInlineGuard(() => switchTo(name, openConversation));
         return;
     }
     cancelInline();
@@ -2778,25 +2930,106 @@ function switchTo(name: string): void {
     menuOpen = false;
     pendingConfirm = null;
     activeContactName = name;
+    if (openConversation && !twoPane) singlePaneView = "conversation";
     if (!ui) return;
-    renderContactsSelect();
+    renderContactList();
+    renderConvName();
     renderHistory();
     renderPairZone();
     renderEncryptToggle();
     applyScrollForActive();
-    renderUnreadLead();
+    renderPaneVisibility();
     renderNewBelow();
     updateControlsEnabled();
     setStatus("");
 }
 
+// klik w wierszu listy kontaktow (U1)
+function rowSelect(name: string): void {
+    switchTo(name, true);
+}
+
+// strzalka wstecz w naglowku rozmowy (tryb jednopanelowy) - dirty guard
+// obejmuje tez te nawigacje (UI-v3 pkt 14 kryteria U1)
+function goBackToList(): void {
+    if (inlineMode !== null && inlineDirty && ui) {
+        showInlineGuard(() => goBackToList());
+        return;
+    }
+    cancelInline();
+    singlePaneView = "list";
+    renderPaneVisibility();
+}
+
+// U1 (UI-v3 pkt 2): auto-dobor layoutu z faktycznej szerokosci roota
+function applyLayout(width: number): void {
+    twoPane = width >= TWO_PANE_MIN_PX;
+    if (!ui) return;
+    ui.root.classList.toggle("arkszept-two-pane", twoPane);
+    ui.root.dataset.layout = twoPane ? "two" : "single";
+    renderPaneVisibility();
+}
+
+// U1: widocznosc paneli wg trybu; strzalka wstecz tylko w 1-panelowym
+function renderPaneVisibility(): void {
+    if (!ui) return;
+    if (twoPane) {
+        ui.listPane.classList.remove("arkszept-hidden");
+        ui.convPane.classList.remove("arkszept-hidden");
+        ui.backBtn.classList.add("arkszept-hidden");
+    } else {
+        const showList = singlePaneView === "list";
+        ui.listPane.classList.toggle("arkszept-hidden", !showList);
+        ui.convPane.classList.toggle("arkszept-hidden", showList);
+        ui.backBtn.classList.toggle("arkszept-hidden", showList);
+    }
+    renderBackBadge();
+}
+
+// U1: naglowek rozmowy = awatar + imie aktywnego kontaktu
+function renderConvName(): void {
+    if (!ui) return;
+    const c = activeContact();
+    ui.convName.replaceChildren();
+    if (!c) return;
+    const av = document.createElement("span");
+    av.className = "arkszept-avatar";
+    av.style.color = avatarColor(c.name);
+    av.textContent = c.name.charAt(0).toUpperCase();
+    av.setAttribute("aria-hidden", "true");
+    const nm = document.createElement("span");
+    nm.textContent = c.name;
+    ui.convName.appendChild(av);
+    ui.convName.appendChild(nm);
+}
+
+// U1 (UI-v3 pkt 2): otwarcie okna - nieprzeczytane wygrywaja (rozmowa z
+// najswiezszymi nieprzeczytanymi), inaczej stan z RAM (lista przy
+// pierwszym otwarciu / ostatnia aktywna przy kolejnych)
+function applyOpenLanding(): void {
+    let target: Contact | null = null;
+    for (const c of contacts.values()) {
+        if (c.unseenCount > 0 && (!target || lastActivity(c) > lastActivity(target))) {
+            target = c;
+        }
+    }
+    if (target && target.name !== activeContactName) {
+        switchTo(target.name, true);
+    } else {
+        if (target) singlePaneView = "conversation";
+        renderPaneVisibility();
+    }
+}
+
 function renderEmptyState(): void {
     activeContactName = null;
+    singlePaneView = "list"; // U1: bez kontaktow lądujemy na liscie
     if (!ui) return;
-    renderContactsSelect();
+    renderContactList();
+    renderConvName();
     renderHistory();
     renderPairZone();
-    renderUnreadLead();
+    renderPaneVisibility();
     renderNewBelow();
     updateControlsEnabled();
     setStatus("Brak kontaktów — otwórz menu ⋮ i wybierz „Dodaj kontakt”");
@@ -3175,9 +3408,9 @@ async function runWipe(): Promise<void> {
     c.unseenCount = 0;
     if (isWindowOpen() && ui) {
         renderHistory();
-        renderUnreadLead();
+        renderBackBadge();
         renderNewBelow();
-        renderContactsSelect();
+        renderContactList();
     }
     setStatus("Wysyłanie żądania wyczyszczenia do rozmówcy…", "info");
 
@@ -3206,7 +3439,7 @@ function removeEntry(c: Contact, e: HistoryEntry): void {
     c.unseenCount = Math.min(c.unseenCount, c.history.length);
     if (isWindowOpen() && ui) {
         renderHistory();
-        renderUnreadLead();
+        renderBackBadge();
         renderNewBelow();
     }
 }
@@ -3279,9 +3512,9 @@ async function sendText(): Promise<void> {
             renderHistory();
             scrollHistoryToBottom();
             c.scrollTop = ui.history.scrollHeight;
-            renderUnreadLead();
+            renderBackBadge();
             renderNewBelow();
-            renderContactsSelect();
+            renderContactList();
             ui.textarea.value = "";
             autoGrowTextarea();
         }
@@ -3362,9 +3595,9 @@ async function sendText(): Promise<void> {
             if (ac) ac.unseenCount += 1;
         }
         if (open && ui) {
-            renderUnreadLead();
+            renderBackBadge();
             renderNewBelow();
-            renderContactsSelect();
+            renderContactList();
         }
     }, SEND_ECHO_TIMEOUT_MS);
     pendingSends.set(msgId, { contactName: contactName, entry: entry, timer: timer });
@@ -3374,9 +3607,9 @@ async function sendText(): Promise<void> {
         renderHistory();
         scrollHistoryToBottom();
         c.scrollTop = ui.history.scrollTop;
-        renderUnreadLead();
+        renderBackBadge();
         renderNewBelow();
-        renderContactsSelect();
+        renderContactList();
         ui.textarea.value = "";
         autoGrowTextarea();
     }
@@ -3399,20 +3632,54 @@ function buildContent(): HTMLElement {
         if (ev.key === "Enter") ev.stopPropagation();
     });
 
-    // Row 1: contacts
+    // U1 (UI-v3 pkt 3): panel listy kontaktow - wyszukiwarka, listbox,
+    // stały przycisk [+ Dodaj kontakt] poza menu
+    const listPane = document.createElement("div");
+    listPane.className = "arkszept-list-pane";
+
+    const search = document.createElement("input");
+    search.className = "arkszept-search";
+    search.type = "text";
+    search.placeholder = "Szukaj";
+    search.setAttribute("aria-label", "Szukaj kontaktu");
+
+    const list = document.createElement("div");
+    list.className = "arkszept-contact-list";
+    list.setAttribute("role", "listbox");
+    list.setAttribute("aria-label", "Lista kontaktów");
+    list.tabIndex = 0;
+
+    const addBtn = makeButton("arkszept-btn arkszept-add-btn", "+ Dodaj kontakt");
+    addBtn.addEventListener("click", () => {
+        if (!twoPane) {
+            singlePaneView = "conversation";
+            renderPaneVisibility();
+        }
+        enterInline("add");
+    });
+
+    listPane.appendChild(search);
+    listPane.appendChild(list);
+    listPane.appendChild(addBtn);
+
+    // Naglowek rozmowy (U1): [strzalka wstecz (tryb 1-panel)] [awatar+imie]
+    // [tarcza] [menu]; strzalka ma sumaryczny badge nieprzeczytanych
     const contactRow = document.createElement("div");
     contactRow.className = "arkszept-row";
 
-    const unreadLead = document.createElement("span");
-    unreadLead.className = "arkszept-unread-lead";
-    unreadLead.textContent = "*";
-    unreadLead.style.visibility = "hidden";
+    const backBtn = makeButton("arkszept-back arkszept-icon-btn", "", "Wróć do listy rozmów");
+    backBtn.innerHTML = swIcon("arrow-back");
+    backBtn.setAttribute("aria-label", "Wróć do listy rozmów");
+    const backBadge = document.createElement("span");
+    backBadge.className = "arkszept-back-badge arkszept-hidden";
+    backBadge.textContent = "0";
+    backBtn.appendChild(backBadge);
+    backBtn.addEventListener("click", () => {
+        goBackToList();
+    });
 
-    const select = document.createElement("select");
-    select.className = "arkszept-select arkszept-grow";
-    // F-A11Y-1: dostepna nazwa dla czytnikow ekranu (select nie ma
-    // powiazanego label ani title)
-    select.setAttribute("aria-label", "Wybór kontaktu");
+    const convName = document.createElement("span");
+    convName.className = "arkszept-conv-name arkszept-grow";
 
     // tarcza stanu szyfrowania (UI-v2 par. 3): klikalna ikona, 4 stany
     const shieldBtn = makeButton("arkszept-shield arkszept-shield-dim", "", "Stan szyfrowania");
@@ -3428,8 +3695,8 @@ function buildContent(): HTMLElement {
         toggleMenu();
     });
 
-    contactRow.appendChild(unreadLead);
-    contactRow.appendChild(select);
+    contactRow.appendChild(backBtn);
+    contactRow.appendChild(convName);
     contactRow.appendChild(shieldBtn);
     contactRow.appendChild(menuBtn);
 
@@ -3536,14 +3803,26 @@ function buildContent(): HTMLElement {
     bottomRow.appendChild(status);
     bottomRow.appendChild(footer);
 
-    root.appendChild(contactRow);
-    root.appendChild(menuHost);
-    root.appendChild(contactInlineHost);
-    root.appendChild(bannerHost);
-    root.appendChild(history);
-    root.appendChild(textarea);
-    root.appendChild(sendRow);
-    root.appendChild(bottomRow);
+    // U1: kolumna rozmowy = dawna zawartosc roota; root = [lista | rozmowa]
+    const convPane = document.createElement("div");
+    convPane.className = "arkszept-conv-pane";
+    convPane.appendChild(contactRow);
+    convPane.appendChild(menuHost);
+    convPane.appendChild(contactInlineHost);
+    convPane.appendChild(bannerHost);
+    convPane.appendChild(history);
+    convPane.appendChild(textarea);
+    convPane.appendChild(sendRow);
+    convPane.appendChild(bottomRow);
+
+    const bodyRow = document.createElement("div");
+    bodyRow.className = "arkszept-body";
+    bodyRow.appendChild(listPane);
+    bodyRow.appendChild(convPane);
+    root.appendChild(bodyRow);
+    // domysl desktop; ResizeObserver przestawia na zywo (harness: domyslne two)
+    root.classList.add("arkszept-two-pane");
+    root.dataset.layout = "two";
 
     // F12: drugi stopien kompresji ponizej 240 px wysokosci roota.
     // Pomiar border-box (getBoundingClientRect), NIE contentRect z entry:
@@ -3553,14 +3832,24 @@ function buildContent(): HTMLElement {
     // "element is not stable" w e2e)
     if (typeof ResizeObserver !== "undefined") {
         new ResizeObserver(() => {
-            root.classList.toggle("arkszept-compact", root.getBoundingClientRect().height < 240);
+            const rect = root.getBoundingClientRect();
+            root.classList.toggle("arkszept-compact", rect.height < 240);
+            // U1: auto-dobor layoutu z szerokosci (prog 640 px, UI-v3 pkt 2);
+            // pomiar border-box jak wyzej - klasa layoutu nie rusza
+            // poziomego paddingu roota, wiec nie ma petli sprzezenia
+            applyLayout(rect.width);
         }).observe(root);
     }
 
     ui = {
         root: root,
-        unreadLead: unreadLead,
-        select: select,
+        listPane: listPane,
+        convPane: convPane,
+        contactList: list,
+        search: search,
+        backBtn: backBtn,
+        backBadge: backBadge,
+        convName: convName,
         shieldBtn: shieldBtn,
         menuBtn: menuBtn,
         contactInlineHost: contactInlineHost,
@@ -3578,9 +3867,30 @@ function buildContent(): HTMLElement {
     };
 
     // Events
-    select.addEventListener("change", () => {
+    search.addEventListener("input", () => {
+        listSearch = search.value;
+        renderContactList();
+    });
+
+    // U1 (UI-v3 pkt 11): klawiatura na liscie - strzalki poruszaja fokus
+    // od aktywnego wiersza, Enter aktywuje rozmowe
+    list.addEventListener("keydown", (ev: KeyboardEvent) => {
         if (!ui) return;
-        switchTo(ui.select.value);
+        const rows = Array.from(ui.contactList.querySelectorAll<HTMLElement>(".arkszept-contact-row"));
+        if (!rows.length) return;
+        let cur = rows.indexOf(document.activeElement as HTMLElement);
+        if (cur < 0) cur = rows.findIndex((r) => r.classList.contains("arkszept-row-active"));
+        if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+            ev.preventDefault();
+            const next = ev.key === "ArrowDown"
+                ? Math.min(cur + 1, rows.length - 1)
+                : Math.max(cur - 1, 0);
+            rows[next].focus();
+        } else if (ev.key === "Enter" && cur >= 0) {
+            ev.preventDefault();
+            const name = rows[cur].querySelector(".arkszept-contact-name");
+            if (name && name.textContent) rowSelect(name.textContent);
+        }
     });
 
 
@@ -3678,6 +3988,10 @@ function togglePopup(): void {
             popup.close();
         } else {
             void popup.open();
+            // U1: lądowanie w trybie jednopanelowym (nieprzeczytane
+            // wygrywaja); bezpieczne tez przy pierwszym otwarciu (ui
+            // jeszcze nie istnieje -> renderPaneVisibility odpada)
+            applyOpenLanding();
             // Klient keszuje tresc persistent popupu, wiec createContent (i
             // scheduleInitialScroll z buildContent) odpala sie tylko przy
             // pierwszym otwarciu. Przy re-openie scroll na dol idzie stad.

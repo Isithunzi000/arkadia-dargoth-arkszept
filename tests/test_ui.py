@@ -444,9 +444,11 @@ class TestHistoryFlexWins(unittest.TestCase):
         cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
 
     def test_history_override_rule_exists(self):
-        # override .arkszept-root>.arkszept-history (0,2,0) wygrywa z .arkszept-root>* (0,1,1);
+        # U1: historia w .arkszept-conv-pane; override
+        # .arkszept-conv-pane>.arkszept-history (0,2,0) wygrywa z
+        # .arkszept-conv-pane>* (0,1,1);
         # F11: min 1.5 rem - historia kompresyjna, kontrolki zawsze na wierzchu
-        self.assertIn(".arkszept-root>.arkszept-history{flex:1 1 auto;min-height:1.5rem;}",
+        self.assertIn(".arkszept-conv-pane>.arkszept-history{flex:1 1 auto;min-height:1.5rem;}",
                       self.ts)
 
     def test_history_never_collapses_to_zero(self):
@@ -465,9 +467,9 @@ class TestHistoryFlexWins(unittest.TestCase):
         self.assertIn("min-height:1.6rem", m.group(0))
 
     def test_override_after_star_rule(self):
-        star = self.ts.find(".arkszept-root>*{flex:0 0 auto;}")
-        over = self.ts.find(".arkszept-root>.arkszept-history{flex:1 1 auto;min-height:1.5rem;}")
-        self.assertGreater(star, -1, "regula gwiazdkowa nadal istnieje")
+        star = self.ts.find(".arkszept-conv-pane>*{flex:0 0 auto;}")
+        over = self.ts.find(".arkszept-conv-pane>.arkszept-history{flex:1 1 auto;min-height:1.5rem;}")
+        self.assertGreater(star, -1, "regula gwiazdkowa conv-pane istnieje")
         self.assertGreater(over, star,
                            "override musi byc pozniej niz regula gwiazdkowa")
 
@@ -541,7 +543,8 @@ class TestF12LayoutBudget(unittest.TestCase):
         m = re.search(r'"\.arkszept-menu-btn\{[^}]*\}"', self.ts)
         self.assertIsNotNone(m, "nie znaleziono reguly .arkszept-menu-btn")
         self.assertIn("width:28px;height:28px", m.group(0))
-        self.assertIn('".arkszept-select{height:28px;box-sizing:border-box;}"', self.ts)
+        # U1: select zastapiony lista kontaktow (UI-v3 pkt 3)
+        self.assertIn('".arkszept-contact-list{', self.ts)
 
     def test_send_button_28px(self):
         m = re.search(r'"\.arkszept-btn\{[^}]*\}"', self.ts)
@@ -600,9 +603,11 @@ class TestF12LayoutBudget(unittest.TestCase):
     def test_compact_mode_observer(self):
         # ResizeObserver: border-box (getBoundingClientRect), NIE
         # contentRect - contentRect nie liczy paddingu, a .arkszept-compact
-        # zmienia padding -> petla sprzezenia i flapping wokol progu
+        # zmienia padding -> petla sprzezenia i flapping wokol progu.
+        # U1: ten sam pomiar rect zasila tez auto-layout (applyLayout).
         self.assertRegex(self.ts,
-            r'classList\.toggle\("arkszept-compact", root\.getBoundingClientRect\(\)\.height < 240\)')
+            r'const rect = root\.getBoundingClientRect\(\);\s*'
+            r'root\.classList\.toggle\("arkszept-compact", rect\.height < 240\)')
         self.assertNotIn("e.contentRect.height < 240", self.ts)
 
     def test_textarea_autogrow_js(self):
@@ -647,18 +652,50 @@ class TestSasViewHidesBanner(unittest.TestCase):
         self.assertEqual(closes, 2, f"zamkniecia widoku SAS z renderBanner: {closes}")
 
 
-class TestContactSelectAccessibleName(unittest.TestCase):
-    """Defekt F-A11Y-1 (audyt e2e 2026-09-16): select wyboru kontaktu nie
-    mial zadnej dostepnej nazwy (ani aria-label, ani title, ani powiazanego
-    elementu label) - czytnik ekranu czytal go bez kontekstu."""
+class TestContactListAccessibleName(unittest.TestCase):
+    """U1 (UI-v3 pkt 3/11): select wyboru kontaktu zastapiony lista.
+    Dostepnosc: listbox z aria-label, pole wyszukiwania z aria-label,
+    wiersze jako role=option. (Nastepca defektu F-A11Y-1 z 2026-09-16.)"""
 
     @classmethod
     def setUpClass(cls):
         cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
 
-    def test_contact_select_has_aria_label(self):
-        m = re.search(r'select\.className = "arkszept-select arkszept-grow";[\s\S]{0,200}',
+    def test_contact_list_has_aria(self):
+        m = re.search(r'list\.className = "arkszept-contact-list";[\s\S]{0,300}',
                       self.ts)
-        self.assertIsNotNone(m, "nie znaleziono tworzenia selecta kontaktow")
-        self.assertIn("aria-label", m.group(0),
-                      "select kontaktow ma dostawac aria-label przy tworzeniu")
+        self.assertIsNotNone(m, "nie znaleziono tworzenia listy kontaktow")
+        self.assertIn('"listbox"', m.group(0), "lista ma miec role=listbox")
+        self.assertIn("aria-label", m.group(0))
+
+    def test_search_has_aria_label(self):
+        m = re.search(r'search\.className = "arkszept-search";[\s\S]{0,200}',
+                      self.ts)
+        self.assertIsNotNone(m, "nie znaleziono pola wyszukiwania")
+        self.assertIn("aria-label", m.group(0))
+
+
+class TestU1LayoutStatic(unittest.TestCase):
+    """U1 (UI-v3 pkt 2/3): auto-dobor layoutu z progiem 640 px, badge
+    liczbowy zamiast gwiazdki, paleta awatarow wylacznie z tokenow."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def test_two_pane_threshold_640(self):
+        self.assertIn("const TWO_PANE_MIN_PX = 640", self.ts)
+
+    def test_layout_exposed_in_dataset(self):
+        self.assertIn("dataset.layout", self.ts)
+
+    def test_unread_star_removed(self):
+        self.assertNotIn("arkszept-unread-lead", self.ts,
+                         "gwiazdka '*' z v2 wygaszona - badge liczbowy ja zastepuje")
+
+    def test_avatar_palette_from_tokens(self):
+        m = re.search(r"const AVATAR_COLORS(?:: [^=]+)? = \[([^\]]+)\]", self.ts)
+        self.assertIsNotNone(m, "nie znaleziono palety AVATAR_COLORS")
+        palette = set(re.findall(r"#[0-9a-fA-F]{6}", m.group(1)))
+        tokens = {"#d99a4e", "#6fbf73", "#9aa0ab", "#e6e8ec"}  # accent/ok/dim/text
+        self.assertTrue(palette <= tokens, f"paleta poza tokenami: {palette - tokens}")
