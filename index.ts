@@ -31,7 +31,18 @@ import {
     whisperCommand,
     x25519Base,
     buildVoiceInner,
+    buildImageInner,
 } from "./wire.js";
+import {
+    IMAGE_FORMAT_AVIF,
+    IMAGE_FORMAT_WEBP,
+    IOS_COOLDOWN_LS_KEY,
+    IOS_PRESETS,
+    cooldownRemaining,
+    imageFits,
+    imageLines,
+} from "./ios.js";
+import { AVIF_WASM_B64 } from "./avif_wasm.js";
 import {
     CODEC_LABELS,
     VOICE_HARD_STOP_MS,
@@ -46,7 +57,7 @@ import { demuxOpusWebM } from "./webm.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "3.1.0";
+const PLUGIN_VERSION = "3.2.0";
 const PLUGIN_BUILD_DATE = "20-09-2026";
 
 const TAG = "arkszept";
@@ -123,8 +134,9 @@ const TELEPATHY_MAX_LINES = 2;
 
 // ArkSzept v1 pkt. 5: nasze mozliwosci oglaszane w ramkach PAIR (cesura
 // v3): bit0 VoS + bit3 VoS-Opus (decyzja 23: Dargoth zglasza Opus
-// wszedzie); bit1 IoS dojdzie w fali U5, bit2 AVIF z U5
-const OUR_CAPS = 0x09;
+// wszedzie); U5: bit1 IoS + bit2 IoS-AVIF (dekoder AVIF natywny we
+// wszystkich wspieranych przegladarkach)
+const OUR_CAPS = 0x0f;
 
 // U1 (UI-v3 pkt 2): prog auto-doboru layoutu - szerokosc wewnetrzna roota
 const TWO_PANE_MIN_PX = 640;
@@ -156,6 +168,9 @@ type HistoryEntry = {
     // VoS (U4b): bitstream glosowki RAM-only (efemerycznosc z zalozenia,
     // pkt. 16.7); replay dowolny w ramach sesji
     voice?: { codecId: number; durationMs: number; caption: string; bitstream: Uint8Array };
+    // IoS (U5): obraz z wpisem historii (RAM sesji, jak reszta historii);
+    // TTL jak tekst (15.6 pkt 3) - pola ttlSec/revealed/expiresAt wspolne
+    image?: { format: number; width: number; height: number; caption: string; bytes: Uint8Array };
 };
 
 // U3 (UI-v3 pkt 6): jedna noga multicastu - wlasny tor pending -> echo,
@@ -238,6 +253,7 @@ type UiRefs = {
     enterCheck: HTMLInputElement;
     toolTtl: HTMLButtonElement;
     micBtn: HTMLButtonElement;
+    imgBtn: HTMLButtonElement;
     lineCounter: HTMLElement;
     doBtn: HTMLButtonElement;
     pickerHost: HTMLElement;
@@ -481,6 +497,102 @@ function createWebVosAdapter(): VosAdapter {
 const vos: VosAdapter =
     (globalThis as unknown as { __arkszeptVosAdapter?: VosAdapter }).__arkszeptVosAdapter ||
     createWebVosAdapter();
+
+// ---------------------------------------------------------------------------
+// IoS (ArkSzept v1 pkt. 15): adapter obrazow. Produkcyjny = canvas/ImageBitmap
+// (decode + downscale + WebP) + AVIF WASM z bundle'a (speed 8, decyzja 24);
+// re-encode normatywny usuwa EXIF/metadane (wymog prywatnosci, 15.5 pkt 2).
+// Testy (rt) wstrzykuja fake przez globalThis.__arkszeptIosAdapter.
+// ---------------------------------------------------------------------------
+
+type IosDecoded = { rgba: Uint8Array; width: number; height: number };
+
+type IosAdapter = {
+    decodeImage(bytes: Uint8Array): Promise<IosDecoded>;
+    encodeImage(d: IosDecoded, maxDim: number, quality: number, format: number): Promise<Uint8Array>;
+    createImageUrl(bytes: Uint8Array, format: number): string;
+};
+
+function createWebIosAdapter(): IosAdapter {
+    let avifMod: any = null;
+    async function avif(): Promise<any> {
+        if (!avifMod) {
+            const mod = await import("./avif_enc.js");
+            avifMod = await mod.default({ wasmBinary: wasmFromB64(AVIF_WASM_B64) });
+        }
+        return avifMod;
+    }
+    return {
+        async decodeImage(bytes) {
+            const blob = new Blob([bytes.buffer as ArrayBuffer]);
+            const bmp = await createImageBitmap(blob);
+            const canvas = document.createElement("canvas");
+            canvas.width = bmp.width;
+            canvas.height = bmp.height;
+            const g = canvas.getContext("2d");
+            if (!g) throw new Error("brak canvas 2d");
+            g.drawImage(bmp, 0, 0);
+            const data = g.getImageData(0, 0, bmp.width, bmp.height);
+            bmp.close();
+            return {
+                rgba: new Uint8Array(data.data.buffer.slice(0)),
+                width: bmp.width,
+                height: bmp.height,
+            };
+        },
+        async encodeImage(d, maxDim, quality, format) {
+            // downscale do maxDim (dluzsza krawedz), potem re-encode
+            const scale = Math.min(1, maxDim / Math.max(d.width, d.height));
+            const w = Math.max(1, Math.round(d.width * scale));
+            const h = Math.max(1, Math.round(d.height * scale));
+            const canvas = document.createElement("canvas");
+            canvas.width = d.width;
+            canvas.height = d.height;
+            const g = canvas.getContext("2d");
+            if (!g) throw new Error("brak canvas 2d");
+            g.putImageData(
+                new ImageData(new Uint8ClampedArray(d.rgba), d.width, d.height), 0, 0);
+            let outW = d.width, outH = d.height, src: CanvasImageSource = canvas;
+            let scaled = canvas;
+            if (scale < 1) {
+                scaled = document.createElement("canvas");
+                scaled.width = w;
+                scaled.height = h;
+                const g2 = scaled.getContext("2d");
+                if (!g2) throw new Error("brak canvas 2d");
+                g2.drawImage(src, 0, 0, w, h);
+                outW = w;
+                outH = h;
+            }
+            if (format === IMAGE_FORMAT_AVIF) {
+                const M = await avif();
+                const g2 = scaled.getContext("2d");
+                if (!g2) throw new Error("brak canvas 2d");
+                const px = g2.getImageData(0, 0, outW, outH);
+                const out = M.encode(new Uint8Array(px.data.buffer), outW, outH, {
+                    quality, qualityAlpha: quality, denoiseLevel: 0,
+                    tileRowsLog2: 0, tileColsLog2: 0, speed: 8, subsample: 0,
+                    chromaDeltaQ: false, sharpness: 0, enableSharpYUV: false,
+                    tune: 0, bitDepth: 8,
+                });
+                if (!out) throw new Error("AVIF encode zwrocil null");
+                return out;
+            }
+            const blob = await new Promise<Blob | null>((r) =>
+                scaled.toBlob(r, "image/webp", quality / 100));
+            if (!blob) throw new Error("canvas.toBlob webp zwrocil null");
+            return new Uint8Array(await blob.arrayBuffer());
+        },
+        createImageUrl(bytes, format) {
+            const mime = format === IMAGE_FORMAT_AVIF ? "image/avif" : "image/webp";
+            return URL.createObjectURL(new Blob([bytes.buffer as ArrayBuffer], { type: mime }));
+        },
+    };
+}
+
+const ios: IosAdapter =
+    (globalThis as unknown as { __arkszeptIosAdapter?: IosAdapter }).__arkszeptIosAdapter ||
+    createWebIosAdapter();
 
 // ---------------------------------------------------------------------------
 // Module state (memory only; trwaly stan v2 zyje w localStorage per kontakt)
@@ -1066,6 +1178,44 @@ function dispatchInner(
         const whoV = sender !== "" ? sender : contact.name;
         printGame(bearer === "telepatia" ? noticeTelepathy(whoV) : noticeIncoming(whoV));
         vosEnqueue(contact, entry, false);
+        return;
+    }
+    if (r.kind === "image") {
+        // I1 (pkt. 15.3): obraz ponad 6 linii = blad protokolu (notka,
+        // zero odpowiedzi); czesciowo zlozony NIGDY nie renderowany (L6
+        // obsluguje timeout reassembly osobno)
+        if (lineCount > 6) {
+            appendHistory(contact, {
+                ts: Date.now(),
+                dir: "info",
+                kind: "error",
+                text: "Błąd protokołu: obraz ponad 6 linii (IoS cap)",
+            });
+            return;
+        }
+        if (contact.desync) {
+            contact.desync = false;
+            refreshPairUi(contact);
+        }
+        const capI = new TextDecoder().decode(r.image.caption);
+        appendHistory(contact, {
+            ts: Date.now(),
+            dir: "in",
+            text: imageLabelText(r.image.width, r.image.height, capI),
+            counter: counter,
+            sessionFp: fp8Hex(contact.machine.fp8),
+            // TTL jak tekst (15.6 pkt 3): ttlSec z ramki (rozszerzenie U5)
+            ttlSec: r.image.ttlSec ?? undefined,
+            image: {
+                format: r.image.format,
+                width: r.image.width,
+                height: r.image.height,
+                caption: capI,
+                bytes: r.image.bytes,
+            },
+        });
+        const whoI = sender !== "" ? sender : contact.name;
+        printGame(bearer === "telepatia" ? noticeTelepathy(whoI) : noticeIncoming(whoI));
         return;
     }
     if (r.kind === "text") {
@@ -1893,6 +2043,18 @@ const STYLE_CSS =
     ".arkszept-vos-recipients{font-size:12px;color:var(--arkszept-dim);}" +
     ".arkszept-vos-skipped{font-size:11px;color:var(--arkszept-danger);}" +
     ".arkszept-vos-replay{background:none;border:none;color:var(--arkszept-accent);cursor:pointer;font-size:11px;padding:0 0.2rem;min-height:1.25rem;}" +
+    // U5: IoS - podglad, miniatura, overlay
+    ".arkszept-ios-preview{display:flex;flex-direction:column;gap:0.5rem;padding:0.5rem;}" +
+    ".arkszept-ios-img{max-width:100%;border-radius:0.4rem;align-self:center;}" +
+    ".arkszept-ios-meta{color:var(--arkszept-dim);font-size:12px;}" +
+    ".arkszept-ios-caption{flex:1;background:var(--arkszept-surface);color:var(--arkszept-text);border:1px solid var(--arkszept-surface-2);border-radius:0.3rem;padding:0.25rem 0.4rem;}" +
+    ".arkszept-ios-capcount{font-size:11px;color:var(--arkszept-dim);}" +
+    ".arkszept-ios-recipients{font-size:12px;color:var(--arkszept-dim);}" +
+    ".arkszept-ios-note{font-size:11px;color:var(--arkszept-accent);}" +
+    ".arkszept-img-thumb{max-width:100%;max-height:9rem;border-radius:0.35rem;margin-top:0.25rem;cursor:zoom-in;display:block;}" +
+    ".arkszept-img-overlay{position:absolute;inset:0;background:rgba(0,0,0,0.85);display:flex;align-items:center;justify-content:center;cursor:zoom-out;z-index:60;}" +
+    ".arkszept-img-overlay img{max-width:96%;max-height:96%;border-radius:0.4rem;}" +
+    ".arkszept-img-cd{font-size:9px;color:var(--arkszept-danger);position:absolute;bottom:0;right:0;}" +
     ".arkszept-line-counter{color:var(--arkszept-text-dim);}" +
     // kontrasty tokenow na tle bg (meta-wiersz lezy na roocie = bg):
     // dim 6.9, accent 6.9, danger 4.57 - wszystkie >= 4.5 (guard F3a)
@@ -2148,6 +2310,7 @@ function updateControlsEnabled(): void {
     renderBearerChip();
     renderTtlChip();
     renderMicGate();
+    renderImgGate();
     ui.toolTtl.classList.toggle(
         "arkszept-tool-active",
         !!(c && loadTtlSec(c.name) !== null)
@@ -2370,6 +2533,13 @@ function renderHistory(): void {
         ui.history.scrollTop = 0;
         return;
     }
+    if (c && iosPreview) {
+        // U5: podglad obrazu podmienia strefe historii
+        renderIosPreview();
+        ui.history.appendChild(ui.newBelow);
+        ui.history.scrollTop = 0;
+        return;
+    }
     if (c && ttlMenuOpen) {
         renderTtlView(c);
         ui.history.appendChild(ui.newBelow);
@@ -2495,6 +2665,19 @@ function renderHistory(): void {
                 body.innerHTML =
                     swIcon("clock") + "<span>Znikająca wiadomość — kliknij, aby odczytać</span>";
                 msg.addEventListener("click", () => revealTimed(c, e));
+            } else if (e.image) {
+                // U5: miniatura inline (blob URL, parser przegladarki, zero
+                // interpretacji HTML z payloadu - 15.6 pkt 2); klik = overlay
+                body.textContent = e.text;
+                const img = document.createElement("img");
+                img.className = "arkszept-img-thumb";
+                img.src = ios.createImageUrl(e.image.bytes, e.image.format);
+                img.alt = e.text;
+                img.addEventListener("click", (ev) => {
+                    ev.stopPropagation();
+                    iosOpenOverlay(e);
+                });
+                body.appendChild(img);
             } else {
                 body.textContent = e.text;
             }
@@ -3219,6 +3402,7 @@ function openTtlView(): void {
     pickerOpen = false; // U3: widok TTL zamyka picker odbiorcow
     renderPicker();
     vosAbort(); // U4b: widok TTL porzuca podglad/nagrywanie glosowki
+    iosAbort(); // U5: i podglad obrazu
     ttlMenuOpen = true;
     renderHistory();
 }
@@ -3545,6 +3729,7 @@ function switchTo(name: string, openConversation = false): void {
     mcPicked = new Set<string>();
     // U4b: podglad/nagrywanie glosowki porzucane przy przelaczeniu rozmowy
     vosAbort();
+    iosAbort(); // U5: podglad obrazu tez
     activeContactName = name;
     if (openConversation && !twoPane) singlePaneView = "conversation";
     if (!ui) return;
@@ -3970,6 +4155,7 @@ function openSettingsView(): void {
     pickerOpen = false; // U3: widok Ustawien zamyka picker odbiorcow
     renderPicker();
     vosAbort(); // U4b: widok Ustawien porzuca podglad/nagrywanie glosowki
+    iosAbort(); // U5: i podglad obrazu
     settingsOpen = true;
     if (!twoPane) singlePaneView = "conversation";
     renderPaneVisibility();
@@ -5218,6 +5404,328 @@ function vosAbort(): void {
 }
 
 // ---------------------------------------------------------------------------
+// U5: IoS — zalaczanie obrazow, podglad, cooldown (spec pkt. 15)
+// ---------------------------------------------------------------------------
+
+let iosPreview: {
+    decoded: IosDecoded;
+    encoded: Uint8Array;
+    format: number; // na drut idzie wynik kompresji (I5 wg caps bit2 peera)
+    width: number;
+    height: number;
+    quality: number;
+    maxDim: number;
+    caption: string;
+    lines: number;
+} | null = null;
+let iosCooldownTimer: number | null = null;
+
+function iosCooldownLeft(): number {
+    let raw: string | null = null;
+    try {
+        raw = localStorage.getItem(IOS_COOLDOWN_LS_KEY);
+    } catch {
+        return 0;
+    }
+    return cooldownRemaining(Date.now(), raw);
+}
+
+// timestamp PRZED pierwszym fragmentem (decyzja 28: reload nie resetuje)
+function iosCooldownStart(): void {
+    try {
+        localStorage.setItem(IOS_COOLDOWN_LS_KEY, String(Date.now()));
+    } catch {
+        // LS pelny/niedostepny: cooldown tylko w RAM nie ma sensu - fail-open
+    }
+}
+
+function imageLabelText(width: number, height: number, caption: string): string {
+    return "obraz (" + width + "×" + height + ")" + (caption ? " — " + caption : "");
+}
+
+// gate kontrolki IoS: disabled Z POWODEM (jak VoS); cooldown z odliczaniem
+function renderImgGate(): void {
+    if (!ui) return;
+    const c = activeContact();
+    const paired = !!(c && c.machine.state === "sparowany" && c.machine.session.active);
+    const capsOk = !!(c && (c.machine.peerCaps & 2) !== 0);
+    const tele = !!(c && bearerOf(c) === "telepatia");
+    const left = iosCooldownLeft();
+    const btn = ui.imgBtn;
+    if (!paired) {
+        btn.disabled = true;
+        btn.title = "Obrazy (IoS) — sparuj najpierw";
+    } else if (!capsOk) {
+        btn.disabled = true;
+        btn.title = "Rozmówca ma starszą wersję pluginu bez obrazów — sparujcie się ponownie po aktualizacji";
+    } else if (tele) {
+        btn.disabled = true;
+        btn.title = "Obrazy tylko szeptem — rozmówca musi być na lokacji";
+    } else if (left > 0) {
+        btn.disabled = true;
+        const s = Math.ceil(left / 1000);
+        btn.title = "Cooldown IoS — następny obraz za " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+    } else {
+        btn.disabled = busy;
+        btn.title = "Załącz obraz (IoS)";
+    }
+    // odliczanie na ikonie (UI-v3 pkt 7): "1:47" przy aktywnym cooldownie
+    const cd = btn.querySelector(".arkszept-img-cd");
+    if (cd) cd.textContent = left > 0
+        ? Math.floor(left / 60000) + ":" + String(Math.ceil(left / 1000) % 60).padStart(2, "0")
+        : "";
+    if (left > 0 && iosCooldownTimer === null) {
+        iosCooldownTimer = window.setInterval(() => {
+            if (iosCooldownLeft() <= 0 && iosCooldownTimer !== null) {
+                window.clearInterval(iosCooldownTimer);
+                iosCooldownTimer = null;
+            }
+            renderImgGate();
+        }, 1000);
+    }
+}
+
+// wejscie z pliku albo schowka: dekodowanie -> drabinka -> podglad
+async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
+    if (!apiRef || !ui || iosPreview) return;
+    const c = activeContact();
+    if (!c) return;
+    let decoded: IosDecoded;
+    try {
+        decoded = await ios.decodeImage(bytes);
+    } catch (err) {
+        console.error("arkszept ios decode error:", err);
+        setStatus("Format nieobsługiwany — nie da się zdekodować obrazu", "error");
+        return;
+    }
+    // I5: format na drucie wg caps bit2 peera (1 -> AVIF, 0 -> WebP)
+    const format = (c.machine.peerCaps & 4) !== 0 ? IMAGE_FORMAT_AVIF : IMAGE_FORMAT_WEBP;
+    const presets = IOS_PRESETS[format === IMAGE_FORMAT_AVIF ? "avif" : "webp"];
+    const capLen = 0; // caption dopiero w podgladzie; budzet liczony z zapasem
+    let chosen: { encoded: Uint8Array; maxDim: number; quality: number } | null = null;
+    try {
+        for (const [maxDim, quality] of presets) {
+            const encoded = await ios.encodeImage(decoded, maxDim, quality, format);
+            // I1: budzet = frame 25 B + naglowek + caption + bytes <= 6 linii
+            if (imageFits(25 + 8 + capLen + encoded.length)) {
+                chosen = { encoded, maxDim, quality };
+                break;
+            }
+        }
+    } catch (err) {
+        console.error("arkszept ios encode error:", err);
+        setStatus("Błąd kompresji obrazu", "error");
+        return;
+    }
+    if (!chosen) {
+        setStatus("Obraz za ciężki — nie mieści się w 6 liniach nawet po kompresji", "error");
+        return;
+    }
+    const scale = Math.min(1, chosen.maxDim / Math.max(decoded.width, decoded.height));
+    iosPreview = {
+        decoded,
+        encoded: chosen.encoded,
+        format,
+        width: Math.max(1, Math.round(decoded.width * scale)),
+        height: Math.max(1, Math.round(decoded.height * scale)),
+        quality: chosen.quality,
+        maxDim: chosen.maxDim,
+        caption: "",
+        lines: imageLines(25 + 8 + capLen + chosen.encoded.length),
+    };
+    settingsOpen = false;
+    helpOpen = false;
+    ttlMenuOpen = false;
+    sasViewOpen = false;
+    pickerOpen = false;
+    renderPicker();
+    renderHistory();
+    setStatus("");
+}
+
+async function iosPickFile(): Promise<void> {
+    if (!ui) return;
+    const inp = ui.root.querySelector(".arkszept-img-input") as HTMLInputElement | null;
+    if (!inp) return;
+    inp.value = "";
+    inp.click();
+}
+
+async function iosOnFilePicked(inp: HTMLInputElement): Promise<void> {
+    const f = inp.files && inp.files[0];
+    if (!f) return;
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    await iosProcessBytes(bytes);
+}
+
+// ETA: ~0.65 s na linie (pomiar ToS); podglad pokazuje "N linii, ~X s"
+function iosEta(lines: number): string {
+    return "~" + Math.max(1, Math.round(lines * 0.65)) + " s";
+}
+
+function renderIosPreview(): void {
+    if (!ui || !iosPreview) return;
+    const c = activeContact();
+    if (!c) return;
+    const view = document.createElement("div");
+    view.className = "arkszept-ios-preview";
+
+    const h = document.createElement("h3");
+    h.textContent = "Obraz — podgląd";
+    view.appendChild(h);
+
+    const img = document.createElement("img");
+    img.className = "arkszept-ios-img";
+    img.src = ios.createImageUrl(iosPreview.encoded, iosPreview.format);
+    img.alt = "Podgląd obrazu po kompresji";
+    view.appendChild(img);
+
+    const meta = document.createElement("div");
+    meta.className = "arkszept-ios-meta";
+    const fmtName = iosPreview.format === IMAGE_FORMAT_AVIF ? "AVIF" : "WebP";
+    meta.textContent =
+        iosPreview.lines + " linii, " + iosEta(iosPreview.lines) + " · " +
+        fmtName + " " + iosPreview.maxDim + " px q" + iosPreview.quality +
+        " · " + iosPreview.width + "×" + iosPreview.height;
+    view.appendChild(meta);
+
+    const capLabel = document.createElement("label");
+    capLabel.className = "arkszept-vos-caplabel";
+    capLabel.textContent = "Podpis (opcjonalny):";
+    const capInput = document.createElement("input");
+    capInput.className = "arkszept-ios-caption";
+    capInput.value = iosPreview.caption;
+    const capCount = document.createElement("span");
+    capCount.className = "arkszept-ios-capcount";
+    const updateCapCount = () => {
+        const bytes = new TextEncoder().encode(capInput.value).length;
+        capCount.textContent = bytes + "/100 B";
+        capCount.classList.toggle("arkszept-danger-text", bytes > 100);
+    };
+    updateCapCount();
+    capInput.addEventListener("input", () => {
+        if (iosPreview) iosPreview.caption = capInput.value;
+        updateCapCount();
+    });
+    capLabel.appendChild(capInput);
+    capLabel.appendChild(capCount);
+    view.appendChild(capLabel);
+
+    const rec = document.createElement("div");
+    rec.className = "arkszept-ios-recipients";
+    rec.textContent = "Do: " + c.name;
+    view.appendChild(rec);
+    // IoS wylacznie 1-do-1 (15.1): aktywny picker multicastu ignorowany
+    if (mcMode === "picked") {
+        const note = document.createElement("div");
+        note.className = "arkszept-ios-note";
+        note.textContent = "Obrazy tylko 1:1 — wysyłka do bieżącego kontaktu";
+        view.appendChild(note);
+    }
+
+    const row = document.createElement("div");
+    row.className = "arkszept-row";
+    const send = makeButton("arkszept-btn arkszept-ios-send", "Wyślij", "Wyślij obraz do rozmówcy");
+    send.disabled =
+        new TextEncoder().encode(iosPreview.caption).length > 100 || iosCooldownLeft() > 0;
+    send.addEventListener("click", () => {
+        void sendIosPreview();
+    });
+    const cancel = makeButton("arkszept-btn arkszept-ios-cancel", "Anuluj", "Porzuć obraz");
+    cancel.addEventListener("click", () => {
+        iosPreview = null;
+        renderHistory();
+        setStatus("Obraz anulowany", "info");
+    });
+    row.appendChild(send);
+    row.appendChild(cancel);
+    view.appendChild(row);
+
+    ui.history.appendChild(view);
+}
+
+async function sendIosPreview(): Promise<void> {
+    if (!apiRef || !ui || !iosPreview) return;
+    const c = activeContact();
+    if (!c) return;
+    if (iosCooldownLeft() > 0) {
+        setStatus("Cooldown IoS — poczekaj na koniec odliczania", "error");
+        return;
+    }
+    const p = iosPreview;
+    const capBytes = new TextEncoder().encode(p.caption);
+    if (capBytes.length > 100) return; // straznik (przycisk disabled)
+    iosCooldownStart(); // PRZED pierwszym fragmentem (decyzja 28)
+    const ttlSec = loadTtlSec(c.name);
+    let inner: Uint8Array;
+    try {
+        inner = buildImageInner({
+            format: p.format,
+            width: p.width,
+            height: p.height,
+            ttlSec,
+            caption: capBytes,
+            bytes: p.encoded,
+        });
+    } catch (err) {
+        console.error("arkszept ios frame error:", err);
+        setStatus("Błąd ramki obrazu", "error");
+        return;
+    }
+    const entry: HistoryEntry = {
+        ts: Date.now(),
+        dir: "out",
+        text: imageLabelText(p.width, p.height, p.caption),
+        status: "pending",
+        image: { format: p.format, width: p.width, height: p.height, caption: p.caption, bytes: p.encoded },
+    };
+    if (ttlSec !== null) {
+        entry.ttlSec = ttlSec;
+        entry.revealed = true;
+        entry.expiresAt = Date.now() + ttlSec * 1000;
+    }
+    pushCapped(c.history, entry, HISTORY_CAP);
+    c.unseenCount = 0;
+    iosPreview = null;
+    if (isWindowOpen() && ui) {
+        renderHistory();
+        scrollHistoryToBottom();
+        renderBackBadge();
+        renderNewBelow();
+        renderContactList();
+    }
+    // IoS 1-do-1: jedna noga, szeptem (telepatia zakazana - v1.4)
+    const leg: McLeg = { name: c.name, status: "pending" };
+    await sendMulticastLeg(c, c, entry, leg, inner);
+    entry.status = leg.status;
+    if (leg.status === "failed") {
+        setStatus("Niedoręczono: " + c.name + " (" + (leg.reason || "błąd") + ")", "error");
+    }
+    if (isWindowOpen() && ui && activeContactName === c.name) renderHistory();
+    renderImgGate(); // cooldown odswiezony od razu po starcie wysylki
+}
+
+// porzucenie podgladu obrazu (przelaczenie rozmowy, inny widok modalny)
+function iosAbort(): void {
+    iosPreview = null;
+}
+
+// overlay powiekszenia obrazu (15.6 pkt 2): klik miniaturki otwiera,
+// klik w overlay zamyka
+function iosOpenOverlay(e: HistoryEntry): void {
+    if (!ui || !e.image) return;
+    if (ui.root.querySelector(".arkszept-img-overlay")) return;
+    const ov = document.createElement("div");
+    ov.className = "arkszept-img-overlay";
+    const img = document.createElement("img");
+    img.src = ios.createImageUrl(e.image.bytes, e.image.format);
+    img.alt = e.text;
+    ov.appendChild(img);
+    ov.addEventListener("click", () => ov.remove());
+    ui.root.appendChild(ov);
+}
+
+// ---------------------------------------------------------------------------
 // Content build
 // ---------------------------------------------------------------------------
 
@@ -5243,10 +5751,14 @@ function buildComposerTools(): {
         else void startVosRecording();
     });
 
-    const imgBtn = makeButton("arkszept-tool-btn arkszept-tool-img", "", "Obrazy (IoS) — w przygotowaniu, dojdą w fali U5");
-    imgBtn.innerHTML = swIcon("image");
-    imgBtn.setAttribute("aria-label", "Obraz (w przygotowaniu)");
-    imgBtn.disabled = true;
+    // U5: zalaczanie obrazow IoS - dostepnosc wg caps peera (I5) i
+    // cooldownu (I2): renderImgGate liczy stan, tooltip i odliczanie
+    const imgBtn = makeButton("arkszept-tool-btn arkszept-tool-img", "", "Obrazy (IoS)");
+    imgBtn.innerHTML = swIcon("image") + "<span class=\"arkszept-img-cd\"></span>";
+    imgBtn.setAttribute("aria-label", "Załącz obraz");
+    imgBtn.addEventListener("click", () => {
+        void iosPickFile();
+    });
 
     const ttlBtn = makeButton("arkszept-tool-btn arkszept-tool-ttl", "", "Znikające wiadomości — wybierz czas");
     ttlBtn.innerHTML = swIcon("clock");
@@ -5407,6 +5919,29 @@ function buildContent(): HTMLElement {
     // autoGrow (scrollHeight liczylby 2 linie na pustym polu)
     textarea.rows = 1;
 
+    // U5: ukryty input pliku dla 🖼 + wklejanie obrazu do textarei (15.5 pkt 1)
+    const imgInput = document.createElement("input");
+    imgInput.type = "file";
+    imgInput.accept = "image/*";
+    imgInput.className = "arkszept-img-input arkszept-hidden";
+    imgInput.addEventListener("change", () => {
+        void iosOnFilePicked(imgInput);
+    });
+    textarea.addEventListener("paste", (ev) => {
+        const items = (ev as ClipboardEvent).clipboardData?.items;
+        if (!items) return;
+        for (const it of items) {
+            if (it.type.startsWith("image/")) {
+                const f = it.getAsFile();
+                if (f) {
+                    ev.preventDefault();
+                    void f.arrayBuffer().then((b) => iosProcessBytes(new Uint8Array(b)));
+                }
+                return;
+            }
+        }
+    });
+
     const sendBtn = makeButton("arkszept-btn", "Wyślij");
 
     const composerRow = document.createElement("div");
@@ -5495,6 +6030,7 @@ function buildContent(): HTMLElement {
     convPane.appendChild(bannerHost);
     convPane.appendChild(history);
     convPane.appendChild(composerRow);
+    convPane.appendChild(imgInput);
     convPane.appendChild(pickerHost);
     convPane.appendChild(metaRow);
     convPane.appendChild(checkRow);
@@ -5550,6 +6086,7 @@ function buildContent(): HTMLElement {
         enterCheck: enterCheck,
         toolTtl: toolTtl,
         micBtn: toolRefs.micBtn,
+        imgBtn: toolRefs.imgBtn,
         lineCounter: lineCounter,
         doBtn: doBtn,
         pickerHost: pickerHost,

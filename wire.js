@@ -442,6 +442,7 @@ export const INNER2_TEXT = 0x00;
 export const INNER2_WIPE_HISTORY = 0x01;
 export const INNER2_UNPAIR = 0x02;
 export const INNER2_VOICE = 0x03;
+export const INNER2_IMAGE = 0x04;
 export const INNER2_TEXT_TIMED = 0x05;
 export const INNER2_DELETE = 0x06;
 
@@ -847,9 +848,7 @@ export function buildVoiceInner(codecId, durationMs, caption, bitstream) {
 /**
  * Parser rekordu VOICE (strona odbiorcza). Odrzuca (null): rekord
  * strukturalnie uszkodzony, duration > 10 000 (V2), caption_len
- * niespojny z dlugoscia, codec_id spoza znanych (wpis nieobslugiwany
- * dostaje UI po stronie index.ts dla codec 128+? nie - null = cale
- * "nieobslugiwany format").
+ * niespojny z dlugoscia, codec_id spoza znanych.
  * @param {Uint8Array} inner plaintext wewnatrz MSG (z bajtem typu)
  * @returns {null | {codecId: number, durationMs: number,
  *   caption: Uint8Array, bitstream: Uint8Array}}
@@ -868,6 +867,103 @@ export function parseVoiceInner(inner) {
         durationMs,
         caption: inner.slice(5, 5 + capLen),
         bitstream: inner.slice(5 + capLen),
+    };
+}
+
+// ---------------------------------------------------------------------------
+// IoS (ArkSzept v1 pkt. 15): ramka wewnetrzna IMAGE
+// ---------------------------------------------------------------------------
+
+// I4: whitelist formatow; na drucie realnie avif(3)/webp(0) — jpeg/png
+// (1/2) tylko jako wejscie re-encode, ale parser je akceptuje (obrona
+// glebokosci nie odrzuca poprawnych ramek innych implementacji)
+export const IMAGE_KNOWN_FORMATS = [0, 1, 2, 3];
+export const IMAGE_MAX_DIM_WIRE = 1024; // I3
+export const IMAGE_CAPTION_MAX_BYTES_WIRE = 100; // pkt. 15.2
+
+/**
+ * IMAGE (ArkSzept v1 pkt. 15.2 + rozszerzenie TTL z fali U5):
+ * 0x04 || format(1) || width(2 LE) || height(2 LE) || ttl_flag(1)
+ *      || [ttl_sec(4 BE) gdy flag] || caption_len(1) || caption || bytes.
+ * Rozszerzenie TTL: spec 15.6 pkt 3 każe stosowac TTL jak tekst, ale ramka
+ * ze specu nie ma pola czasu - korekta z U5 (protokol v3, cesura).
+ * I1 (partCount <= 6) pilnowane przez budzet w ios.js; I2 cooldown w UI.
+ */
+export function buildImageInner({ format, width, height, ttlSec, caption, bytes }) {
+    if (!IMAGE_KNOWN_FORMATS.includes(format)) {
+        throw new Error("IMAGE: format poza whitelist (I4)");
+    }
+    if (!Number.isInteger(width) || !Number.isInteger(height) ||
+        width < 1 || height < 1 || width > IMAGE_MAX_DIM_WIRE || height > IMAGE_MAX_DIM_WIRE) {
+        throw new Error("IMAGE: wymiary poza 1..1024 (I3)");
+    }
+    if (ttlSec !== null && (!Number.isSafeInteger(ttlSec) || ttlSec < 1 || ttlSec > 0xffffffff)) {
+        throw new Error("IMAGE: ttlSec poza zakresem uint32");
+    }
+    if (caption.length > IMAGE_CAPTION_MAX_BYTES_WIRE) {
+        throw new Error("IMAGE: caption > 100 B (pkt. 15.2)");
+    }
+    if (bytes.length === 0) {
+        throw new Error("IMAGE: puste bajty obrazu");
+    }
+    const ttlLen = ttlSec !== null ? 4 : 0;
+    const inner = new Uint8Array(8 + ttlLen + caption.length + bytes.length);
+    inner[0] = INNER2_IMAGE;
+    inner[1] = format;
+    inner[2] = width & 0xff;
+    inner[3] = (width >>> 8) & 0xff;
+    inner[4] = height & 0xff;
+    inner[5] = (height >>> 8) & 0xff;
+    inner[6] = ttlSec !== null ? 1 : 0;
+    let o = 7;
+    if (ttlSec !== null) {
+        inner[7] = (ttlSec >>> 24) & 0xff;
+        inner[8] = (ttlSec >>> 16) & 0xff;
+        inner[9] = (ttlSec >>> 8) & 0xff;
+        inner[10] = ttlSec & 0xff;
+        o = 11;
+    }
+    inner[o] = caption.length;
+    inner.set(caption, o + 1);
+    inner.set(bytes, o + 1 + caption.length);
+    return inner;
+}
+
+/**
+ * Parser rekordu IMAGE (strona odbiorcza). null przy: uszkodzonym
+ * naglowku, formacie reserved (128+), dims >1024 (I3), ttl_flag innym
+ * niz 0/1, caption_len niespojnym, pustych bajtach obrazu.
+ */
+export function parseImageInner(inner) {
+    if (inner.length < 9) return null; // naglowek + min. 1 B obrazu
+    if (inner[0] !== INNER2_IMAGE) return null;
+    const format = inner[1];
+    if (!IMAGE_KNOWN_FORMATS.includes(format)) return null;
+    const width = inner[2] | (inner[3] << 8);
+    const height = inner[4] | (inner[5] << 8);
+    if (width < 1 || height < 1 || width > IMAGE_MAX_DIM_WIRE || height > IMAGE_MAX_DIM_WIRE) {
+        return null;
+    }
+    let o = 7;
+    let ttlSec = null;
+    if (inner[6] === 1) {
+        if (inner.length < 12) return null;
+        ttlSec = (((inner[7] << 24) | (inner[8] << 16) | (inner[9] << 8) | inner[10]) >>> 0);
+        if (ttlSec < 1) return null;
+        o = 11;
+    } else if (inner[6] !== 0) {
+        return null;
+    }
+    const capLen = inner[o];
+    if (capLen > IMAGE_CAPTION_MAX_BYTES_WIRE) return null; // pkt. 15.2
+    if (inner.length <= o + 1 + capLen) return null;
+    return {
+        format,
+        width,
+        height,
+        ttlSec,
+        caption: inner.slice(o + 1, o + 1 + capLen),
+        bytes: inner.slice(o + 1 + capLen),
     };
 }
 
@@ -1531,6 +1627,13 @@ export class ContactMachine2 {
             const rec = parseVoiceInner(inner);
             if (!rec) return { kind: "unknown" };
             return { kind: "voice", voice: rec };
+        }
+        if (inner[0] === INNER2_IMAGE) {
+            // I3/I4/walidacje strukturalne w parserze; I1 (partCount <= 6)
+            // pilnuje sciezka reassembly w index.ts
+            const rec = parseImageInner(inner);
+            if (!rec) return { kind: "unknown" };
+            return { kind: "image", image: rec };
         }
         if (inner[0] === INNER2_TEXT) {
             return { kind: "text", text: new TextDecoder().decode(inner.slice(1)) };

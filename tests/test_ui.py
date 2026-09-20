@@ -722,9 +722,10 @@ class TestU2ComposerStatic(unittest.TestCase):
         for s in ["arkszept-tool-mic", "arkszept-tool-img", "arkszept-tool-ttl",
                   "arkszept-tool-active"]:
             self.assertIn(s, self.ts, f"brak toolbaru: {s}")
-        # puste kontrolki VoS/IoS: disabled z powodem (tooltip), nie ukryte
-        body = self.ts.split("function buildComposerTools")[1].split("\n}\n")[0]
-        self.assertIn(".disabled = true", body, "VoS/IoS musza byc disabled")
+        # VoS (U4b) i IoS (U5) maja bramki runtime (caps/cooldown) -
+        # straznik pilnuje obecnosci gate'ow, nie statycznego disabled
+        self.assertIn("function renderMicGate", self.ts, "bramka VoS (caps)")
+        self.assertIn("function renderImgGate", self.ts, "bramka IoS (caps+cooldown)")
 
     def test_new_icons_in_uikit(self):
         for s in ['"mic":', '"image":', '"gear":']:
@@ -847,8 +848,9 @@ class TestU4aEngineV3Static(unittest.TestCase):
         cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
 
     def test_our_caps(self):
-        self.assertIn("OUR_CAPS = 0x09", self.ts,
-                      "plugin oglasia bit0 (VoS) + bit3 (Opus); IoS w U5")
+        # U5: bit1 (IoS) + bit2 (AVIF) dolaczyly do bit0 (VoS) i bit3 (Opus)
+        self.assertIn("OUR_CAPS = 0x0f", self.ts,
+                      "plugin oglasia VoS + Opus + IoS + AVIF")
 
     def test_mic_tooltips(self):
         for s in ["Głosówki (VoS) — sparuj najpierw",

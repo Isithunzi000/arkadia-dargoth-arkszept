@@ -20,10 +20,13 @@ ROOT = Path(__file__).resolve().parent.parent
 # stala kolejnosc, alfabetyczna; U4b: moduly VoS (kodeki WASM jako base64
 # w vos_wasm.js - bundler Dargoth obsluguje tylko ts/js/json)
 FILES = [
+    "avif_enc.js",
+    "avif_wasm.js",
     "THIRD-PARTY-NOTICES.md",
     "arkszept_codec2.js",
     "arkszept_opus.js",
     "index.ts",
+    "ios.js",
     "plugin.json",
     "vos.js",
     "vos_wasm.js",
