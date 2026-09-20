@@ -1,6 +1,6 @@
-# ArkSzept v1 — protokół szyfrowanych rozmów w Arkadii (ToS + VoS)
+# ArkSzept v1 — protokół szyfrowanych rozmów w Arkadii (ToS + VoS + IoS)
 
-Wersja dokumentu: 1.4 (2026-09-20)
+Wersja dokumentu: 1.5 (2026-09-20)
 Status: zacommitowany i zamrożony — repo `arkadia-dargoth-arkszept`,
 plik `docs/ARKSZEPT-v1.md`. Zmiany v1.1 (2026-09-19): wektory TV-6a/6b
 przeliczone i wpisane; korekta narzutu w budżetach 15.3/16.1 (tag GCM
@@ -21,7 +21,18 @@ linia wygasniecia euforii jako status info — pkt. 19. Zmiany v1.4
 limit linii jak przekaz szeptu (fakt z gry); ToS po telepatii
 twardo ≤ 2 linie (bufor), parowanie wyłącznie szeptem, obrona
 odbiorcy (partCount > 2 ignorowane), IoS i multicast zakazane na
-telepatii — pkt. 19.
+telepatii — pkt. 19. Zmiany v1.5 (2026-09-20): korekty z audytu
+dokumentacji — tytuł z IoS; jawny stan implementacji CHUNK_SIZE
+(blok poniżej).
+
+**Stan implementacji (2026-09-20):** kod plugina (v2.6.x, protokół
+WIRE-v2) używa `CHUNK_SIZE 1800` (1125 B/linię) — wartość z WIRE-v2.
+Bump do 3736 (2335 B/linię, decyzja 15) nastąpi razem z falą
+implementacyjną VoS/IoS, jako element twardej cesury formatu drutu.
+Wszystkie budżety VoS/IoS w tym dokumencie liczone są od 2335 B/linię
+i obowiązują dopiero od tego bumpa — przy obecnym kodzie ramka VoS
+(2305 B) nie zmieściłaby się w jednej linii. Moduł telepatii (pkt 19)
+jest zaimplementowany i działa na obecnym CHUNK_SIZE.
 
 ## 0. Nazewnictwo i historia
 

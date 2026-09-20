@@ -1,6 +1,6 @@
 # arkszept — UI v2 (specyfikacja realizacyjna)
 
-**Data:** 2026-09-16 · **Status:** zatwierdzone przez właściciela (F3 na podstawie tego dokumentu) · **Powiązane:** `WIRE-v2.md` §17
+**Data:** 2026-09-16 · **Status:** zrealizowane (F3) + rozszerzone w F3a/F4 — menu ⋮ ma dziś dodatkowo pozycje zarządzania kontaktem (Dodaj kontakt / Edytuj kontakt / Nośnik: szept⇄telepatia / Usuń kontakt), których ten dokument nie opisuje (patrz `ARKSZEPT-v1.md` pkt 19); dalszy rozwój UI → `UI-v3.md` · **Powiązane:** `WIRE-v2.md` §17, `UI-v3.md`
 
 Założenia nadrzędne: spójność z konwencjami nowoczesnych komunikatorów (Messenger/WhatsApp/Signal), czytelność, intuicyjność; to samo znaczenie każdego elementu we **wszystkich** klientach.
 

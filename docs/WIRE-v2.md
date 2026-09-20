@@ -1,7 +1,10 @@
 # WIRE-v2 — protokół szyfrowanych szeptów arkszept
 
 Wersja dokumentu: 2.2 (2026-09-16)
-Status: do finalnej recenzji — bramka przed F2 (kod)
+Status: zrealizowane (fale F2 i późniejsze) — referencja protokołu
+drutu, kod zgodny z tym dokumentem (plugin v2.6.x). Rozszerzenia
+warstwy klienta (trzy formy imienia, nośnik telepatia i jego limity):
+`ARKSZEPT-v1.md` pkt 19.
 
 Protokół v2 oparty o ECDH (X25519) z kluczami efemerycznymi na parowanie.
 Czyste cięcie z v1: brak kompatybilności wstecznej, brak migracji. Dokument
