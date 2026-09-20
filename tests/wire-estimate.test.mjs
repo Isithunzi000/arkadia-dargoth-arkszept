@@ -61,9 +61,10 @@ test("estymata: granice kubelkow CHUNK_SIZE (b32 = k * 1800)", () => {
 });
 
 test("estymata liczy bajty UTF-8, nie znaki (wywolanie z UI)", () => {
-    // 700 x "ą" = 1400 B UTF-8; liczenie znakow daloby 1 linie zamiast 2
-    const bytes = new TextEncoder().encode("ą".repeat(700)).length;
-    assert.equal(bytes, 1400);
+    // 1200 x "ą" = 2400 B UTF-8; liczenie znakow daloby 1 linie zamiast 2
+    // (budzet linii 2335 B przy CHUNK_SIZE 3736, v3)
+    const bytes = new TextEncoder().encode("ą".repeat(1200)).length;
+    assert.equal(bytes, 2400);
     assert.equal(estimateMsgLines(bytes, false), realLines(bytes, false));
     assert.equal(estimateMsgLines(bytes, false), 2);
 });

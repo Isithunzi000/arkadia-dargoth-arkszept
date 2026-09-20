@@ -36,7 +36,7 @@ import {
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "2.9.0";
+const PLUGIN_VERSION = "3.0.0";
 const PLUGIN_BUILD_DATE = "20-09-2026";
 
 const TAG = "arkszept";
@@ -110,6 +110,11 @@ type Bearer = "szept" | "telepatia";
 // trzyma 2 jako bufor bezpieczenstwa. Dotyczy wysylki (odrzut przed
 // drutem) i odbioru (partCount > cap = ignor + notka).
 const TELEPATHY_MAX_LINES = 2;
+
+// ArkSzept v1 pkt. 5: nasze mozliwosci oglaszane w ramkach PAIR (cesura
+// v3): bit0 VoS + bit3 VoS-Opus (decyzja 23: Dargoth zglasza Opus
+// wszedzie); bit1 IoS dojdzie w fali U5, bit2 AVIF z U5
+const OUR_CAPS = 0x09;
 
 // U1 (UI-v3 pkt 2): prog auto-doboru layoutu - szerokosc wewnetrzna roota
 const TWO_PANE_MIN_PX = 640;
@@ -216,6 +221,7 @@ type UiRefs = {
     encryptCheck: HTMLInputElement;
     enterCheck: HTMLInputElement;
     toolTtl: HTMLButtonElement;
+    micBtn: HTMLButtonElement;
     lineCounter: HTMLElement;
     doBtn: HTMLButtonElement;
     pickerHost: HTMLElement;
@@ -506,6 +512,7 @@ type MachineSnapshotArg = {
     pending: { pub: Uint8Array; priv: Uint8Array }[];
     incoming: Uint8Array | null;
     fp8: Uint8Array | null;
+    peerCaps?: number; // v3: caps peera z parowania
     session: {
         kSend: Uint8Array | null;
         kRecv: Uint8Array | null;
@@ -528,6 +535,7 @@ function persistContactMachine(c: Contact): (snapshot: MachineSnapshotArg) => bo
                     })),
                     incoming: snapshot.incoming ? bytesToB64(snapshot.incoming) : null,
                     fp8: snapshot.fp8 ? bytesToB64(snapshot.fp8) : null,
+                    peerCaps: snapshot.peerCaps ?? 0, // v3: caps peera
                     session: {
                         kSend: snapshot.session.kSend ? bytesToB64(snapshot.session.kSend) : null,
                         kRecv: snapshot.session.kRecv ? bytesToB64(snapshot.session.kRecv) : null,
@@ -558,6 +566,7 @@ function loadMachineSnapshot(name: string): MachineSnapshotArg | undefined {
         pending?: unknown;
         incoming?: unknown;
         fp8?: unknown;
+        peerCaps?: unknown;
         session?: { kSend?: unknown; kRecv?: unknown; nextSend?: unknown; lastRecv?: unknown };
     };
     if (["niesparowany", "oczekuje", "sparowany"].indexOf(p.state as string) < 0) {
@@ -589,6 +598,8 @@ function loadMachineSnapshot(name: string): MachineSnapshotArg | undefined {
         pending: offers,
         incoming: incoming && incoming.length === 32 ? incoming : null,
         fp8: fp8 && fp8.length === 8 ? fp8 : null,
+        // v3: caps peera (brak pola w starych zapisach = 0 = "bez VoS")
+        peerCaps: Number.isInteger(p.peerCaps) ? (p.peerCaps as number) & 0xff : 0,
         session: { kSend, kRecv, nextSend, lastRecv },
     };
 }
@@ -764,8 +775,46 @@ function isActiveContact(c: Contact): boolean {
 // Efekt ramki wewnetrznej: TYLKO popup (D3) - gra dostaje notke wylacznie
 // za tekst; ramki kontrolne dzialaja po cichu (linie zdjete juz w triggerze).
 // Telepatia drukuje wlasna notke ("Telepatia od X...") zamiast "szepcze".
-function dispatchInner(contact: Contact, inner: Uint8Array, sender: string, counter: number, bearer: Bearer): void {
+function dispatchInner(
+    contact: Contact,
+    inner: Uint8Array,
+    sender: string,
+    counter: number,
+    bearer: Bearer,
+    lineCount = 1
+): void {
     const r = contact.machine.applyInner(inner);
+    if (r.kind === "voice") {
+        // V1 (pkt. 16.3): VOICE zawsze partCount = 1; wielofragmentowa
+        // ramka glosu = blad protokolu (notka, zero odpowiedzi)
+        if (lineCount > 1) {
+            appendHistory(contact, {
+                ts: Date.now(),
+                dir: "info",
+                kind: "error",
+                text: "Błąd protokołu: głosówka wielofragmentowa (VoS nie fragmentuje)",
+            });
+            return;
+        }
+        if (contact.desync) {
+            contact.desync = false;
+            refreshPairUi(contact);
+        }
+        // U4a: wpis w historii + notka w grze jak przy tekscie (pkt. 16.8);
+        // odtwarzanie dojdzie w fali U4b
+        const sec = (r.voice.durationMs / 1000).toFixed(1).replace(".", ",");
+        const cap = new TextDecoder().decode(r.voice.caption);
+        appendHistory(contact, {
+            ts: Date.now(),
+            dir: "in",
+            text: "głosówka (" + sec + " s)" + (cap ? " — " + cap : "") + " — odtwarzanie dojdzie w fali U4b",
+            counter: counter,
+            sessionFp: fp8Hex(contact.machine.fp8),
+        });
+        const whoV = sender !== "" ? sender : contact.name;
+        printGame(bearer === "telepatia" ? noticeTelepathy(whoV) : noticeIncoming(whoV));
+        return;
+    }
     if (r.kind === "text") {
         // pomyslny decrypt = klucze zgodne: kasuj flage desync (baner znika)
         if (contact.desync) {
@@ -850,13 +899,13 @@ function deleteIncoming(contact: Contact, counters: number[]): void {
 // notka w popupie + odblokowanie przycisku Akceptuj.
 async function handleControlFrame2(
     sender: string,
-    frame: { type: string; pub?: Uint8Array; echo?: Uint8Array }
+    frame: { type: string; pub?: Uint8Array; echo?: Uint8Array; caps?: number }
 ): Promise<void> {
     const c = sender !== "" ? findContactCi(sender) : null;
     if (!c) return; // ramki od nieznajomych: cicho
     stirEntropy("control");
     if (frame.type === "offer" && frame.pub) {
-        const r = c.machine.rxOffer(frame.pub);
+        const r = c.machine.rxOffer(frame.pub, frame.caps);
         appendHistory(c, {
             ts: Date.now(),
             dir: "info",
@@ -875,7 +924,7 @@ async function handleControlFrame2(
         return;
     }
     if (frame.type === "accept" && frame.pub && frame.echo) {
-        const r = await c.machine.rxAccept(frame.pub, frame.echo);
+        const r = await c.machine.rxAccept(frame.pub, frame.echo, frame.caps);
         if (r.kind === "ignored") return;
         c.desync = false; // nowa sesja = synchronizacja odbudowana
         appendHistory(c, {
@@ -941,6 +990,16 @@ async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void>
     }
     const frame = parseFrame2(bytes);
     if (!frame) {
+        // twarda cesura (ArkSzept v1 pkt. 0): ramki PAIR starego formatu
+        // (33/41 B, bez caps) nie otwieraja parowania - notka zamiast cichego
+        // reprintu, zeby uzytkownik wiedzial, czemu parowanie nie dziala
+        if ((bytes[0] === 0x01 && bytes.length === 33) || (bytes[0] === 0x02 && bytes.length === 41)) {
+            setStatus(
+                "Rozmówca używa starszej wersji ArkSzept (bez caps) — zaktualizujcie wtyczkę oboje",
+                "error"
+            );
+            return;
+        }
         reprintLines(recs);
         return;
     }
@@ -959,7 +1018,7 @@ async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void>
     if (primary) {
         const r = await primary.machine.session.open(bytes);
         if (r.kind === "ok") {
-            dispatchInner(primary, r.inner, sender, r.counter, bearer);
+            dispatchInner(primary, r.inner, sender, r.counter, bearer, recs.length);
             return;
         }
         if (r.kind === "dup") return; // powtorka / replay: cicho
@@ -973,7 +1032,7 @@ async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void>
         if (!c.machine.session.active && !c.machine.session.grace) continue;
         const r = await c.machine.session.open(bytes);
         if (r.kind === "ok") {
-            dispatchInner(c, r.inner, sender !== "" ? sender : c.name, r.counter, bearer);
+            dispatchInner(c, r.inner, sender !== "" ? sender : c.name, r.counter, bearer, recs.length);
             return;
         }
         if (r.kind === "dup") return;
@@ -1256,6 +1315,7 @@ function newContact(name: string, genitive: string, dative: string, bearer: Bear
         setTimeoutFn: (cb: () => void, ms: number) => window.setTimeout(cb, ms),
         clearTimeoutFn: (id: number) => window.clearTimeout(id),
         snapshot: loadMachineSnapshot(name),
+        caps: OUR_CAPS,
     });
     return c;
 }
@@ -1811,10 +1871,12 @@ function updateControlsEnabled(): void {
         : "";
     ui.textarea.disabled = !canSend;
     ui.encryptCheck.disabled = !hasContact || busy;
-    // chipy naglowka + licznik + stan aktywny ikony TTL (pkt 4/7)
+    // chipy naglowka + licznik + stan aktywny ikony TTL (pkt 4/7) +
+    // caps gate kontrolki VoS (spec 16.4)
     renderComposerMeta();
     renderBearerChip();
     renderTtlChip();
+    renderMicGate();
     ui.toolTtl.classList.toggle(
         "arkszept-tool-active",
         !!(c && loadTtlSec(c.name) !== null)
@@ -3328,6 +3390,19 @@ function renderComposerMeta(): void {
             : "Szacunkowa liczba linii przekazu telepatycznego";
 }
 
+// U4a (spec 16.4): caps gate kontrolki VoS - kontrolka zawsze disabled
+// w tej fali (nagrywanie = U4b), ale POWOD zalezy od caps peera
+function renderMicGate(): void {
+    if (!ui) return;
+    const c = activeContact();
+    const paired = !!(c && c.machine.state === "sparowany" && c.machine.session.active);
+    ui.micBtn.title = !paired
+        ? "Głosówki (VoS) — sparuj najpierw"
+        : (c.machine.peerCaps & 1) === 0
+          ? "Rozmówca ma starszą wersję pluginu bez głosu — sparujcie się ponownie po aktualizacji"
+          : "Głosówki (VoS) — w przygotowaniu, dojdą w fali U4b";
+}
+
 // ---------------------------------------------------------------------------
 // U3: picker odbiorcow (UI-v3 pkt 7.2)
 // ---------------------------------------------------------------------------
@@ -4411,7 +4486,9 @@ function buildComposerTools(): {
     const host = document.createElement("div");
     host.className = "arkszept-composer-tools";
 
-    const micBtn = makeButton("arkszept-tool-btn arkszept-tool-mic", "", "Głosówki (VoS) — w przygotowaniu, dojdą w fali U4");
+    // U4a: nagrywanie dojdzie w U4b - kontrolka disabled Z POWODEM wg caps
+    // peera (spec 16.4): renderMicGate liczy tooltip ze stanu parowania
+    const micBtn = makeButton("arkszept-tool-btn arkszept-tool-mic", "", "Głosówki (VoS)");
     micBtn.innerHTML = swIcon("mic");
     micBtn.setAttribute("aria-label", "Głosówka (w przygotowaniu)");
     micBtn.disabled = true;
@@ -4711,6 +4788,7 @@ function buildContent(): HTMLElement {
         encryptCheck: encryptCheck,
         enterCheck: enterCheck,
         toolTtl: toolTtl,
+        micBtn: toolRefs.micBtn,
         lineCounter: lineCounter,
         doBtn: doBtn,
         pickerHost: pickerHost,

@@ -830,3 +830,38 @@ class TestU3MulticastStatic(unittest.TestCase):
         body = self.ts.split("function sendMulticast")[1].split("\n}\n")[0]
         self.assertIn('"szept"', body,
                       "nogi multicastu musza wychodzic szeptem (forceBearer)")
+
+
+# ---------------------------------------------------------------------------
+# U4a: engine v3 (caps, cesura) + caps gate kontrolki VoS (spec 16.4)
+# ---------------------------------------------------------------------------
+
+class TestU4aEngineV3Static(unittest.TestCase):
+    """Straznik U4a: OUR_CAPS = 0x09 (bit0 VoS + bit3 Opus, IoS dopiero
+    w U5), caps z maszyny na kontakcie, tooltipi kontrolki VoS wg stanu
+    caps peera (verbatim ze specu 16.4), notka cesury przy ramkach PAIR
+    starego formatu."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def test_our_caps(self):
+        self.assertIn("OUR_CAPS = 0x09", self.ts,
+                      "plugin oglasia bit0 (VoS) + bit3 (Opus); IoS w U5")
+
+    def test_mic_tooltips(self):
+        for s in ["Głosówki (VoS) — sparuj najpierw",
+                  "Głosówki (VoS) — w przygotowaniu, dojdą w fali U4b",
+                  "Rozmówca ma starszą wersję pluginu bez głosu — sparujcie się ponownie po aktualizacji"]:
+            self.assertIn(s, self.ts, f"brak tooltipu VoS: {s}")
+
+    def test_caesura_notice(self):
+        self.assertIn("starszej wersji", self.ts,
+                      "brak notki o ramkach PAIR bez caps (twarda cesura)")
+
+    def test_peer_caps_flow(self):
+        # caps z parseFrame2 ląduja w maszynie (peerCaps) i snapshotach
+        for s in ["peerCaps", "rxOffer(frame.pub, frame.caps)",
+                  "rxAccept(frame.pub, frame.echo, frame.caps)"]:
+            self.assertIn(s, self.ts, f"brak przeplywu caps: {s}")

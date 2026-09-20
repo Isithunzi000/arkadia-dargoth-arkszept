@@ -111,21 +111,23 @@ test("msgIdFromCounter: dolne 15 bitow licznika, 3 znaki base32", () => {
 
 // --- ramki zewnetrzne ---
 
-test("buildPairOfferFrame: typ 0x01 + pub 32B", () => {
-    const f = buildPairOfferFrame(hex(TV2_PUBA));
-    assert.equal(f.length, 33);
+test("buildPairOfferFrame: typ 0x01 + pub 32B + caps 1B (v3)", () => {
+    const f = buildPairOfferFrame(hex(TV2_PUBA), 0x09);
+    assert.equal(f.length, 34);
     assert.equal(f[0], FRAME_PAIR_OFFER);
-    assert.equal(hexs(f.slice(1)), TV2_PUBA);
-    assert.throws(() => buildPairOfferFrame(new Uint8Array(31)), /32/);
+    assert.equal(hexs(f.slice(1, 33)), TV2_PUBA);
+    assert.equal(f[33], 0x09);
+    assert.throws(() => buildPairOfferFrame(new Uint8Array(31), 0x09), /32/);
 });
 
-test("buildPairAcceptFrame: typ 0x02 + pub 32B + echo 8B", () => {
+test("buildPairAcceptFrame: typ 0x02 + pub 32B + echo 8B + caps 1B (v3)", () => {
     const echo = hex(TV2_PUBA).slice(0, 8);
-    const f = buildPairAcceptFrame(hex(TV2_PUBB), echo);
-    assert.equal(f.length, 41);
+    const f = buildPairAcceptFrame(hex(TV2_PUBB), echo, 0x09);
+    assert.equal(f.length, 42);
     assert.equal(f[0], FRAME_PAIR_ACCEPT);
     assert.equal(hexs(f.slice(1, 33)), TV2_PUBB);
-    assert.equal(hexs(f.slice(33)), "37a77b756410336f");
+    assert.equal(hexs(f.slice(33, 41)), "37a77b756410336f");
+    assert.equal(f[41], 0x09);
     assert.throws(() => buildPairAcceptFrame(hex(TV2_PUBB), new Uint8Array(7)), /8/);
 });
 
@@ -154,14 +156,16 @@ test("ramki wewnetrzne kontrolne: 1 bajt, bez reqId (roznia sie od v1)", () => {
 // --- parseFrame2 ---
 
 test("parseFrame2: roundtrip wszystkich typow", () => {
-    const offer = parseFrame2(buildPairOfferFrame(hex(TV2_PUBA)));
+    const offer = parseFrame2(buildPairOfferFrame(hex(TV2_PUBA), 0x09));
     assert.equal(offer.type, "offer");
     assert.equal(hexs(offer.pub), TV2_PUBA);
+    assert.equal(offer.caps, 0x09);
 
-    const accept = parseFrame2(buildPairAcceptFrame(hex(TV2_PUBB), hex(TV2_PUBA).slice(0, 8)));
+    const accept = parseFrame2(buildPairAcceptFrame(hex(TV2_PUBB), hex(TV2_PUBA).slice(0, 8), 0x09));
     assert.equal(accept.type, "accept");
     assert.equal(hexs(accept.pub), TV2_PUBB);
     assert.equal(hexs(accept.echo), "37a77b756410336f");
+    assert.equal(accept.caps, 0x09);
 
     const ctTag = new Uint8Array(20);
     const msg = parseFrame2(buildMsgFrame(258, ctTag)); // 0x102 - test BE
@@ -184,18 +188,18 @@ test("parseFrame2: odrzuca nieznane typy i uciete ramki", () => {
 
 // --- opancerzenie (armor) ---
 
-test("TV-6a: payload PAIR_OFFER bit w bit", () => {
-    const lines = armorPayload(buildPairOfferFrame(hex(TV2_PUBA)), "AAA");
+test("TV-6a: payload PAIR_OFFER bit w bit (v3, caps = 0x0F)", () => {
+    const lines = armorPayload(buildPairOfferFrame(hex(TV2_PUBA), 0x0f), "AAA");
     assert.equal(lines.length, 1);
-    assert.equal(lines[0], "123ABDAAAABABAE32O63VMQIDG3YBVKIHKKXJ2AVHHRTMALXPM5JYVNRESTBCBLXSI");
-    assert.equal(lines[0].length, 66);
+    assert.equal(lines[0], "123ABDAAAABABAE32O63VMQIDG3YBVKIHKKXJ2AVHHRTMALXPM5JYVNRESTBCBLXSIDY");
+    assert.equal(lines[0].length, 68);
 });
 
-test("TV-6b: payload PAIR_ACCEPT bit w bit", () => {
-    const lines = armorPayload(buildPairAcceptFrame(hex(TV2_PUBB), hex(TV2_PUBA).slice(0, 8)), "AAA");
+test("TV-6b: payload PAIR_ACCEPT bit w bit (v3, caps = 0x0F)", () => {
+    const lines = armorPayload(buildPairAcceptFrame(hex(TV2_PUBB), hex(TV2_PUBA).slice(0, 8), 0x0f), "AAA");
     assert.equal(lines.length, 1);
-    assert.equal(lines[0], "123ABDAAAABABAKTYAJZ7W5LXSE3PEJ2NWIZNNJ5LEL5U6L3ATYR7ZKQBE4CR5X4WKN5HPN2WIEBTN4");
-    assert.equal(lines[0].length, 79);
+    assert.equal(lines[0], "123ABDAAAABABAKTYAJZ7W5LXSE3PEJ2NWIZNNJ5LEL5U6L3ATYR7ZKQBE4CR5X4WKN5HPN2WIEBTN4HQ");
+    assert.equal(lines[0].length, 81);
 });
 
 test("TV-5: payload MSG licznik=7 bit w bit (bez krypto - z gotowego ct+tag)", () => {
@@ -207,8 +211,8 @@ test("TV-5: payload MSG licznik=7 bit w bit (bez krypto - z gotowego ct+tag)", (
     assert.equal(lines[0].length, 97);
 });
 
-test("armorPayload: fragmentacja >1800 znakow base32", () => {
-    const big = new Uint8Array(2000); // 2000B -> 3200 znakow base32 -> 2 fragmenty
+test("armorPayload: fragmentacja >3736 znakow base32 (v3)", () => {
+    const big = new Uint8Array(2400); // 2400B -> 3840 znakow base32 -> 2 fragmenty
     for (let i = 0; i < big.length; i++) big[i] = i & 0xff;
     const lines = armorPayload(big, "ABC");
     assert.equal(lines.length, 2);
@@ -216,7 +220,7 @@ test("armorPayload: fragmentacja >1800 znakow base32", () => {
         assert.ok(line.startsWith("123ABDABC"), "naglowek: marker + msgId");
         assert.equal(line.slice(9, 11), ["AB", "AC"][i], "partIdx od 1");
         assert.equal(line.slice(11, 13), "AC", "partCount = 2");
-        assert.ok(line.length <= 13 + 1800, "fragment <= CHUNK_SIZE");
+        assert.ok(line.length <= 13 + 3736, "fragment <= CHUNK_SIZE (v3)");
     }
 });
 
@@ -1085,18 +1089,18 @@ test("compareBytes: porzadek leksykograficzny bajt po bajcie", async () => {
 });
 
 // ===========================================================================
-// F9: znikajace wiadomosci — ramka wewnetrzna TEXT_TIMED (0x03):
-// [0x03, ttl 4B uint32 BE sekundy, ...utf8]. applyInner zwraca
+// F9: znikajace wiadomosci — ramka wewnetrzna TEXT_TIMED (0x05 od v3):
+// [0x05, ttl 4B uint32 BE sekundy, ...utf8]. applyInner zwraca
 // {kind:"text", text, ttlSec}; ttl poza zakresem presetow -> unknown
 // (konwencja: nieznane/nieprawidlowe kindy po cichu ignorowane).
 // ===========================================================================
 
-test("F9: INNER2_TEXT_TIMED = 0x03 (kolejny wolny kind po UNPAIR)", async () => {
+test("F9/U4a: INNER2_TEXT_TIMED = 0x05 (0x03 zarezerwowane dla VOICE, cesura v3)", async () => {
     const { INNER2_TEXT_TIMED } = await import("../wire.js");
-    assert.equal(INNER2_TEXT_TIMED, 0x03);
+    assert.equal(INNER2_TEXT_TIMED, 0x05);
 });
 
-test("F9: buildTextTimedInner: [0x03, ttl 4B BE, utf8] + roundtrip A->B z ttlSec", async () => {
+test("F9: buildTextTimedInner: [0x05, ttl 4B BE, utf8] (v3) + roundtrip A->B z ttlSec", async () => {
     const { INNER2_TEXT_TIMED, buildTextTimedInner } = await import("../wire.js");
     const inner = buildTextTimedInner(120, "hej tam");
     assert.equal(inner[0], INNER2_TEXT_TIMED);
@@ -1138,18 +1142,18 @@ test("F9: applyInner TEXT_TIMED: granice ttl -> unknown; zwykly TEXT bez ttlSec"
 });
 
 // ===========================================================================
-// F10: usuwanie wiadomosci — ramka wewnetrzna DELETE (0x04):
+// F10: usuwanie wiadomosci — ramka wewnetrzna DELETE (0x06 od v3):
 // [0x04, count u8, N x 4B uint32 BE liczniki]. applyInner zwraca
 // {kind:"delete", counters}; zdeformowana dlugosc / count 0 -> unknown.
 // open() doklada licznik ramki do wyniku ok (mapowanie wpisow historii).
 // ===========================================================================
 
-test("F10: INNER2_DELETE = 0x04 (kolejny wolny kind po TEXT_TIMED)", async () => {
+test("F10/U4a: INNER2_DELETE = 0x06 (0x04 zarezerwowane dla IMAGE, cesura v3)", async () => {
     const { INNER2_DELETE } = await import("../wire.js");
-    assert.equal(INNER2_DELETE, 0x04);
+    assert.equal(INNER2_DELETE, 0x06);
 });
 
-test("F10: buildDeleteInner: [0x04, count, liczniki 4B BE] + roundtrip applyInner", async () => {
+test("F10: buildDeleteInner: [0x06, count, liczniki 4B BE] (v3) + roundtrip applyInner", async () => {
     const { INNER2_DELETE, buildDeleteInner } = await import("../wire.js");
     const inner = buildDeleteInner([5, 300]);
     assert.equal(inner[0], INNER2_DELETE);

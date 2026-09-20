@@ -424,7 +424,10 @@ export function telepathyCommand(genitive, payload) {
 export const MARKER2 = "123ABD";
 
 /** Fragment opancerzenia <= 1800 znakow base32 (jak v1). */
-export const CHUNK_SIZE = 1800;
+// ArkSzept v1 pkt. 4: sufit komendy 3800 zn. (zmierzony limit wejsciowy
+// Arkadii 4096 B z marginesem na celownik), fragment = 3736 zn. base32
+// = 2335 B/linie (decyzja 15). WIRE-v2 mial 1800 - cesura protokolu.
+export const CHUNK_SIZE = 3736;
 
 // Typy ramek zewnetrznych (WIRE-v2 pkt. 4)
 export const FRAME_PAIR_OFFER = 0x01;
@@ -432,12 +435,21 @@ export const FRAME_PAIR_ACCEPT = 0x02;
 export const FRAME_MSG = 0x03;
 export const FRAME_RESET_NOTIFY = 0x04;
 
-// Typy ramek wewnetrznych (plaintext wewnatrz MSG)
+// Typy ramek wewnetrznych (plaintext wewnatrz MSG) — ArkSzept v1 pkt. 5:
+// 0x03/0x04 zarezerwowane przez spec dla VOICE/IMAGE; TEXT_TIMED i DELETE
+// (fale F9/F10, WIRE-v2) przenumerowane przy cesurze
 export const INNER2_TEXT = 0x00;
 export const INNER2_WIPE_HISTORY = 0x01;
 export const INNER2_UNPAIR = 0x02;
-export const INNER2_TEXT_TIMED = 0x03;
-export const INNER2_DELETE = 0x04;
+export const INNER2_VOICE = 0x03;
+export const INNER2_TEXT_TIMED = 0x05;
+export const INNER2_DELETE = 0x06;
+
+// VoS (ArkSzept v1 pkt. 16): reguly twarde na drucie
+export const VOICE_MAX_DURATION_MS = 10000; // V2
+export const VOICE_MAX_CAPTION_BYTES = 100; // pkt. 16.2
+export const VOICE_MAX_BODY = 2305; // V3: caption + bitstream (budzet linii 2335 - 30 B narzutu)
+export const VOICE_KNOWN_CODECS = [0, 1, 2, 3, 4]; // 0-3 Codec2, 4 Opus/WebM
 
 /**
  * msgId na drucie: 3 znaki base32 = dolne 15 bitow licznika wiadomosci
@@ -642,32 +654,48 @@ export function x25519Base(scalar) {
 // ---------------------------------------------------------------------------
 
 /**
- * PAIR_OFFER: 0x01 || pub(32B).
+ * Caps (ArkSzept v1 pkt. 5): bit0 VoS, bit1 IoS, bit2 IoS-AVIF,
+ * bit3 VoS-Opus; bity 4-7 zarezerwowane - nadawca zeruje.
+ */
+function checkCaps(caps) {
+    if (!Number.isInteger(caps) || caps < 0 || caps > 0x0f) {
+        throw new Error("caps: bajt mozliwosci 0x00-0x0F (bity 4-7 zerowane)");
+    }
+}
+
+/**
+ * PAIR_OFFER (v3): 0x01 || pub(32B) || caps(1B).
  * @param {Uint8Array} pub 32 bajty
+ * @param {number} caps bajt mozliwosci (0x00-0x0F)
  * @returns {Uint8Array}
  */
-export function buildPairOfferFrame(pub) {
+export function buildPairOfferFrame(pub, caps) {
     if (pub.length !== 32) throw new Error("PAIR_OFFER: pub musi miec 32 bajty");
-    const f = new Uint8Array(33);
+    checkCaps(caps);
+    const f = new Uint8Array(34);
     f[0] = FRAME_PAIR_OFFER;
     f.set(pub, 1);
+    f[33] = caps;
     return f;
 }
 
 /**
- * PAIR_ACCEPT: 0x02 || pub(32B) || echo(8B). echo = pierwsze 8B pubu
- * akceptowanej oferty (routing, nie krypto).
+ * PAIR_ACCEPT (v3): 0x02 || pub(32B) || echo(8B) || caps(1B).
+ * echo = pierwsze 8B pubu akceptowanej oferty (routing, nie krypto).
  * @param {Uint8Array} pub 32 bajty
  * @param {Uint8Array} echo 8 bajtow
+ * @param {number} caps bajt mozliwosci (0x00-0x0F)
  * @returns {Uint8Array}
  */
-export function buildPairAcceptFrame(pub, echo) {
+export function buildPairAcceptFrame(pub, echo, caps) {
     if (pub.length !== 32) throw new Error("PAIR_ACCEPT: pub musi miec 32 bajty");
     if (echo.length !== 8) throw new Error("PAIR_ACCEPT: echo musi miec 8 bajtow");
-    const f = new Uint8Array(41);
+    checkCaps(caps);
+    const f = new Uint8Array(42);
     f[0] = FRAME_PAIR_ACCEPT;
     f.set(pub, 1);
     f.set(echo, 33);
+    f[41] = caps;
     return f;
 }
 
@@ -781,10 +809,74 @@ export function buildDeleteInner(counters) {
 }
 
 /**
- * Parsuje zlozona ramke v2 (po base32-decode).
+ * VOICE (ramka wewnetrzna, ArkSzept v1 pkt. 16.2):
+ * 0x03 || codec_id(1) || duration_ms(2 LE) || caption_len(1) || caption || bitstream.
+ * Reguly twarde (pkt. 16.3): V2 duration <= 10 000 ms, V3 caption +
+ * bitstream <= 2305 B - nadawca gwarantuje konstrukcyjnie (drabinka 16.5);
+ * V1 (partCount = 1) i V4 (caps bit0) pilnowane poza ta funkcja.
+ * @param {number} codecId 0-3 Codec2, 4 Opus/WebM
+ * @param {number} durationMs dlugosc mowy po trimie (1..10000)
+ * @param {Uint8Array} caption UTF-8, <= 100 B (0 = brak podpisu)
+ * @param {Uint8Array} bitstream
+ * @returns {Uint8Array}
+ */
+export function buildVoiceInner(codecId, durationMs, caption, bitstream) {
+    if (!VOICE_KNOWN_CODECS.includes(codecId)) {
+        throw new Error("VOICE: codec_id nieznany (0-3 Codec2, 4 Opus)");
+    }
+    if (!Number.isInteger(durationMs) || durationMs < 1 || durationMs > VOICE_MAX_DURATION_MS) {
+        throw new Error("VOICE: duration_ms poza zakresem 1..10000 (V2)");
+    }
+    if (caption.length > VOICE_MAX_CAPTION_BYTES) {
+        throw new Error("VOICE: caption > 100 B (pkt. 16.2)");
+    }
+    if (caption.length + bitstream.length > VOICE_MAX_BODY) {
+        throw new Error("VOICE: caption + bitstream > 2305 B (V3)");
+    }
+    const inner = new Uint8Array(5 + caption.length + bitstream.length);
+    inner[0] = INNER2_VOICE;
+    inner[1] = codecId;
+    inner[2] = durationMs & 0xff;
+    inner[3] = (durationMs >>> 8) & 0xff;
+    inner[4] = caption.length;
+    inner.set(caption, 5);
+    inner.set(bitstream, 5 + caption.length);
+    return inner;
+}
+
+/**
+ * Parser rekordu VOICE (strona odbiorcza). Odrzuca (null): rekord
+ * strukturalnie uszkodzony, duration > 10 000 (V2), caption_len
+ * niespojny z dlugoscia, codec_id spoza znanych (wpis nieobslugiwany
+ * dostaje UI po stronie index.ts dla codec 128+? nie - null = cale
+ * "nieobslugiwany format").
+ * @param {Uint8Array} inner plaintext wewnatrz MSG (z bajtem typu)
+ * @returns {null | {codecId: number, durationMs: number,
+ *   caption: Uint8Array, bitstream: Uint8Array}}
+ */
+export function parseVoiceInner(inner) {
+    if (inner.length < 5 + 0 + 1) return null; // typ + codec + dur + cap_len + min. 1 B bitstreamu
+    if (inner[0] !== INNER2_VOICE) return null;
+    const codecId = inner[1];
+    if (!VOICE_KNOWN_CODECS.includes(codecId)) return null;
+    const durationMs = inner[2] | (inner[3] << 8);
+    if (durationMs < 1 || durationMs > VOICE_MAX_DURATION_MS) return null; // V2
+    const capLen = inner[4];
+    if (inner.length < 5 + capLen + 1) return null;
+    return {
+        codecId,
+        durationMs,
+        caption: inner.slice(5, 5 + capLen),
+        bitstream: inner.slice(5 + capLen),
+    };
+}
+
+/**
+ * Parsuje zlozona ramke v3 (po base32-decode). Twarda cesura: ramki PAIR
+ * bez bajtu caps (33 B / 41 B, format WIRE-v2) sa odrzucane (null).
  * @param {Uint8Array} bytes
- * @returns {null | {type: "offer", pub: Uint8Array}
- *   | {type: "accept", pub: Uint8Array, echo: Uint8Array}
+ * @returns {null | {type: "offer", pub: Uint8Array, caps: number}
+ *   | {type: "accept", pub: Uint8Array, echo: Uint8Array, caps: number}
  *   | {type: "msg", counter: number, ctTag: Uint8Array}
  *   | {type: "reset"}} null gdy ramka niepoprawna.
  */
@@ -792,12 +884,12 @@ export function parseFrame2(bytes) {
     if (bytes.length === 0) return null;
     const type = bytes[0];
     if (type === FRAME_PAIR_OFFER) {
-        if (bytes.length !== 33) return null;
-        return { type: "offer", pub: bytes.slice(1) };
+        if (bytes.length !== 34) return null; // cesura: 33 B (WIRE-v2) odrzucane
+        return { type: "offer", pub: bytes.slice(1, 33), caps: bytes[33] };
     }
     if (type === FRAME_PAIR_ACCEPT) {
-        if (bytes.length !== 41) return null;
-        return { type: "accept", pub: bytes.slice(1, 33), echo: bytes.slice(33) };
+        if (bytes.length !== 42) return null; // cesura: 41 B (WIRE-v2) odrzucane
+        return { type: "accept", pub: bytes.slice(1, 33), echo: bytes.slice(33, 41), caps: bytes[41] };
     }
     if (type === FRAME_MSG) {
         if (bytes.length < 1 + 8 + 16) return null; // min. pusty ct + tag
@@ -1231,12 +1323,16 @@ export class ContactMachine2 {
      * @param {(cb: () => void, ms: number) => any} [opts.setTimeoutFn]
      * @param {(id: any) => void} [opts.clearTimeoutFn]
      * @param {object} [opts.snapshot] stan z persist (restart)
+     * @param {number} [opts.caps] wlasny bajt mozliwosci (ArkSzept v1 pkt. 5)
      */
     constructor(opts) {
         this.generateKeyPair = opts.generateKeyPair;
         this.persistFn = opts.persist;
         this.setTimeoutFn = opts.setTimeoutFn || ((cb, ms) => setTimeout(cb, ms));
         this.clearTimeoutFn = opts.clearTimeoutFn || ((id) => clearTimeout(id));
+        // v3: wlasne caps osadzane w ramkach PAIR_*, caps peera zapamietane
+        // z oferty/akceptacji (persist w snapshocie)
+        this.caps = opts.caps ?? 0;
         const snap = opts.snapshot;
         /** @type {"niesparowany"|"oczekuje"|"sparowany"} */
         this.state = snap ? snap.state : "niesparowany";
@@ -1246,6 +1342,7 @@ export class ContactMachine2 {
         /** @type {Uint8Array|null} najswiezsza oferta od peera */
         this.incoming = snap ? snap.incoming : null;
         this.fp8 = snap ? snap.fp8 : null;
+        this.peerCaps = snap && typeof snap.peerCaps === "number" ? snap.peerCaps : 0;
         this.lastOfferFrame = null;
         const ss = snap ? snap.session : null;
         this.session = new Session2({
@@ -1270,6 +1367,7 @@ export class ContactMachine2 {
             pending: this.pending.map((o) => ({ pub: o.pub, priv: o.priv })),
             incoming: this.incoming,
             fp8: this.fp8,
+            peerCaps: this.peerCaps,
             session: this.session.snapshot(),
         };
     }
@@ -1288,7 +1386,7 @@ export class ContactMachine2 {
         this.pending.push({ pub: kp.pub, priv: kp.priv });
         while (this.pending.length > PENDING_OFFERS_CAP) this.pending.shift();
         if (this.state === "niesparowany") this.state = "oczekuje";
-        this.lastOfferFrame = buildPairOfferFrame(kp.pub);
+        this.lastOfferFrame = buildPairOfferFrame(kp.pub, this.caps);
         this.persist();
         return { frame: this.lastOfferFrame };
     }
@@ -1299,8 +1397,9 @@ export class ContactMachine2 {
      * @param {Uint8Array} pub
      * @returns {{kind: "offer", crossed: boolean, canAccept: boolean}}
      */
-    rxOffer(pub) {
+    rxOffer(pub, caps = 0) {
         this.incoming = pub;
+        this.peerCaps = caps; // v3: mozliwosci peera z ramki oferty
         this.persist();
         if (this.state === "oczekuje" && this.pending.length > 0) {
             // skrzyzowane oferty: akceptowac wolno wylacznie stronie HI
@@ -1332,7 +1431,7 @@ export class ContactMachine2 {
             // HI akceptuje skrzyzowana oferte pubem z wlasnej oferty
             this.pending.pop();
             const keys = await deriveSessionKeys2(own.priv, own.pub, this.incoming);
-            const frame = buildPairAcceptFrame(own.pub, this.incoming.slice(0, 8));
+            const frame = buildPairAcceptFrame(own.pub, this.incoming.slice(0, 8), this.caps);
             this.session.rekey(keys.kSend, keys.kRecv);
             this.fp8 = keys.fp8;
             this.state = "sparowany";
@@ -1347,7 +1446,7 @@ export class ContactMachine2 {
             return { ok: false, reason: "self-pair zakazany" }; // zero ramki
         }
         const keys = await deriveSessionKeys2(kp.priv, kp.pub, this.incoming);
-        const frame = buildPairAcceptFrame(kp.pub, this.incoming.slice(0, 8));
+        const frame = buildPairAcceptFrame(kp.pub, this.incoming.slice(0, 8), this.caps);
         this.session.rekey(keys.kSend, keys.kRecv); // w P: re-pair; w N: swieza sesja
         this.fp8 = keys.fp8;
         this.state = "sparowany";
@@ -1364,12 +1463,13 @@ export class ContactMachine2 {
      * @param {Uint8Array} echo 8 bajtow
      * @returns {Promise<{kind: "paired"|"repaired"|"ignored"}>}
      */
-    async rxAccept(pub, echo) {
+    async rxAccept(pub, echo, caps = 0) {
         const idx = this.pending.findIndex((o) => bytesEqual(o.pub.slice(0, 8), echo));
         if (idx < 0) return { kind: "ignored" };
         const offer = this.pending[idx];
         if (bytesEqual(offer.pub, pub)) return { kind: "ignored" }; // self-pair
         this.pending.splice(idx, 1);
+        this.peerCaps = caps; // v3: mozliwosci peera z ramki akceptacji
         const keys = await deriveSessionKeys2(offer.priv, offer.pub, pub);
         const wasRepaired = this.state === "sparowany";
         this.session.rekey(keys.kSend, keys.kRecv);
@@ -1425,6 +1525,13 @@ export class ContactMachine2 {
      */
     applyInner(inner) {
         if (inner.length === 0) return { kind: "unknown" };
+        if (inner[0] === INNER2_VOICE) {
+            // V2 (duration <= 10 s) i znane codec_id pilnuje parser; V1
+            // (partCount = 1) pilnuje sciezka reassembly w index.ts
+            const rec = parseVoiceInner(inner);
+            if (!rec) return { kind: "unknown" };
+            return { kind: "voice", voice: rec };
+        }
         if (inner[0] === INNER2_TEXT) {
             return { kind: "text", text: new TextDecoder().decode(inner.slice(1)) };
         }
@@ -1469,6 +1576,7 @@ export class ContactMachine2 {
         this.verified = false;
         this.pending = [];
         this.incoming = null;
+        this.peerCaps = 0; // caps zyja z parowaniem; re-pair renegocjuje
         this.fp8 = null;
         this.persist();
     }
