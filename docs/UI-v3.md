@@ -1,0 +1,261 @@
+# ArkSzept — UI v3 (specyfikacja realizacyjna)
+
+**Data:** 2026-09-20 · **Status:** zatwierdzone przez właściciela (decyzje
+z sesji projektowej 2026-09-20, „wszystko wedle rekomendacji") ·
+**Powiązane:** `UI-v2.md` (tokeny, ikony, zachowania zachowane),
+`ARKSZEPT-v1.md` v1.4 (protokół, nośniki, limity), WIRE-v2 §17.
+
+Założenia nadrzędne: standard współczesnych komunikatorów desktopowych
+(lista rozmów + rozmowa), zero konfiguracji od użytkownika, stan zawsze
+widoczny bez otwierania menu, każda akcja ma świadomy klik. Dokument
+normatywny — odchylenia tylko po decyzji właściciela.
+
+---
+
+## 1. Ograniczenia klienta (zweryfikowane na kodzie Dargoth, 2026-09-20)
+
+- Popup pluginu: szerokość początkowa = 50% viewportu, clamp
+  **350–700 px**; **brak resize przez użytkownika**; draggable +
+  dokowanie; pełny nowoczesny CSS (flex, sticky, zmienne).
+- Skład drużyny dostępny z `api.team.getMembers()` / `getLeader()`;
+  obecność na lokacji z menedżera obiektów klienta.
+- Wniosek: **auto-dobór layoutu jest obowiązkowy** (pkt. 2), tryb
+  jednopanelowy jest wariantem domyślnym na wąskich oknach.
+
+## 2. Layout z auto-doborem (normatywny)
+
+Plugin obserwuje faktyczną szerokość popupu na żywo (ResizeObserver na
+korzeniu `.arkszept-root`) i przełącza layout dynamicznie, także w
+trakcie zmiany rozmiaru okna przeglądarki:
+
+```
+szerokość wewnętrzna ≥ 640 px → DWA PANELE (lista | rozmowa)
+szerokość wewnętrzna < 640 px → JEDEN PANEL: Lista ⇄ Rozmowa
+```
+
+```
+┌──────────────┬──────────────────────────────────┐
+│ LISTA        │ NAGŁÓWEK: (A) Ala [Szept ▾] 🛡 ⋮ │
+│ KONTAKTÓW    ├──────────────────────────────────┤
+│              │ BANER (warunkowy)                │
+│ 🔍 szukaj    ├──────────────────────────────────┤
+│              │                                  │
+│ (A) Ala    ② │ HISTORIA DYMKÓW                  │
+│ (B) Bob      │ (multicast: status per odbiorca) │
+│ (C) Cel    ① │                                  │
+│              ├──────────────────────────────────┤
+│ [+ Dodaj]    │ KOMPOZER                         │
+│ [⚙]          │ 🎤 🖼 ⏱ │ textarea │ [Wyślij]    │
+└──────────────┴──────────────────────────────────┘
+```
+
+Stan „który panel widzę" w trybie jednopanelowym trzymany w RAM per
+okno; otwarcie okna = lista, gdy są nieprzeczytane → rozmowa z
+nieprzeczytanymi, inaczej ostatnia aktywna rozmowa.
+
+## 3. Lista kontaktów (panel 1)
+
+Wiersz kontaktu:
+
+```
+[(A)] Ala          [🧠][🛡] ②
+      ostatnia wiadomość, dim, 1 linia…
+```
+
+- **Awatar:** kółko z inicjałem; kolor deterministyczny z hasha imienia
+  (paleta pochodna tokenów; ta sama osoba = zawsze ten sam kolor).
+- **Badge nieprzeczytanych:** liczba w kółku `arkszept-accent`;
+  zastępuje gwiazdkę `*` z v2 (gwiazdka wygaszona).
+- **Mini-ikony stanu** (dim; zawsze ikona + tooltip, nigdy sam kolor):
+  tarcza (sparowany; zielona gdy zweryfikowany), 🧠 gdy nośnik kontaktu
+  = telepatia, ⏱ gdy TTL włączone.
+- **Podgląd ostatniej wiadomości:** dim, jedna linia z ellipsis;
+  wiadomość nieodszyfrowywalna (brak kluczy po restarcie) → „• • •".
+- **Sortowanie:** ostatnia aktywność na górze; bez rozdzielania na
+  sekcje sparowani/niesparowani.
+- **Wyszukiwarka** na górze panelu: filtr live po imieniu (bez
+  rozróżniania wielkości liter).
+- **Dół panelu:** [+ Dodaj kontakt] (zawsze widoczny, poza menu) i
+  [⚙ Ustawienia].
+
+## 4. Nagłówek rozmowy
+
+`[(A)] Imię  [chip nośnika] [chip TTL] [🛡] [⋮]`
+
+- **Chip nośnika** — pigułka „Szept ▾" / „Telepatia ▾", zawsze
+  widoczna; klik rozwija przełącznik Szept/Telepatia 🧠. Zastępuje
+  pozycję „Nośnik: …" w menu ⋮ z v2. Pozycja „Telepatia" wyszarzona
+  przy master OFF, tooltip: „Włącz Telepatię w ustawieniach".
+- **Chip TTL** — widoczny tylko gdy TTL włączone; klik = widok presetów
+  (jak v2).
+- **Tarcza stanu** — 4 stany bez zmian (UI-v2 pkt. 3), klik → SAS.
+- **Menu ⋮** — wyłącznie akcje rozmowy: Zweryfikuj, Wyczyść rozmowę,
+  Edytuj kontakt, Usuń kontakt, Usuń parowanie (czerwone, na dole),
+  Pomoc. Pozycje „Dodaj kontakt" i „Sparuj" znikają z menu (patrz
+  pkt. 3 i 5).
+
+## 5. Banery (warunkowe, pełna szerokość, pod nagłówkiem)
+
+- **Desync** — bez zmian (amber + „Napraw szyfrowanie").
+- **Oferta parowania / SAS do sprawdzenia** — bez zmian.
+- **Niesparowany z niepustą historią (NOWY):** amber,
+  „⚠ Rozmowa niesparowana" + przycisk [Sparuj]. Uzasadnienie: stan
+  bezpieczeństwa nie może wymagać otwarcia menu; ta sama rodzina
+  „stan wymagający akcji = baner + przycisk" co desync. Pusta historia
+  zostaje z dużym CTA onboardingowym (bez zmian).
+
+## 6. Historia
+
+Bez zmian z v2 (dymki, meta-wiersz, ✓/zegar, TTL countdown, „nowe
+poniżej", zwijanie duplikatów). Dodatek multicast:
+
+- Dymek własny multicast ma zwijany wiersz statusu:
+  `✓ dostarczono: Ala, Bob   ⏳ Cel   [rozwiń]` — każdy odbiorca ma
+  własny tor pending → echo; klik rozwija listę per odbiorca;
+  niedostarczenie per odbiorca z powodem (offline / zła forma).
+
+## 7. Kompozer (przebudowa stopki)
+
+```
+┌────────────────────────────────────────────┐
+│ 🎤  🖼  ⏱ │ textarea (autogrow) │ [Wyślij] │
+│           │ linie: 1/2 · Do: Ala ▾         │
+└────────────────────────────────────────────┘
+```
+
+- **Toolbar ikon po lewej:** 🎤 VoS, 🖼 IoS, ⏱ TTL — same ikony, cel
+  dotyku ≥ 32 px, tooltip z nazwą.
+- **Disabled z powodem zamiast ukrywania** (normatywne): np. 🖼 przy
+  nośniku telepatia wyszarzone, tooltip „Obrazy tylko szeptem —
+  rozmówca musi być na lokacji"; 🎤 przy braku caps bit0: „Rozmówca ma
+  starszą wersję — sparujcie ponownie po aktualizacji".
+- **Cooldown IoS:** odliczanie na ikonie 🖼 („1:47").
+- **Stan aktywny** (TTL on, nagrywanie trwa): ikona w `arkszept-accent`;
+  nagrywanie dodatkowo: czerwona kropka + czas przy textarei.
+- **Checkbox „Szyfruj szepty"** zostaje przy kompozerze (akcja rozmowy,
+  per kontakt, RAM-only, domyślnie ON — semantyka bez zmian).
+- **Master toggle Telepatia** znika ze stopki → Ustawienia ⚙ (pkt. 9).
+- **[Wyślij]** zostaje pełnoprawnym przyciskiem tekstowym po prawej
+  (akcja główna — nie sama ikona).
+- Enter wysyła, Shift+Enter nowa linia — bez zmian.
+
+### 7.1. Licznik linii telepatii
+
+Przy nośniku telepatia pod textareą: „linie: 1/2" (dim) → przy 2/2
+amber → przy przekroczeniu czerwony + [Wyślij] disabled z tooltipem
+„Za długie na telepatię — skróć albo przełącz nośnik na szept".
+
+- Licznik = **estymata arytmetyczna** na żywo (rozmiar plaintextu +
+  stały narzut ramki + padding kubełkowy — deterministyczny; dokładność
+  potwierdzana na wektorach w fali U2). NIGDY przez wywołanie seal()
+  (konsumuje licznik sesji).
+- **Twarda walidacja na opancerzonych ramkach przy wysyłce** (F4)
+  zostaje ostatecznym strażnikiem — licznik jest prewencją, walidacja
+  jest gwarancją.
+- Przy nośniku szept licznika nie ma (brak limitu).
+
+### 7.2. Wiersz „Do:" (multicast)
+
+Domyślnie bieżący kontakt. Klik rozwija picker:
+
+```
+┌ Odbiorcy ─────────────────────────────────┐
+│ ○ Bieżący kontakt (Ala)                   │
+│ ○ Wybrani:                                │
+│   ☑ Ala   ☐ Bob   ☑ Cel   ☐ Daga          │
+│   [ ⚑ Cała drużyna ] [ ⌂ Wszyscy na lokacji ] │
+│   wybrano: 2 — sparowani i dostępni       │
+└───────────────────────────────────────────┘
+```
+
+- Checklista = wszystkie sparowane kontakty; niesparowane wyszarzone
+  z tooltipem „Sparuj najpierw".
+- **[⚑ Cała drużyna]:** jeden klik zaznacza sparowane kontakty będące
+  w aktualnej drużynie (`api.team.getMembers()`).
+- **[⌂ Wszyscy na lokacji]:** jeden klik zaznacza sparowane kontakty
+  obecne na lokacji (menedżer obiektów klienta).
+- Klawisze auto-zaznaczają, NIGDY nie wysyłają — użytkownik widzi
+  zaznaczenie, może odhaczyć osoby, wysyłka zawsze świadomym [Wyślij].
+- Pomijani (niesparowany / brak caps / offline przy wysyłce) wypisani
+  w statusie z powodem (jak w specu VoS 16.6 pkt 5).
+- Multicast wyłącznie szeptem (ARKSZEPT-v1 v1.4): przy nośniku telepatia
+  picker pokazuje tylko „Bieżący kontakt" z notką „Telepatia jest 1:1".
+- Wybór N > 1 → chipy odbiorców przy kompozerze: „Ala, Bob +2".
+
+## 8. Widoki modalne (podmiana historii, wzorzec SAS z v2)
+
+- **Podgląd głosówki (VoS):** odtwarzacz dekodowanego bitstreamu,
+  caption, jakość („dobra radiowa"), lista odbiorców, [Wyślij][Anuluj].
+- **Podgląd obrazu (IoS):** obraz po kompresji (dokładnie ten, który
+  zobaczy odbiorca), caption, „3 linie, ~2 s", [Wyślij][Anuluj].
+- **Ustawienia (⚙):** master Telepatia (domyślnie OFF), autoplay
+  głosówek (domyślnie ON), wyciszone kontakty, licencje (odnośnik do
+  THIRD-PARTY-NOTICES).
+- **Pomoc:** overlay jak v2 + odnośnik do ustawień.
+- **SAS:** bez zmian (podwidok z 4×4 cyframi monospace).
+
+## 9. Nawigacja jednopanelowa (< 640 px)
+
+- Lista ↔ Rozmowa: strzałka wstecz w nagłówku rozmowy wraca do listy;
+  przy strzałce sumaryczny badge nieprzeczytanych z pozostałych rozmów.
+- Menu ⋮ i wszystkie widoki modalne działają identycznie w obu trybach.
+
+## 10. Tokeny i ikony
+
+- **Zero nowych kolorów** — tokeny UI-v2 pkt. 5 obowiązują w całości.
+- Nowe ikony do uikita (SVG stroke 1.5, grid 24, currentColor, ta sama
+  reguła PNG dla klientów Lua): mikrofon 🎤, obraz 🖼, zegar-TTL ⏱,
+  telepatia (głowa/fale), checkbox, strzałka-wstecz-do-listy, ⚙
+  ustawienia, ⚑ drużyna, ⌂ lokacja, plus.
+- Kontrasty ≥ 4.5:1 — do weryfikacji przy implementacji każdej fali.
+
+## 11. Dostępność
+
+- Stan nigdy samym kolorem (ikona + tekst/tooltip) — jak UI-v2 pkt. 9.
+- Wszystkie kontrolki z aria-label; lista kontaktów jako listbox z
+  rozmowami; fokus klawiatury widoczny; nawigacja strzałkami po liście.
+- Cele dotyku ≥ 32 px (mobile).
+
+## 12. Zachowania zachowane z v2 (nie ruszać)
+
+Dirty guard formularzy inline, formularze dodaj/edytuj (3 formy
+imienia), notki na ekranie gry, „nowe poniżej", znacznik „(jawnie)",
+częściowa dostawa zegar → brakujące części, onboarding pustego stanu,
+scroll do dołu przy otwarciu, persystencja kontaktów i parowań.
+
+## 13. Mapowanie v2 → v3
+
+| Element v2 | Los w v3 |
+|---|---|
+| select kontaktu | znika → lista kontaktów (pkt. 3) |
+| gwiazdka `*` unread lead | znika → badge liczbowy (pkt. 3) |
+| ☑ Telepatia (stopka) | → Ustawienia ⚙ (pkt. 8) |
+| ☑ Szyfruj szepty (stopka) | zostaje przy kompozerze (pkt. 7) |
+| ⋮ „Dodaj kontakt" | → lista, stały przycisk (pkt. 3) |
+| ⋮ „Sparuj" (niesparowany z historią) | → baner amber (pkt. 5) |
+| ⋮ „Nośnik: telepatia" | → chip nośnika w nagłówku (pkt. 4) |
+| banery desync/oferta/SAS, tarcza, dymki | bez zmian |
+| Pomoc | ⋮ rozmowy + Ustawienia |
+
+## 14. Fale implementacyjne (każda red→green, release po fali)
+
+- **U1 — lista kontaktów + auto-dobór layoutu + nawigacja
+  jednopanelowa** (pkt. 2, 3, 9). Kryteria: badge'e, sortowanie,
+  wyszukiwarka, próg 640 px, dirty guard współpracuje z nawigacją,
+  pełna migracja selektorów testowych (największa fala testowa).
+- **U2 — kompozer:** toolbar (puste kontrolki 🎤🖼 disabled z powodami
+  + ⏱ TTL przeniesiony), chip nośnika, baner Sparuj, licznik linii,
+  ustawienia ⚙ z master Telepatia (pkt. 4, 5, 7, 7.1, 8).
+- **U3 — multicast:** picker „Do:", auto-zaznaczenie drużyna/lokacja,
+  statusy per odbiorca w historii (pkt. 6, 7.2).
+- **U4 — VoS** wpina się w 🎤 (moduł wg ARKSZEPT-v1 pkt. 16).
+- **U5 — IoS** wpina się w 🖼 (moduł wg ARKSZEPT-v1 pkt. 15).
+
+Kolejność twarda: U1 → U2 → U3 → (U4, U5 dowolnie po U2).
+
+---
+
+*Dokument zamraża projekt UI v3 dla klienta Dargoth. Porty na
+Mudlet/WWW/mudlet-web wg decyzji 10 — po portach ToS; lista kontaktów
+i layout są renderer-agnostyczne, port to kwestia renderera, nie
+projektu.*
