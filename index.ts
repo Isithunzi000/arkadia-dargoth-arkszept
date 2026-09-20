@@ -36,7 +36,7 @@ import {
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "2.8.0";
+const PLUGIN_VERSION = "2.9.0";
 const PLUGIN_BUILD_DATE = "20-09-2026";
 
 const TAG = "arkszept";
@@ -134,7 +134,15 @@ type HistoryEntry = {
     // (fp8 w hex); zdalne kasowanie tylko dla wpisow biezacej epoki
     counter?: number;
     sessionFp?: string;
+    // multicast (U3): nogi wysylki per odbiorca; wiersz statusu w dymku
+    // zwijany (mcExpanded = rozwiniety RAM-only)
+    recipients?: McLeg[];
+    mcExpanded?: boolean;
 };
+
+// U3 (UI-v3 pkt 6): jedna noga multicastu - wlasny tor pending -> echo,
+// niepowodzenie z powodem (offline / zla forma / brak echa)
+type McLeg = { name: string; status: SendStatus; reason?: string; plain?: boolean };
 
 type Contact = {
     name: string;
@@ -165,6 +173,11 @@ type PendingSend = {
     contactName: string;
     entry: HistoryEntry;
     timer: number;
+    // U3: noga multicastu + rozmowa do przerenderowania (dymek zyje w
+    // aktywnej rozmowie nadawcy, nie u odbiorcy) + hak kolejki szeregowej
+    mcLeg?: McLeg;
+    viewName?: string;
+    onDone?: () => void;
 };
 
 // Rekord jednej linii szyfrogramu: nadawca z regexa gry + oryginalny tekst
@@ -204,6 +217,8 @@ type UiRefs = {
     enterCheck: HTMLInputElement;
     toolTtl: HTMLButtonElement;
     lineCounter: HTMLElement;
+    doBtn: HTMLButtonElement;
+    pickerHost: HTMLElement;
     sendBtn: HTMLButtonElement;
     status: HTMLElement;
 };
@@ -310,7 +325,7 @@ let inlineGuardAction: (() => void) | null = null;
 // okno kontekstowych bledow wysylki: ostatnia wyslana wiadomosc tekstowa
 // (gra zwraca "Szepnij komu co?" / "Slucham?" bez adresata)
 let lastSentAt = -1e15;
-let lastSentRef: { contactName: string; entry: HistoryEntry } | null = null;
+let lastSentRef: { contactName: string; entry: HistoryEntry; mcLeg?: McLeg } | null = null;
 
 // ---------------------------------------------------------------------------
 // Small utilities
@@ -1087,6 +1102,12 @@ const SEND_ERROR_MSGS: Record<SendErrorKind, string> = {
     offline: "Niedoręczono — rozmówca niedostępny (offline?)",
     inactive: "Niedoręczono — telepatia nieaktywna (euforia wygasła?)",
 };
+// U3: krotkie powody do wiersza statusu dymka multicast (per odbiorca)
+const MC_ERROR_REASONS: Record<SendErrorKind, string> = {
+    generic: "zła forma albo offline",
+    offline: "offline",
+    inactive: "telepatia nieaktywna",
+};
 
 function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind): AnsiAwareBuffer | null {
     try {
@@ -1094,22 +1115,34 @@ function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind): AnsiAwa
         if (!lastSentRef || Date.now() - lastSentAt > SEND_ERROR_WINDOW_MS) return line;
         const contactName = lastSentRef.contactName;
         const entry = lastSentRef.entry;
+        const mcLeg = lastSentRef.mcLeg;
         lastSentRef = null; // jednorazowe: kolejny blad w oknie = kolejna wysylka
-        entry.status = "failed";
+        let viewName = contactName;
+        if (mcLeg) {
+            // U3: blad dotyczy biezacej nogi (kolejka szeregowa = jedna noga
+            // w locie); powod w wierszu statusu dymka, bez wpisu w historii
+            mcLeg.status = "failed";
+            mcLeg.reason = MC_ERROR_REASONS[errKind];
+            mcAggregate(entry);
+        } else {
+            entry.status = "failed";
+        }
         // zgas timeout echa, jesli wpis byl sledzony
         for (const [id, p] of pendingSends) {
             if (p.entry === entry) {
                 window.clearTimeout(p.timer);
                 pendingSends.delete(id);
+                if (p.viewName) viewName = p.viewName;
+                if (p.onDone) p.onDone(); // kolejka szeregowa U3 idzie dalej
             }
         }
         const msg = SEND_ERROR_MSGS[errKind];
         const c = contacts.get(contactName);
-        if (c) {
+        if (c && !mcLeg) {
             appendHistory(c, { ts: Date.now(), dir: "info", kind: "error", text: msg });
         }
         setStatus(msg, "error");
-        if (isWindowOpen() && ui && activeContactName === contactName) renderHistory();
+        if (isWindowOpen() && ui && activeContactName === viewName) renderHistory();
         return null;
     } catch (err) {
         console.error("arkszept send-error error:", err);
@@ -1131,9 +1164,9 @@ function handleTelepathyExpired(line: AnsiAwareBuffer): AnsiAwareBuffer | null {
     }
 }
 
-function noteSent(contactName: string, entry: HistoryEntry): void {
+function noteSent(contactName: string, entry: HistoryEntry, mcLeg?: McLeg): void {
     lastSentAt = Date.now();
-    lastSentRef = { contactName: contactName, entry: entry };
+    lastSentRef = { contactName: contactName, entry: entry, mcLeg: mcLeg };
 }
 
 // bearer: "szept" (echo "Szepczesz do X:") albo "telepatia" (echo
@@ -1160,13 +1193,25 @@ function handleEcho(line: AnsiAwareBuffer, matches: RegExpMatchArray, bearer: Be
             if (pending) {
                 window.clearTimeout(pending.timer);
                 pendingSends.delete(msgId);
-                pending.entry.status = "delivered";
-                if (isWindowOpen() && activeContactName === pending.contactName) renderHistory();
+                // U3: noga multicastu rozstrzyga sie per odbiorca, agregat
+                // na wpisie; 1:1 bez zmian
+                if (pending.mcLeg) {
+                    pending.mcLeg.status = "delivered";
+                    mcAggregate(pending.entry);
+                } else {
+                    pending.entry.status = "delivered";
+                }
+                if (
+                    isWindowOpen() &&
+                    (activeContactName === pending.contactName || activeContactName === pending.viewName)
+                )
+                    renderHistory();
                 // notka raz na wiadomosc; echa pozostalych fragmentow tego
                 // msgId znikaja cicho (TtlSet)
                 noticedEchoes.add(msgId);
                 const echoTarget = trimEdges(matches && matches[1] ? matches[1] : "");
                 printGame(bearer === "telepatia" ? noticeTelepathyEcho(echoTarget) : noticeEcho(echoTarget));
+                if (pending.onDone) pending.onDone(); // kolejka szeregowa U3
                 return null;
             }
             if (noticedEchoes.has(msgId)) return null;
@@ -1501,6 +1546,22 @@ const STYLE_CSS =
     ".arkszept-composer .arkszept-textarea{flex:1 1 auto;min-width:0;}" +
     ".arkszept-composer-meta{display:flex;align-items:center;gap:0.5rem;min-height:1rem;font-size:11px;}" +
     ".arkszept-composer-meta:empty{display:none;}" +
+    // U3 (UI-v3 pkt 7.2): wiersz Do: + picker odbiorcow + status multicast
+    ".arkszept-do-btn{background:none;border:none;color:var(--arkszept-dim);cursor:pointer;font-size:11px;padding:0.15rem 0.25rem;min-height:1.5rem;}" +
+    ".arkszept-do-btn:hover{color:var(--arkszept-text);}" +
+    ".arkszept-picker{border:1px solid var(--arkszept-surface-2);border-radius:0.4rem;background:var(--arkszept-bg);padding:0.4rem 0.5rem;margin-bottom:0.25rem;display:flex;flex-direction:column;gap:0.3rem;font-size:12px;}" +
+    ".arkszept-picker-head{font-weight:600;color:var(--arkszept-text);}" +
+    ".arkszept-picker-radio{display:flex;align-items:center;gap:0.3rem;background:none;border:none;color:var(--arkszept-text);cursor:pointer;text-align:left;padding:0.15rem 0.2rem;font-size:12px;}" +
+    ".arkszept-picker-radio[aria-checked='true']{color:var(--arkszept-accent);}" +
+    ".arkszept-pick-list{display:flex;flex-wrap:wrap;gap:0.15rem 0.6rem;padding-left:1rem;}" +
+    ".arkszept-pick-item{display:inline-flex;align-items:center;gap:0.25rem;color:var(--arkszept-text);cursor:pointer;min-height:1.5rem;}" +
+    ".arkszept-pick-item:has(input:disabled){color:var(--arkszept-dim);cursor:not-allowed;}" +
+    ".arkszept-pick-auto{display:flex;gap:0.4rem;padding-left:1rem;flex-wrap:wrap;}" +
+    ".arkszept-pick-count{color:var(--arkszept-dim);padding-left:1rem;}" +
+    ".arkszept-picker-note{color:var(--arkszept-dim);}" +
+    ".arkszept-mc-status{display:flex;align-items:baseline;gap:0.4rem;flex-wrap:wrap;font-size:11px;color:var(--arkszept-dim);margin-top:0.15rem;}" +
+    ".arkszept-mc-toggle{background:none;border:none;color:var(--arkszept-accent);cursor:pointer;font-size:11px;padding:0 0.2rem;min-height:1.25rem;}" +
+    ".arkszept-mc-row{font-size:11px;color:var(--arkszept-dim);padding-left:0.5rem;}" +
     ".arkszept-line-counter{color:var(--arkszept-text-dim);}" +
     // kontrasty tokenow na tle bg (meta-wiersz lezy na roocie = bg):
     // dim 6.9, accent 6.9, danger 4.57 - wszystkie >= 4.5 (guard F3a)
@@ -2132,10 +2193,57 @@ function renderHistory(): void {
             } else {
                 msg.appendChild(body);
             }
+            // U3 (pkt 6): zwijany wiersz statusu multicast per odbiorca
+            if (e.dir === "out" && e.recipients) {
+                msg.appendChild(buildMcStatus(e));
+            }
             ui.history.appendChild(msg);
         }
     }
     ui.history.appendChild(ui.newBelow);
+}
+
+// U3 (UI-v3 pkt 6): wiersz statusu dymka multicast - zwiniety:
+// "✓ dostarczono: A, B · ⏳ C · ✗ D [rozwiń]", rozwiniecie = lista per
+// odbiorca z powodem niepowodzenia
+function buildMcStatus(e: HistoryEntry): HTMLElement {
+    const legs = e.recipients || [];
+    const wrap = document.createElement("div");
+    const head = document.createElement("div");
+    head.className = "arkszept-mc-status";
+    const parts: string[] = [];
+    const delivered = legs.filter((l) => l.status === "delivered").map((l) => l.name);
+    const pending = legs.filter((l) => l.status === "pending").map((l) => l.name);
+    const failedL = legs.filter((l) => l.status === "failed");
+    if (delivered.length) parts.push("✓ dostarczono: " + delivered.join(", "));
+    if (pending.length) parts.push("⏳ " + pending.join(", "));
+    if (failedL.length) parts.push("✗ " + failedL.map((l) => l.name).join(", "));
+    const sum = document.createElement("span");
+    sum.textContent = parts.join("  ·  ");
+    head.appendChild(sum);
+    const toggle = makeButton(
+        "arkszept-mc-toggle",
+        e.mcExpanded ? "zwiń" : "rozwiń",
+        "Rozwiń statusy per odbiorca"
+    );
+    toggle.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        e.mcExpanded = !e.mcExpanded;
+        renderHistory();
+    });
+    head.appendChild(toggle);
+    wrap.appendChild(head);
+    if (e.mcExpanded) {
+        for (const l of legs) {
+            const row = document.createElement("div");
+            row.className = "arkszept-mc-row";
+            const icon = l.status === "delivered" ? "✓" : l.status === "pending" ? "⏳" : "✗";
+            row.textContent =
+                icon + " " + l.name + (l.plain ? " (jawnie)" : "") + (l.reason ? " — " + l.reason : "");
+            wrap.appendChild(row);
+        }
+    }
+    return wrap;
 }
 
 function renderNewBelow(): void {
@@ -2519,6 +2627,12 @@ let delConfirmEntry: HistoryEntry | null = null;
 // strefy historii, wzorzec Pomocy; UI-v3 pkt 4/8)
 let bearerMenuOpen = false;
 let settingsOpen = false;
+// U3 (UI-v3 pkt 7.2): picker odbiorcow multicastu. Zaznaczenie RAM-only;
+// reset przy przelaczeniu rozmowy (switchTo) - swiadoma wysylka zawsze
+// do zestawu, ktory uzytkownik widzi na etykiecie Do:
+let pickerOpen = false;
+let mcMode: "current" | "picked" = "current";
+let mcPicked = new Set<string>();
 
 function closeMenu(): void {
     menuOpen = false;
@@ -2541,6 +2655,8 @@ function toggleMenu(): void {
     if (menuOpen) {
         cancelInline();
         bearerMenuOpen = false; // wzajemnie rozlaczne z przelacznikiem nosnika
+        pickerOpen = false; // i z pickerem odbiorcow (U3)
+        renderPicker();
     }
     renderMenu();
 }
@@ -2729,6 +2845,8 @@ function openTtlView(): void {
     sasViewOpen = false;
     bearerMenuOpen = false;
     menuOpen = false;
+    pickerOpen = false; // U3: widok TTL zamyka picker odbiorcow
+    renderPicker();
     ttlMenuOpen = true;
     renderHistory();
 }
@@ -3048,6 +3166,11 @@ function switchTo(name: string, openConversation = false): void {
     delConfirmEntry = null;
     menuOpen = false;
     pendingConfirm = null;
+    // U3: zaznaczenie multicastu resetuje sie przy przelaczeniu rozmowy -
+    // wysylka zawsze do zestawu widocznego na etykiecie Do:
+    pickerOpen = false;
+    mcMode = "current";
+    mcPicked = new Set<string>();
     activeContactName = name;
     if (openConversation && !twoPane) singlePaneView = "conversation";
     if (!ui) return;
@@ -3060,6 +3183,7 @@ function switchTo(name: string, openConversation = false): void {
     renderPaneVisibility();
     renderNewBelow();
     updateControlsEnabled();
+    renderPicker();
     setStatus("");
 }
 
@@ -3142,6 +3266,8 @@ function toggleBearerMenu(): void {
         if (!activeContact()) return;
         bearerMenuOpen = true;
         menuOpen = false; // wzajemnie rozlaczne z menu trojkropkowym
+        pickerOpen = false; // i z pickerem odbiorcow (U3)
+        renderPicker();
         pendingConfirm = null;
     }
     renderMenu();
@@ -3164,11 +3290,32 @@ function renderTtlChip(): void {
 // U2 (UI-v3 pkt 7.1): licznik linii telepatii - estymata arytmetyczna
 // (wire.js estimateMsgLines, NIGDY seal()); dim -> accent przy 2/2 ->
 // danger + Wyslij disabled przy przekroczeniu. Przy szepcie brak licznika.
+// U3 (pkt 7.2): etykieta Do: - biezacy kontakt albo zestaw Wybranych
+// (pierwsze dwa nazwiska alfabetycznie + "+K"); przy nosniku telepatia
+// zawsze biezacy kontakt (multicast zakazany - ARKSZEPT-v1 v1.4)
+function mcLabel(): string {
+    const c = activeContact();
+    if (!c) return "—";
+    if (mcMode !== "picked" || bearerOf(c) === "telepatia") return c.name;
+    const names = [...mcPicked].sort((a, b) => a.localeCompare(b, "pl"));
+    if (names.length === 0) return c.name;
+    const head = names.slice(0, 2).join(", ");
+    return names.length > 2 ? head + " +" + (names.length - 2) : head;
+}
+
+function renderDoBtn(): void {
+    if (!ui) return;
+    const c = activeContact();
+    ui.doBtn.textContent = "Do: " + mcLabel() + " ▾";
+    ui.doBtn.disabled = !c;
+}
+
 function renderComposerMeta(): void {
     if (!ui) return;
     const c = activeContact();
     const tele = !!c && bearerOf(c) === "telepatia";
     ui.lineCounter.classList.toggle("arkszept-hidden", !tele);
+    renderDoBtn();
     if (!tele || !c) return;
     const bytes = new TextEncoder().encode(ui.textarea.value).length;
     const lines = estimateMsgLines(bytes, loadTtlSec(c.name) !== null);
@@ -3179,6 +3326,158 @@ function renderComposerMeta(): void {
         lines > TELEPATHY_MAX_LINES
             ? "Za długie na telepatię — skróć albo przełącz nośnik na szept"
             : "Szacunkowa liczba linii przekazu telepatycznego";
+}
+
+// ---------------------------------------------------------------------------
+// U3: picker odbiorcow (UI-v3 pkt 7.2)
+// ---------------------------------------------------------------------------
+
+function togglePicker(): void {
+    if (!pickerOpen && !activeContact()) return;
+    pickerOpen = !pickerOpen;
+    if (pickerOpen) {
+        // wzajemnie rozlaczny z menu trojkropkowym i dropdownem nosnika
+        menuOpen = false;
+        bearerMenuOpen = false;
+        renderMenu();
+    }
+    renderPicker();
+    renderDoBtn();
+}
+
+// kontakty w kolejnosci alfabetycznej (stabilna, przewidywalna - lista
+// rozmow sortuje po aktywnosci, checklista ma sie nie ruszac pod rekami)
+function mcSortedContacts(): Contact[] {
+    return [...contacts.values()].sort((a, b) => a.name.localeCompare(b.name, "pl"));
+}
+
+function isPaired(c: Contact): boolean {
+    return c.machine.state === "sparowany" && c.machine.session.active;
+}
+
+// auto-zaznaczenie: NIGDY nie wysyla - tylko ustawia zaznaczenie (UI-v3
+// pkt 7.2); wysylka zawsze swiadomym [Wyslij]
+function mcAutoSelect(names: string[], emptyNote: string): void {
+    const wanted = new Set(names.map((n) => n.toLowerCase()));
+    mcPicked = new Set(
+        mcSortedContacts()
+            .filter((c) => wanted.has(c.name.toLowerCase()) && isPaired(c))
+            .map((c) => c.name)
+    );
+    mcMode = "picked";
+    if (mcPicked.size === 0) setStatus(emptyNote, "info");
+    renderPicker();
+    renderDoBtn();
+}
+
+function renderPicker(): void {
+    if (!ui) return;
+    ui.pickerHost.replaceChildren();
+    const c = activeContact();
+    if (!pickerOpen || !c) return;
+
+    const panel = document.createElement("div");
+    panel.className = "arkszept-picker";
+
+    const tele = bearerOf(c) === "telepatia";
+    if (tele) {
+        // multicast zakazany na telepatii (ARKSZEPT-v1 v1.4): picker
+        // pokazuje tylko Biezacy kontakt z notka
+        const r = makeButton("arkszept-picker-radio", "● Bieżący kontakt (" + c.name + ")", "Telepatia jest 1:1");
+        r.setAttribute("role", "radio");
+        r.setAttribute("aria-checked", "true");
+        r.disabled = true;
+        panel.appendChild(r);
+        const note = document.createElement("div");
+        note.className = "arkszept-picker-note";
+        note.textContent = "Telepatia jest 1:1 — multicast dostępny tylko szeptem";
+        panel.appendChild(note);
+        ui.pickerHost.appendChild(panel);
+        return;
+    }
+
+    const head = document.createElement("div");
+    head.className = "arkszept-picker-head";
+    head.textContent = "Odbiorcy";
+    panel.appendChild(head);
+
+    const radioCurrent = makeButton(
+        "arkszept-picker-radio",
+        (mcMode === "current" ? "● " : "○ ") + "Bieżący kontakt (" + c.name + ")",
+        "Wysyłka tylko do rozmowy, którą widzisz"
+    );
+    radioCurrent.setAttribute("role", "radio");
+    radioCurrent.setAttribute("aria-checked", mcMode === "current" ? "true" : "false");
+    radioCurrent.addEventListener("click", () => {
+        mcMode = "current";
+        renderPicker();
+        renderDoBtn();
+    });
+    panel.appendChild(radioCurrent);
+
+    const radioPicked = makeButton(
+        "arkszept-picker-radio",
+        (mcMode === "picked" ? "● " : "○ ") + "Wybrani:",
+        "Wysyłka do zaznaczonych sparowanych kontaktów"
+    );
+    radioPicked.setAttribute("role", "radio");
+    radioPicked.setAttribute("aria-checked", mcMode === "picked" ? "true" : "false");
+    radioPicked.addEventListener("click", () => {
+        mcMode = "picked";
+        renderPicker();
+        renderDoBtn();
+    });
+    panel.appendChild(radioPicked);
+
+    const list = document.createElement("div");
+    list.className = "arkszept-pick-list";
+    for (const k of mcSortedContacts()) {
+        const paired = isPaired(k);
+        const item = document.createElement("label");
+        item.className = "arkszept-pick-item";
+        if (!paired) item.title = "Sparuj najpierw";
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = mcPicked.has(k.name);
+        cb.disabled = !paired;
+        cb.addEventListener("change", () => {
+            if (cb.checked) mcPicked.add(k.name);
+            else mcPicked.delete(k.name);
+            mcMode = "picked";
+            renderPicker();
+            renderDoBtn();
+        });
+        item.appendChild(cb);
+        item.appendChild(document.createTextNode(k.name));
+        list.appendChild(item);
+    }
+    panel.appendChild(list);
+
+    const auto = document.createElement("div");
+    auto.className = "arkszept-pick-auto";
+    const teamBtn = makeButton("arkszept-btn arkszept-pick-team", "Cała drużyna", "Zaznacz sparowane kontakty z aktualnej drużyny");
+    teamBtn.addEventListener("click", () => {
+        const names = apiRef && apiRef.team ? apiRef.team.getMembers() : [];
+        mcAutoSelect(names, "Drużyna: brak sparowanych kontaktów do zaznaczenia");
+    });
+    const locBtn = makeButton("arkszept-btn arkszept-pick-location", "Wszyscy na lokacji", "Zaznacz sparowane kontakty obecne na lokacji");
+    locBtn.addEventListener("click", () => {
+        const objs = apiRef && apiRef.objects ? apiRef.objects.getObjectsOnLocation() : [];
+        const names = objs
+            .filter((o) => o.__category === "player" || o.__category === "team")
+            .map((o) => o.desc || "");
+        mcAutoSelect(names, "Lokacja: brak sparowanych kontaktów do zaznaczenia");
+    });
+    auto.appendChild(teamBtn);
+    auto.appendChild(locBtn);
+    panel.appendChild(auto);
+
+    const count = document.createElement("div");
+    count.className = "arkszept-pick-count";
+    count.textContent = "wybrano: " + mcPicked.size + " — sparowani i dostępni";
+    panel.appendChild(count);
+
+    ui.pickerHost.appendChild(panel);
 }
 
 // U2 (UI-v3 pkt 8): widok Ustawien - podmiana strefy historii (wzorzec
@@ -3270,6 +3569,8 @@ function openSettingsView(): void {
     bearerMenuOpen = false;
     menuOpen = false;
     pendingConfirm = null;
+    pickerOpen = false; // U3: widok Ustawien zamyka picker odbiorcow
+    renderPicker();
     settingsOpen = true;
     if (!twoPane) singlePaneView = "conversation";
     renderPaneVisibility();
@@ -3309,6 +3610,10 @@ function renderEmptyState(): void {
     singlePaneView = "list"; // U1: bez kontaktow lądujemy na liscie
     settingsOpen = false;
     bearerMenuOpen = false;
+    // U3: bez kontaktow nie ma odbiorcow - picker i zaznaczenie znikaja
+    pickerOpen = false;
+    mcMode = "current";
+    mcPicked = new Set<string>();
     if (!ui) return;
     renderContactList();
     renderConvName();
@@ -3317,6 +3622,7 @@ function renderEmptyState(): void {
     renderPaneVisibility();
     renderNewBelow();
     updateControlsEnabled();
+    renderPicker();
     setStatus("Brak kontaktów — dodaj pierwszy przyciskiem „+ Dodaj kontakt”");
 }
 
@@ -3779,6 +4085,13 @@ async function sendText(): Promise<void> {
     const bearer = bearerOf(c);
     if (!gateForms(c, bearer, "wysyłka wiadomości")) return;
 
+    // U3 (UI-v3 pkt 7.2): jawny wybor "Wybrani" przy nosniku szept =
+    // multicast szeregowy; telepatia zawsze 1:1 (picker zablokowany)
+    if (mcMode === "picked" && bearer === "szept") {
+        await sendMulticast(c, m);
+        return;
+    }
+
     if (!c.encryptOut) {
         // checkbox OFF: jawna wiadomosc przez gre (bez tunelu, bez markera);
         // parowanie nie jest wymagane, statusu dostarczenia nie sledzimy
@@ -3899,6 +4212,187 @@ async function sendText(): Promise<void> {
         autoGrowTextarea();
     }
     setStatus("", "info");
+}
+
+// ---------------------------------------------------------------------------
+// U3: multicast (UI-v3 pkt 6, 7.2)
+// ---------------------------------------------------------------------------
+
+// Agregat stanu dymka multicast z nog per odbiorca: dowolna pending ->
+// pending; wszystkie delivered -> delivered; inaczej failed (czesciowo
+// albo w calosci niedostarczona)
+function mcAggregate(entry: HistoryEntry): void {
+    const legs = entry.recipients;
+    if (!legs) return;
+    if (legs.some((l) => l.status === "pending")) entry.status = "pending";
+    else if (legs.every((l) => l.status === "delivered")) entry.status = "delivered";
+    else entry.status = "failed";
+}
+
+// Jedna szyfrowana noga multicastu: seal sesja odbiorcy + ramki szeptem
+// (forceBearer - multicast zakazany na telepatii) + sledzenie echa.
+// Promise rozstrzyga sie dopiero na echcie / bledzie gry / timeoutcie,
+// co serializuje kolejke (atrybucja bledow wymaga jednej nogi w locie).
+function sendMulticastLeg(
+    host: Contact,
+    rc: Contact,
+    entry: HistoryEntry,
+    leg: McLeg,
+    m: string,
+    ttlSec: number | null
+): Promise<void> {
+    return new Promise((resolve) => {
+        void (async () => {
+            if (!apiRef) {
+                resolve();
+                return;
+            }
+            const body = new TextEncoder().encode(m);
+            let inner: Uint8Array;
+            if (ttlSec !== null) {
+                inner = buildTextTimedInner(ttlSec, m);
+            } else {
+                inner = new Uint8Array(1 + body.length);
+                inner[0] = INNER2_TEXT;
+                inner.set(body, 1);
+            }
+            let sealed: { ok: true; frame: Uint8Array } | { ok: false; reason: string };
+            try {
+                sealed = await rc.machine.session.seal(inner);
+            } catch (err) {
+                console.error("arkszept multicast seal error:", err);
+                leg.status = "failed";
+                leg.reason = "błąd szyfrowania";
+                mcAggregate(entry);
+                resolve();
+                return;
+            }
+            if (!sealed.ok) {
+                leg.status = "failed";
+                leg.reason = sealed.reason || "błąd szyfrowania";
+                mcAggregate(entry);
+                resolve();
+                return;
+            }
+            const msgId = msgIdOfMsgFrame(sealed.frame);
+            const result = await sendFrameLines(rc, sealed.frame, msgId, "szept");
+            if (!result.ok) {
+                leg.status = "failed";
+                leg.reason = result.reason || "błąd wysyłki";
+                mcAggregate(entry);
+                resolve();
+                return;
+            }
+            stirEntropy("send");
+            noteSent(rc.name, entry, leg);
+            const timer = window.setTimeout(() => {
+                const p = pendingSends.get(msgId);
+                if (!p) return;
+                pendingSends.delete(msgId);
+                leg.status = "failed";
+                leg.reason = "brak echa";
+                mcAggregate(entry);
+                if (isWindowOpen() && ui && activeContactName === host.name) renderHistory();
+                resolve();
+            }, SEND_ECHO_TIMEOUT_MS);
+            pendingSends.set(msgId, {
+                contactName: rc.name,
+                entry: entry,
+                timer: timer,
+                mcLeg: leg,
+                viewName: host.name,
+                onDone: resolve,
+            });
+            if (isWindowOpen() && ui && activeContactName === host.name) renderHistory();
+        })();
+    });
+}
+
+async function sendMulticast(host: Contact, m: string): Promise<void> {
+    if (!apiRef || !ui) return;
+    // odfiltrowanie niesparowanych przy wysylce (moga stracic parowanie
+    // po zaznaczeniu); pomijani wypisani w statusie z powodem (pkt 7.2)
+    const ordered = mcSortedContacts().filter((k) => mcPicked.has(k.name));
+    const skipped: { name: string; reason: string }[] = [];
+    const targets: Contact[] = [];
+    for (const k of ordered) {
+        if (isPaired(k)) targets.push(k);
+        else skipped.push({ name: k.name, reason: "niesparowany" });
+    }
+    if (targets.length === 0) {
+        setStatus(
+            skipped.length === 0
+                ? "Zaznacz co najmniej jednego odbiorcę"
+                : "Pominięto: " + skipped.map((s) => s.name + " (" + s.reason + ")").join(", "),
+            "error"
+        );
+        return;
+    }
+
+    // jeden dymek w aktywnej rozmowie (host); TTL z aktywnej rozmowy
+    const ttlSec = loadTtlSec(host.name);
+    const legs: McLeg[] = targets.map((t) => ({ name: t.name, status: "pending" as SendStatus }));
+    const entry: HistoryEntry = {
+        ts: Date.now(),
+        dir: "out",
+        text: m,
+        status: "pending",
+        recipients: legs,
+    };
+    if (ttlSec !== null) {
+        entry.ttlSec = ttlSec;
+        entry.revealed = true;
+        entry.expiresAt = Date.now() + ttlSec * 1000;
+    }
+    pushCapped(host.history, entry, HISTORY_CAP);
+    host.unseenCount = 0;
+    if (isWindowOpen() && ui) {
+        renderHistory();
+        scrollHistoryToBottom();
+        renderBackBadge();
+        renderNewBelow();
+        renderContactList();
+        ui.textarea.value = "";
+        autoGrowTextarea();
+    }
+
+    const failed: { name: string; reason: string }[] = [];
+    for (let i = 0; i < targets.length; i++) {
+        const rc = targets[i];
+        const leg = legs[i];
+        if (!rc.encryptOut) {
+            // noga jawna: encryptOut odbiorcy OFF - jak 1:1, bez sledzenia
+            try {
+                await apiRef.command.send(bearerCommandFor("szept", rc, m), false);
+                leg.status = "delivered";
+                leg.plain = true;
+            } catch (err) {
+                console.error("arkszept multicast plain send error:", err);
+                leg.status = "failed";
+                leg.reason = "błąd wysyłki";
+            }
+            mcAggregate(entry);
+            if (leg.status === "failed") failed.push({ name: leg.name, reason: leg.reason as string });
+            continue;
+        }
+        if (!gateForms(rc, "szept", "wysyłka multicast")) {
+            leg.status = "failed";
+            leg.reason = "zła forma";
+            mcAggregate(entry);
+            failed.push({ name: leg.name, reason: leg.reason });
+            continue;
+        }
+        await sendMulticastLeg(host, rc, entry, leg, m, ttlSec);
+        if (leg.status === "failed") failed.push({ name: leg.name, reason: leg.reason || "niedoręczono" });
+    }
+    mcAggregate(entry);
+    const parts: string[] = [];
+    if (skipped.length)
+        parts.push("Pominięto: " + skipped.map((s) => s.name + " (" + s.reason + ")").join(", "));
+    if (failed.length)
+        parts.push("Niedoręczono: " + failed.map((s) => s.name + " (" + s.reason + ")").join(", "));
+    setStatus(parts.join(" · "), parts.length ? "error" : "info");
+    if (isWindowOpen() && ui && activeContactName === host.name) renderHistory();
 }
 
 // ---------------------------------------------------------------------------
@@ -4096,13 +4590,18 @@ function buildContent(): HTMLElement {
     composerRow.appendChild(textarea);
     composerRow.appendChild(sendBtn);
 
-    // meta-wiersz pod kompozerem: licznik linii telepatii (pkt 7.1);
-    // wiersz "Do:" (multicast) dojdzie w fali U3 (pkt 7.2)
+    // meta-wiersz pod kompozerem: licznik linii telepatii (pkt 7.1) +
+    // wiersz "Do:" (multicast, pkt 7.2); picker odbiorcow nad meta-wierszem
     const metaRow = document.createElement("div");
     metaRow.className = "arkszept-composer-meta";
     const lineCounter = document.createElement("span");
     lineCounter.className = "arkszept-line-counter arkszept-hidden";
     metaRow.appendChild(lineCounter);
+    const doBtn = makeButton("arkszept-do-btn", "Do: —", "Odbiorcy — kliknij, aby zmienić");
+    doBtn.addEventListener("click", () => togglePicker());
+    metaRow.appendChild(doBtn);
+    const pickerHost = document.createElement("div");
+    pickerHost.className = "arkszept-picker-host";
 
     // Row 5: checkboxy rozmowy (Szyfruj szepty zostaje - pkt 7; Enter
     // wysyla - zachowanie v2). Master Telepatia znika -> Ustawienia (pkt 8)
@@ -4158,6 +4657,7 @@ function buildContent(): HTMLElement {
     convPane.appendChild(bannerHost);
     convPane.appendChild(history);
     convPane.appendChild(composerRow);
+    convPane.appendChild(pickerHost);
     convPane.appendChild(metaRow);
     convPane.appendChild(checkRow);
     convPane.appendChild(bottomRow);
@@ -4212,6 +4712,8 @@ function buildContent(): HTMLElement {
         enterCheck: enterCheck,
         toolTtl: toolTtl,
         lineCounter: lineCounter,
+        doBtn: doBtn,
+        pickerHost: pickerHost,
         sendBtn: sendBtn,
         status: status,
     };

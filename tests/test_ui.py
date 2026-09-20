@@ -611,10 +611,12 @@ class TestF12LayoutBudget(unittest.TestCase):
         self.assertNotIn("e.contentRect.height < 240", self.ts)
 
     def test_textarea_autogrow_js(self):
-        # autoGrow: definicja + 3 wywolania (input + obie sciezki sendText)
+        # autoGrow: definicja + 4 wywolania (input + obie sciezki sendText
+        # + sciezka multicastu U3 - kazde czyszczenie textarei musi
+        # przeliczyc wysokosc)
         self.assertIn("function autoGrowTextarea(): void {", self.ts)
         calls = len(re.findall(r'^\s*autoGrowTextarea\(\);', self.ts, re.M))
-        self.assertEqual(calls, 3, f"wywolania autoGrowTextarea: {calls}, oczekiwano 3")
+        self.assertEqual(calls, 4, f"wywolania autoGrowTextarea: {calls}, oczekiwano 4")
 
     def test_textarea_rows_1(self):
         # domyslne rows=2 Chromium trzyma puste pole na 41.6 px mimo
@@ -775,3 +777,56 @@ class TestU2ComposerStatic(unittest.TestCase):
                     'menuItem("Sparuj"', 'menuItem("Napraw szyfrowanie"',
                     'menuItem("Dodaj kontakt"']:
             self.assertNotIn(bad, self.ts, f"resztka menu v2: {bad}")
+
+
+# ---------------------------------------------------------------------------
+# U3: multicast - wiersz "Do:" z pickerem odbiorcow, status per odbiorca
+# (UI-v3 pkt 6, 7.2)
+# ---------------------------------------------------------------------------
+
+class TestU3MulticastStatic(unittest.TestCase):
+    """Straznik U3: przycisk Do: w meta-wierszu kompozera, picker Odbiorcy
+    (radio Biezacy kontakt / Wybrani, checklista sparowanych, niesparowani
+    disabled z tooltipem), auto-zaznaczenie druzyna/lokacja przez api.team
+    i api.objects, telepatia 1:1, dymek ze zwijanym statusem per odbiorca,
+    wysylka szeregowa szeptem."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def test_do_button(self):
+        for s in ["arkszept-do-btn", "Do: "]:
+            self.assertIn(s, self.ts, f"brak wiersza Do:: {s}")
+
+    def test_picker(self):
+        for s in ["arkszept-picker", "Odbiorcy", "Bieżący kontakt",
+                  "Wybrani", "arkszept-pick-item", "arkszept-pick-count",
+                  "wybrano: ", "Sparuj najpierw"]:
+            self.assertIn(s, self.ts, f"brak pickera: {s}")
+
+    def test_auto_select(self):
+        # auto-zaznaczenie przez API Dargotha; NIGDY nie wysyla
+        for s in ["arkszept-pick-team", "Cała drużyna",
+                  "arkszept-pick-location", "Wszyscy na lokacji",
+                  "getMembers", "getObjectsOnLocation"]:
+            self.assertIn(s, self.ts, f"brak auto-zaznaczenia: {s}")
+
+    def test_telepathy_1to1(self):
+        # multicast wylacznie szeptem (ARKSZEPT-v1 v1.4)
+        self.assertIn("Telepatia jest 1:1", self.ts)
+
+    def test_mc_status_row(self):
+        for s in ["arkszept-mc-status", "arkszept-mc-row",
+                  "arkszept-mc-toggle", "dostarczono: ", "rozwiń"]:
+            self.assertIn(s, self.ts, f"brak statusu per odbiorca: {s}")
+
+    def test_mc_send_guards(self):
+        # puste Wybrani blokuje wysylke; pomijani z powodem; multicast
+        # wymusza szept niezaleznie od nosnika odbiorcy
+        for s in ["Zaznacz co najmniej jednego odbiorcę",
+                  "Pominięto: ", "niesparowany"]:
+            self.assertIn(s, self.ts, f"brak straznika wysylki: {s}")
+        body = self.ts.split("function sendMulticast")[1].split("\n}\n")[0]
+        self.assertIn('"szept"', body,
+                      "nogi multicastu musza wychodzic szeptem (forceBearer)")
