@@ -1201,7 +1201,7 @@ function dispatchInner(
                 ts: Date.now(),
                 dir: "info",
                 kind: "error",
-                text: "Błąd protokołu: głosówka wielofragmentowa (VoS nie fragmentuje)",
+                text: "Głosówka nie dotarła poprawnie — poproś o ponowne wysłanie",
             });
             return;
         }
@@ -1240,7 +1240,7 @@ function dispatchInner(
                 ts: Date.now(),
                 dir: "info",
                 kind: "error",
-                text: "Błąd protokołu: obraz ponad 6 linii (IoS cap)",
+                text: "Obraz nie dotarł — przekroczony limit wiadomości",
             });
             return;
         }
@@ -1455,7 +1455,7 @@ async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void>
         // reprintu, zeby uzytkownik wiedzial, czemu parowanie nie dziala
         if ((bytes[0] === 0x01 && bytes.length === 33) || (bytes[0] === 0x02 && bytes.length === 41)) {
             setStatus(
-                "Rozmówca używa starszej wersji ArkSzept (bez caps) — zaktualizujcie wtyczkę oboje",
+                "Rozmówca używa starszej wersji wtyczki ArkSzept — zaktualizujcie ją oboje",
                 "error"
             );
             return;
@@ -3687,7 +3687,7 @@ async function doPairClick(): Promise<void> {
     // nawet gdy kontakt ma ustawiony nosnik telepatia
     if (!gateForms(c, "szept", "parowanie")) return;
     if (!hasSubtle()) {
-        setStatus("Brak dostępnego szyfrowania w przeglądarce", "error");
+        setStatus("Przeglądarka nie obsługuje szyfrowania (WebCrypto)", "error");
         return;
     }
     setBusy(true);
@@ -3727,7 +3727,7 @@ async function doAcceptClick(): Promise<void> {
     // akceptacja parowania tez szeptem - symetrycznie z oferta
     if (!gateForms(c, "szept", "parowanie")) return;
     if (!hasSubtle()) {
-        setStatus("Brak dostępnego szyfrowania w przeglądarce", "error");
+        setStatus("Przeglądarka nie obsługuje szyfrowania (WebCrypto)", "error");
         return;
     }
     setBusy(true);
@@ -4194,7 +4194,7 @@ function renderPicker(): void {
         panel.appendChild(r);
         const note = document.createElement("div");
         note.className = "arkszept-picker-note";
-        note.textContent = "Telepatia jest 1:1 — multicast dostępny tylko szeptem";
+        note.textContent = "Telepatia jest 1:1 — wysyłka do wielu odbiorców działa tylko szeptem";
         panel.appendChild(note);
         ui.pickerHost.appendChild(panel);
         return;
@@ -4307,7 +4307,7 @@ function renderSettingsView(): void {
     view.appendChild(head);
 
     const teleLabel = document.createElement("label");
-    teleLabel.title = "Odblokowuje wysyłanie telepatią (nośnik wybierasz per kontakt chipem w nagłówku); odbiór działa zawsze";
+    teleLabel.title = "Odblokowuje wysyłanie telepatią (nośnik wybierasz dla każdego kontaktu chipem w nagłówku); odbiór działa zawsze";
     const teleCheck = document.createElement("input");
     teleCheck.type = "checkbox";
     teleCheck.checked = telepathyEnabled;
@@ -4783,7 +4783,7 @@ function confirmAddContact(rawName: string, rawGenitive: string, rawDative: stri
     if (existing) {
         cancelInline();
         switchTo(existing.name);
-        setStatus("Kontakt już na liście — przełączono", "info");
+        setStatus("Kontakt już jest na liście — przełączono na niego", "info");
         return;
     }
     contacts.set(normName, newContact(normName, genitive.toLowerCase(), dative.toLowerCase()));
@@ -5414,7 +5414,7 @@ async function sendVosPreview(): Promise<void> {
     if (!host) return;
     const plan = vosPreviewPlan();
     if (plan.variants.length === 0) {
-        setStatus("Zaznacz co najmniej jednego odbiorcę z VoS", "error");
+        setStatus("Zaznacz co najmniej jednego odbiorcę głosówki", "error");
         return;
     }
     const capBytes = new TextEncoder().encode(vosPreview.caption);
@@ -5433,7 +5433,7 @@ async function sendVosPreview(): Promise<void> {
         }
     } catch (err) {
         console.error("arkszept vos encode error:", err);
-        setStatus("Błąd enkodowania głosu", "error");
+        setStatus("Błąd przetwarzania nagrania", "error");
         return;
     }
 
@@ -5593,7 +5593,7 @@ function renderVosPreview(): void {
     if (vosPreview.cut) {
         const cut = document.createElement("div");
         cut.className = "arkszept-vos-cut";
-        cut.textContent = "Nagranie przycięte do 10 s (twardy limit VoS)";
+        cut.textContent = "Nagranie przycięte do 10 s (maksymalny czas)";
         view.appendChild(cut);
     }
 
@@ -5720,7 +5720,7 @@ function vosEnqueue(c: Contact, e: HistoryEntry, manual: boolean): void {
             ts: Date.now(),
             dir: "info",
             kind: "info",
-            text: "głosówka pominięta — kolejka odtwarzania pełna (cap 4)",
+            text: "głosówka pominięta — kolejka odtwarzania pełna (maks. 4 naraz)",
         });
         return;
     }
@@ -5915,7 +5915,7 @@ function renderImgGate(): void {
     const btn = ui.imgBtn;
     if (!paired) {
         btn.disabled = true;
-        btn.title = "Obrazy (IoS) — sparuj najpierw";
+        btn.title = "Obrazy — sparuj najpierw";
     } else if (!capsOk) {
         btn.disabled = true;
         btn.title = "Rozmówca ma starszą wersję pluginu bez obrazów — sparujcie się ponownie po aktualizacji";
@@ -5929,10 +5929,10 @@ function renderImgGate(): void {
     } else if (left > 0) {
         btn.disabled = true;
         const s = Math.ceil(left / 1000);
-        btn.title = "Cooldown IoS — następny obraz za " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+        btn.title = "Kolejny obraz za " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
     } else {
         btn.disabled = busy;
-        btn.title = "Załącz obraz (IoS)";
+        btn.title = "Załącz obraz";
     }
     // odliczanie na ikonie (UI-v3 pkt 7): "1:47" przy aktywnym cooldownie
     const cd = btn.querySelector(".arkszept-img-cd");
@@ -5988,7 +5988,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         return;
     }
     if (!chosen) {
-        setStatus("Obraz za ciężki — nie mieści się w 6 liniach nawet po kompresji", "error");
+        setStatus("Obraz jest za duży — nie mieści się w limicie nawet po kompresji", "error");
         return;
     }
     const scale = Math.min(1, chosen.maxDim / Math.max(decoded.width, decoded.height));
@@ -6089,7 +6089,7 @@ function renderIosPreview(): void {
     if (mcMode === "picked") {
         const note = document.createElement("div");
         note.className = "arkszept-ios-note";
-        note.textContent = "Obrazy tylko 1:1 — wysyłka do bieżącego kontaktu";
+        note.textContent = "Obrazy wysyłasz zawsze do jednej osoby — do bieżącego kontaktu";
         view.appendChild(note);
     }
 
@@ -6119,7 +6119,7 @@ async function sendIosPreview(): Promise<void> {
     const c = activeContact();
     if (!c) return;
     if (iosCooldownLeft() > 0) {
-        setStatus("Cooldown IoS — poczekaj na koniec odliczania", "error");
+        setStatus("Kolejny obraz możesz wysłać po zakończeniu odliczania", "error");
         return;
     }
     const p = iosPreview;
@@ -6139,7 +6139,7 @@ async function sendIosPreview(): Promise<void> {
         });
     } catch (err) {
         console.error("arkszept ios frame error:", err);
-        setStatus("Błąd ramki obrazu", "error");
+        setStatus("Błąd przygotowania obrazu", "error");
         return;
     }
     const entry: HistoryEntry = {
