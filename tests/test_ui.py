@@ -848,9 +848,9 @@ class TestU4aEngineV3Static(unittest.TestCase):
         cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
 
     def test_our_caps(self):
-        # U5: bit1 (IoS) + bit2 (AVIF) dolaczyly do bit0 (VoS) i bit3 (Opus)
-        self.assertIn("OUR_CAPS = 0x0f", self.ts,
-                      "plugin oglasia VoS + Opus + IoS + AVIF")
+        # U5: bit1+bit2 (IoS+AVIF); U6c: bit4 (reakcje)
+        self.assertIn("OUR_CAPS = 0x1f", self.ts,
+                      "plugin oglasia VoS + Opus + IoS + AVIF + reakcje")
 
     def test_mic_tooltips(self):
         for s in ["Głosówki (VoS) — sparuj najpierw",
@@ -891,3 +891,10 @@ class TestU6Static(unittest.TestCase):
         # wlasny nasluch, NIE slot klienta (konflikt z innymi pluginami)
         self.assertNotIn("api.bind.set", self.ts,
                          "bind ma nie zajmowac wspoldzielonego slotu klienta")
+
+    def test_reactions(self):
+        for s in ["arkszept-react-btn", "arkszept-react-pick",
+                  "arkszept-reactions", "REACTION_EMOJIS", "sendReaction",
+                  "toggleReactionLocal", "reactionIncoming"]:
+            self.assertIn(s, self.ts, f"brak reakcji: {s}")
+        self.assertIn("OUR_CAPS = 0x1f", self.ts, "caps bez bit4 (reakcje)")

@@ -445,6 +445,11 @@ export const INNER2_VOICE = 0x03;
 export const INNER2_IMAGE = 0x04;
 export const INNER2_TEXT_TIMED = 0x05;
 export const INNER2_DELETE = 0x06;
+export const INNER2_REACTION = 0x07;
+
+// U6c: paleta reakcji (id = indeks, stabilna - protokol). Cele: licznik
+// ramki MSG + epoka sesji po stronie UI (jak DELETE, F10)
+export const REACTION_EMOJIS = ["👍", "👎", "❤️", "🙂", "🙁"];
 
 // VoS (ArkSzept v1 pkt. 16): reguly twarde na drucie
 export const VOICE_MAX_DURATION_MS = 10000; // V2
@@ -659,8 +664,10 @@ export function x25519Base(scalar) {
  * bit3 VoS-Opus; bity 4-7 zarezerwowane - nadawca zeruje.
  */
 function checkCaps(caps) {
-    if (!Number.isInteger(caps) || caps < 0 || caps > 0x0f) {
-        throw new Error("caps: bajt mozliwosci 0x00-0x0F (bity 4-7 zerowane)");
+    // bity 0-3: VoS/IoS/IoS-AVIF/VoS-Opus (spec); bit4: reakcje (U6c,
+    // korekta specu); bity 5-7 zarezerwowane - nadawca zeruje
+    if (!Number.isInteger(caps) || caps < 0 || caps > 0x1f) {
+        throw new Error("caps: bajt mozliwosci 0x00-0x1F (bity 5-7 zerowane)");
     }
 }
 
@@ -880,6 +887,31 @@ export function parseVoiceInner(inner) {
 export const IMAGE_KNOWN_FORMATS = [0, 1, 2, 3];
 export const IMAGE_MAX_DIM_WIRE = 1024; // I3
 export const IMAGE_CAPTION_MAX_BYTES_WIRE = 100; // pkt. 15.2
+
+/**
+ * REACTION (U6c): 0x07 || emoji_id(1) || counter(4B BE). Reakcja na
+ * wiadomosc o danym liczniku MSG; toggle (ta sama emotka = zdjecie)
+ * obsluguje UI. Odbiorca NIGDY nie odpowiada na drut.
+ * @param {number} emojiId 0..REACTION_EMOJIS.length-1
+ * @param {number} counter licznik ramki MSG celu (uint32)
+ * @returns {Uint8Array}
+ */
+export function buildReactionInner(emojiId, counter) {
+    if (!Number.isInteger(emojiId) || emojiId < 0 || emojiId >= REACTION_EMOJIS.length) {
+        throw new Error("REACTION: emoji_id poza paleta");
+    }
+    if (!Number.isSafeInteger(counter) || counter < 0 || counter > 0xffffffff) {
+        throw new Error("REACTION: counter poza zakresem uint32");
+    }
+    const inner = new Uint8Array(6);
+    inner[0] = INNER2_REACTION;
+    inner[1] = emojiId;
+    inner[2] = (counter >>> 24) & 0xff;
+    inner[3] = (counter >>> 16) & 0xff;
+    inner[4] = (counter >>> 8) & 0xff;
+    inner[5] = counter & 0xff;
+    return inner;
+}
 
 /**
  * IMAGE (ArkSzept v1 pkt. 15.2 + rozszerzenie TTL z fali U5):
@@ -1634,6 +1666,14 @@ export class ContactMachine2 {
             const rec = parseImageInner(inner);
             if (!rec) return { kind: "unknown" };
             return { kind: "image", image: rec };
+        }
+        if (inner[0] === INNER2_REACTION) {
+            if (inner.length !== 6 || inner[1] >= REACTION_EMOJIS.length) {
+                return { kind: "unknown" };
+            }
+            const counter =
+                (((inner[2] << 24) | (inner[3] << 16) | (inner[4] << 8) | inner[5]) >>> 0);
+            return { kind: "reaction", emoji: inner[1], counter };
         }
         if (inner[0] === INNER2_TEXT) {
             return { kind: "text", text: new TextDecoder().decode(inner.slice(1)) };

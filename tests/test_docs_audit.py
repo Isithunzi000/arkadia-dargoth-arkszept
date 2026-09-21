@@ -7,7 +7,7 @@ Kazdy test tu odpowiada jednemu znalezisku audytu:
    (kod 1800 vs spec 3736, bump przy fali VoS/IoS).
 3. WIRE-v2.md: status "zrealizowane" (nie "bramka przed F2").
 4. UI-v2.md: naglowek odnotowuje rozszerzenia F3a/F4 i UI-v3.
-5. Wersja 3.3.0 spojna: plugin.json + index.ts.
+5. Wersja 3.4.0 spojna: plugin.json + index.ts.
 """
 import pathlib
 import re
@@ -70,10 +70,10 @@ class TestSpecHeaders(unittest.TestCase):
 
 class TestVersion262(unittest.TestCase):
     def test_plugin_json_version(self):
-        self.assertIn('"version": "3.3.0"', read("plugin.json"))
+        self.assertIn('"version": "3.4.0"', read("plugin.json"))
 
     def test_index_ts_version(self):
-        self.assertIn('PLUGIN_VERSION = "3.3.0"', read("index.ts"))
+        self.assertIn('PLUGIN_VERSION = "3.4.0"', read("index.ts"))
 
 
 if __name__ == "__main__":

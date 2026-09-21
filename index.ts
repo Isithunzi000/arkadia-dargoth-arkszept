@@ -32,6 +32,8 @@ import {
     x25519Base,
     buildVoiceInner,
     buildImageInner,
+    buildReactionInner,
+    REACTION_EMOJIS,
 } from "./wire.js";
 import {
     IMAGE_FORMAT_AVIF,
@@ -60,7 +62,7 @@ import { demuxOpusWebM, muxOpusWebM } from "./webm.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "3.3.0";
+const PLUGIN_VERSION = "3.4.0";
 const PLUGIN_BUILD_DATE = "20-09-2026";
 
 const TAG = "arkszept";
@@ -138,8 +140,8 @@ const TELEPATHY_MAX_LINES = 2;
 // ArkSzept v1 pkt. 5: nasze mozliwosci oglaszane w ramkach PAIR (cesura
 // v3): bit0 VoS + bit3 VoS-Opus (decyzja 23: Dargoth zglasza Opus
 // wszedzie); U5: bit1 IoS + bit2 IoS-AVIF (dekoder AVIF natywny we
-// wszystkich wspieranych przegladarkach)
-const OUR_CAPS = 0x0f;
+// wszystkich wspieranych przegladarkach); U6c: bit4 = reakcje emoji
+const OUR_CAPS = 0x1f;
 
 // U1 (UI-v3 pkt 2): prog auto-doboru layoutu - szerokosc wewnetrzna roota
 const TWO_PANE_MIN_PX = 640;
@@ -174,6 +176,9 @@ type HistoryEntry = {
     // IoS (U5): obraz z wpisem historii (RAM sesji, jak reszta historii);
     // TTL jak tekst (15.6 pkt 3) - pola ttlSec/revealed/expiresAt wspolne
     image?: { format: number; width: number; height: number; caption: string; bytes: Uint8Array };
+    // U6c: reakcje emoji (RAM-only jak historia); from = "ja" albo nazwa
+    // kontaktu; toggle: ta sama emotka od tej samej osoby zdejmuje
+    reactions?: { emoji: number; from: string }[];
 };
 
 // U3 (UI-v3 pkt 6): jedna noga multicastu - wlasny tor pending -> echo,
@@ -1310,6 +1315,11 @@ function dispatchInner(
         deleteIncoming(contact, r.counters);
         return;
     }
+    if (r.kind === "reaction") {
+        // U6c: reakcja odbierana cicho (toggle na wpisie, zero odpowiedzi)
+        reactionIncoming(contact, r.emoji, r.counter);
+        return;
+    }
     // nieznany typ wewnetrzny (np. ramka z innej wersji): cicho polkniety
 }
 
@@ -2196,6 +2206,13 @@ const STYLE_CSS =
     ".arkszept-img-overlay{position:absolute;inset:0;background:rgba(0,0,0,0.85);display:flex;align-items:center;justify-content:center;cursor:zoom-out;z-index:60;}" +
     ".arkszept-img-overlay img{max-width:96%;max-height:96%;border-radius:0.4rem;}" +
     ".arkszept-img-cd{font-size:9px;color:var(--arkszept-danger);position:absolute;bottom:0;right:0;}" +
+    // U6c: reakcje emoji
+    ".arkszept-react-btn{background:none;border:none;color:var(--arkszept-dim);cursor:pointer;font-size:11px;padding:0 0.15rem;min-height:1.25rem;}" +
+    ".arkszept-react-btn:hover{color:var(--arkszept-text);}" +
+    ".arkszept-reactions{display:flex;gap:0.35rem;flex-wrap:wrap;margin-top:0.15rem;font-size:11px;}" +
+    ".arkszept-reaction{background:var(--arkszept-surface-2);border-radius:0.6rem;padding:0.05rem 0.4rem;color:var(--arkszept-text);}" +
+    ".arkszept-react-row{display:flex;gap:0.3rem;margin-top:0.2rem;}" +
+    ".arkszept-react-pick{background:var(--arkszept-surface);border:1px solid var(--arkszept-surface-2);border-radius:0.4rem;cursor:pointer;font-size:14px;padding:0.1rem 0.35rem;min-height:2rem;}" +
     ".arkszept-line-counter{color:var(--arkszept-text-dim);}" +
     // kontrasty tokenow na tle bg (meta-wiersz lezy na roocie = bg):
     // dim 6.9, accent 6.9, danger 4.57 - wszystkie >= 4.5 (guard F3a)
@@ -2788,6 +2805,21 @@ function renderHistory(): void {
             // sam nigdy nie wygasa - bezpieczne przy AFK)
             const timedHidden = !!(e.ttlSec && e.dir === "in" && !e.revealed);
 
+            // U6c: przycisk reakcji przy dymkach z biezacej epoki sesji
+            // (peer musi rozumiec reakcje - caps bit4); po deklaracji
+            // timedHidden (placeholder TTL nie ma reakcji)
+            if (canReact(c, e) && !timedHidden) {
+                const rb = makeButton("arkszept-react-btn", "", "Dodaj reakcję");
+                rb.textContent = "☺";
+                rb.setAttribute("aria-label", "Dodaj reakcję");
+                rb.addEventListener("click", (ev) => {
+                    ev.stopPropagation();
+                    reactPickerFor = reactPickerFor === e ? null : e;
+                    renderHistory();
+                });
+                meta.appendChild(rb);
+            }
+
             const body = document.createElement("div");
             body.className = "arkszept-msg-body";
             if (e.dir === "info") {
@@ -2861,6 +2893,10 @@ function renderHistory(): void {
             if (e.dir === "out" && e.recipients) {
                 msg.appendChild(buildMcStatus(e));
             }
+            // U6c: rzad istniejacych reakcji + picker
+            renderReactionsRow(c, e, msg);
+            if (reactPickerFor === e) renderReactPicker(c, e, msg);
+
             // U4b (pkt. 16.7): replay glosowki w ramach sesji (RAM-only)
             if (e.voice && (e.dir === "in" || e.dir === "out")) {
                 const rep = makeButton("arkszept-vos-replay", "Odtwórz ponownie", "Odtwórz głosówkę jeszcze raz");
@@ -5074,6 +5110,16 @@ function sendMulticastLeg(
                 resolve();
                 return;
             }
+            // U6c: wpisy 1:1 (glos/obraz) dostaja licznik ramki + epoke -
+            // cel reakcji i zdalnego kasowania (multicast: licznik per noga
+            // rozny, wpis grupowy celowo bez countera)
+            if (entry.counter === undefined && !entry.recipients) {
+                const fr = parseFrame2(sealed.frame);
+                if (fr && fr.type === "msg") {
+                    entry.counter = fr.counter;
+                    entry.sessionFp = fp8Hex(rc.machine.fp8);
+                }
+            }
             const msgId = msgIdOfMsgFrame(sealed.frame);
             const result = await sendFrameLines(rc, sealed.frame, msgId, "szept");
             if (!result.ok) {
@@ -6020,6 +6066,99 @@ function iosOpenOverlay(e: HistoryEntry): void {
     ov.appendChild(img);
     ov.addEventListener("click", () => ov.remove());
     ui.root.appendChild(ov);
+}
+
+// ---------------------------------------------------------------------------
+// U6c: reakcje emoji (ramka REACTION 0x07, caps bit4)
+// ---------------------------------------------------------------------------
+
+// picker otwarty dla tego wpisu (RAM-only; jeden naraz)
+let reactPickerFor: HistoryEntry | null = null;
+
+// reakcje tylko na wpisy biezacej epoki sesji (jak zdalne kasowanie F10:
+// licznik ramki ma sens tylko w obecnej epoce); peer musi miec caps bit4
+function canReact(c: Contact, e: HistoryEntry): boolean {
+    if (e.counter === undefined) return false;
+    if (e.dir !== "in" && e.dir !== "out") return false;
+    if (e.sessionFp !== fp8Hex(c.machine.fp8)) return false;
+    if (!c.machine.session.active) return false;
+    return (c.machine.peerCaps & 0x10) !== 0;
+}
+
+// toggle lokalny: ta sama emotka od tej samej osoby zdejmuje, inna zamienia
+function toggleReactionLocal(e: HistoryEntry, emoji: number, from: string): void {
+    const list = e.reactions || [];
+    const idx = list.findIndex((r) => r.from === from);
+    if (idx >= 0 && list[idx].emoji === emoji) list.splice(idx, 1);
+    else if (idx >= 0) list[idx] = { emoji, from };
+    else list.push({ emoji, from });
+    e.reactions = list;
+}
+
+async function sendReaction(c: Contact, e: HistoryEntry, emoji: number): Promise<void> {
+    if (!apiRef || e.counter === undefined) return;
+    // optimistic UI: lokalnie od razu, echo kontrolne cicho (jak DELETE)
+    toggleReactionLocal(e, emoji, "ja");
+    reactPickerFor = null;
+    renderHistory();
+    let sealed: { ok: true; frame: Uint8Array } | { ok: false; reason: string };
+    try {
+        sealed = await c.machine.session.seal(buildReactionInner(emoji, e.counter));
+    } catch (err) {
+        console.error("arkszept reaction seal error:", err);
+        setStatus("Błąd szyfrowania", "error");
+        return;
+    }
+    if (!sealed.ok) {
+        setStatus(sealed.reason || "Błąd szyfrowania", "error");
+        return;
+    }
+    const msgId = msgIdOfMsgFrame(sealed.frame);
+    controlEcho.register(msgId, { kind: "react", contactName: c.name });
+    const r = await sendFrameLines(c, sealed.frame, msgId);
+    if (!r.ok) setStatus(r.reason || "Błąd wysyłki reakcji", "error");
+    stirEntropy("react");
+}
+
+// odebrana reakcja: toggle na wpisie z biezacej epoki; brak wpisu = cicho
+// (idempotentne, replay-safe, zero odpowiedzi na drut - jak DELETE)
+function reactionIncoming(contact: Contact, emoji: number, counter: number): void {
+    const fp = fp8Hex(contact.machine.fp8);
+    const target = contact.history.find(
+        (e) => e.counter === counter && e.sessionFp === fp
+    );
+    if (!target) return;
+    toggleReactionLocal(target, emoji, contact.name);
+    if (isWindowOpen() && ui && activeContactName === contact.name) renderHistory();
+}
+
+function renderReactionsRow(c: Contact, e: HistoryEntry, msg: HTMLElement): void {
+    if (!e.reactions || e.reactions.length === 0) return;
+    const row = document.createElement("div");
+    row.className = "arkszept-reactions";
+    for (const r of e.reactions) {
+        const s = document.createElement("span");
+        s.className = "arkszept-reaction";
+        s.textContent = REACTION_EMOJIS[r.emoji] + " " + r.from;
+        row.appendChild(s);
+    }
+    msg.appendChild(row);
+}
+
+// rzadek wyboru emoji pod dymkiem (picker otwarty dla wpisu)
+function renderReactPicker(c: Contact, e: HistoryEntry, msg: HTMLElement): void {
+    const row = document.createElement("div");
+    row.className = "arkszept-react-row";
+    for (let i = 0; i < REACTION_EMOJIS.length; i++) {
+        const emoji = REACTION_EMOJIS[i];
+        const b = makeButton("arkszept-react-pick", emoji, "Reaguj: " + emoji);
+        b.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            void sendReaction(c, e, i);
+        });
+        row.appendChild(b);
+    }
+    msg.appendChild(row);
 }
 
 // ---------------------------------------------------------------------------

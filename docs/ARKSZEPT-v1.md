@@ -174,7 +174,8 @@ ramek PAIR_* względem WIRE-v2, pokryta twardą cesurą):
 | 1 | rozumiem IoS (mam UI obrazów) |
 | 2 | IoS-AVIF: dekoduję AVIF (nadawca IoS wybiera drabinkę AVIF; bit2 = 0 → fallback WebP, pkt. 15.4). Bit bez znaczenia przy bit1 = 0 |
 | 3 | VoS-Opus: dekoduję codec_id 4 (pkt. 16.9 — decyzja 23: Dargoth zgłasza 1 na WSZYSTKICH przeglądarkach, Safari przez libopus-WASM z bundle'a; 0 zgłaszają tylko przyszłe porty bez Opus — nadawca pomija wtedy szczebel Opus w drabince). Bit bez znaczenia przy bit0 = 0 |
-| 4–7 | zarezerwowane — nadawca zeruje, odbiorca ignoruje |
+| 4 | reakcje emoji (ramka REACTION, korekta z fali U6c, 2026-09-20) |
+| 5–7 | zarezerwowane — nadawca zeruje, odbiorca ignoruje |
 
 Ramki wewnętrzne (plaintext wewnątrz MSG, pierwszy bajt):
 
@@ -185,6 +186,9 @@ Ramki wewnętrzne (plaintext wewnątrz MSG, pierwszy bajt):
 | 0x02 | UNPAIR | pusta | materiał kluczowy skasowany po obu stronach |
 | 0x03 | VOICE | rekord VoS (pkt. 16.2) | głosówka do odtworzenia (moduł VoS) |
 | 0x04 | IMAGE | rekord IoS (pkt. 15.2) | obraz do historii (moduł IoS) |
+| 0x05 | TEXT_TIMED | ttl_sec(4B BE) ‖ UTF-8 | znikająca wiadomość (F9; numeracja z cesury v3) |
+| 0x06 | DELETE | count(1) ‖ liczniki(4B BE × count) | kasowanie wiadomości (F10; numeracja z cesury v3) |
+| 0x07 | REACTION | emoji_id(1) ‖ counter(4B BE) | reakcja emoji (U6c): toggle per osoba, cel = licznik MSG z bieżącej epoki sesji (jak DELETE); odbiorca nigdy nie odpowiada; paleta: 0=👍 1=👎 2=❤️ 3=🙂 4=🙁 |
 
 Uwagi projektowe:
 
