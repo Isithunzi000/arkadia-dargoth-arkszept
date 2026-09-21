@@ -62,7 +62,7 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "3.5.0";
+const PLUGIN_VERSION = "3.5.1";
 const PLUGIN_BUILD_DATE = "20-09-2026";
 
 const TAG = "arkszept";
