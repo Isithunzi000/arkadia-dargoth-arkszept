@@ -1935,12 +1935,38 @@ function voiceBindToggle(): void {
 
 function onRootKeydown(ev: KeyboardEvent): void {
     if (!ui) return;
-    // U7c: Esc zamyka panel emoji (przed obsluga binda nagrywania)
-    if (ev.code === "Escape" && emojiOpen && !bindCapturing) {
-        emojiOpen = false;
-        renderPicker();
-        ev.preventDefault();
-        return;
+    // Esc zamyka warstwy wewnetrzne zamiast calego okna (U8d): klient
+    // Dargoth zamyka niepiety popup na keydown Escape na window i ignoruje
+    // defaultPrevented, wiec obsluga warstwy musi stopowac propagacje.
+    // Kolejnosc = wierzch stosu warstw. Przed obsluga binda nagrywania.
+    if (ev.code === "Escape" && !bindCapturing) {
+        if (emojiOpen) {
+            emojiOpen = false;
+            renderPicker();
+            ev.preventDefault();
+            ev.stopPropagation();
+            return;
+        }
+        if (pickerOpen) {
+            pickerOpen = false;
+            renderPicker();
+            ev.preventDefault();
+            ev.stopPropagation();
+            return;
+        }
+        if (bearerMenuOpen) {
+            bearerMenuOpen = false;
+            renderMenu();
+            ev.preventDefault();
+            ev.stopPropagation();
+            return;
+        }
+        if (menuOpen) {
+            closeMenu();
+            ev.preventDefault();
+            ev.stopPropagation();
+            return;
+        }
     }
     // tryb przechwytywania w Ustawieniach: Esc anuluje, modyfikatory same
     // w sobie ignorowane, kazda inna kombinacja zapisuje bind
@@ -2246,6 +2272,10 @@ const STYLE_CSS =
     // Pomocy); toggly w wierszach, link licencji dim
     ".arkszept-settings{display:flex;flex-direction:column;gap:0.5rem;}" +
     ".arkszept-settings h3{margin:0;font-size:14px;}" +
+    // U8d: podsekcje ustawien (np. bind) bez domyslnych styli przegladarki
+    ".arkszept-settings h4{margin:0;font-size:13px;}" +
+    ".arkszept-bind-row{display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;}" +
+    ".arkszept-bind-label{flex:1 1 auto;min-width:0;}" +
     ".arkszept-settings label{display:flex;align-items:center;gap:0.4rem;min-height:32px;font-size:13px;}" +
     ".arkszept-settings .arkszept-settings-note{color:var(--arkszept-text-dim);font-size:11px;margin:0;}" +
     ".arkszept-settings a{color:var(--arkszept-accent);}" +

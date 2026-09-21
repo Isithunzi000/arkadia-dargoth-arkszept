@@ -949,3 +949,85 @@ class TestU7EmojiStatic(unittest.TestCase):
         self.assertEqual(len(chars), len(set(chars)), "emoji unikalne")
         self.assertIn('"⚔️"', self.emoji)
         self.assertIn('"❤️"', self.emoji)
+
+
+class TestU8dSettingsCosmetics(unittest.TestCase):
+    """U8d: audyt wizualny - sekcja binda w Ustawieniach miala surowy h4
+    (domyslne style przegladarki: duzy font + szerokie marginesy) i wiersz
+    bez CSS (etykieta ciasno z przyciskami). Strażnik spójności styli."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def test_naglowek_binda_stylowany(self):
+        # h4 w ustawieniach musi miec jawne style (jak h3), nie domyslne
+        self.assertIn(".arkszept-settings h4{", self.ts, "brak reguly CSS dla h4 ustawien")
+        import re as _re
+        m = _re.search(r'"\.arkszept-settings h4\{([^}]*)\}"', self.ts)
+        self.assertIsNotNone(m)
+        body = m.group(1)
+        self.assertIn("margin:", body, "h4 bez wyzerowanego marginesu")
+        self.assertIn("font-size:1", body, "h4 bez rozmiaru fontu z rodziny ustawien")
+
+    def test_wiersz_binda_flex(self):
+        import re as _re
+        m = _re.search(r'"\.arkszept-bind-row\{([^}]*)\}"', self.ts)
+        self.assertIsNotNone(m, "brak reguly CSS arkszept-bind-row")
+        body = m.group(1)
+        self.assertIn("display:flex", body)
+        self.assertIn("gap:", body, "wiersz binda bez odstepow miedzy etykieta a przyciskami")
+        self.assertIn("align-items:center", body)
+
+    def test_etykieta_binda_elastyczna(self):
+        import re as _re
+        m = _re.search(r'"\.arkszept-bind-label\{([^}]*)\}"', self.ts)
+        self.assertIsNotNone(m, "brak reguly CSS arkszept-bind-label")
+        self.assertIn("flex:", m.group(1), "etykieta binda nie wypełnia dostępnej szerokości")
+
+
+class TestU8dEscapeLayers(unittest.TestCase):
+    """U8d: Escape - klient (useDockablePopup) zamyka niepiety popup na
+    keydown na window, ignorujac defaultPrevented. Nasz handler musi
+    stopowac propagacje przy obsludze warstw wewnetrznych (emoji, picker,
+    menu, nosnik), inaczej Escape zamyka cale okno razem z warstwa."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def _escape_branch(self, marker: str) -> str:
+        import re as _re
+        i = self.ts.find(marker)
+        self.assertGreater(i, -1, f"brak galezi Escape dla: {marker}")
+        # segment do konca nastepnej klamry zamykajacej galaz (max ~600 znakow)
+        seg = self.ts[i:i + 600]
+        j = seg.find("\n    if ", 10)
+        if j > 0:
+            seg = seg[:j]
+        return seg
+
+    def test_emoji_escape_stopuje_propagacje(self):
+        seg = self._escape_branch("if (emojiOpen)")
+        self.assertIn("emojiOpen = false", seg)
+        self.assertIn("stopPropagation", seg, "Escape z otwartym panelem emoji nie stopuje propagacji - okno zamknie sie razem z panelem")
+
+    def test_picker_escape(self):
+        # picker Do: (multicast) tez jest warstwa zamykana Esc - w handlerze klawiatury
+        i = self.ts.find("function onRootKeydown")
+        self.assertGreater(i, -1)
+        j = self.ts.find("\nfunction ", i + 10)
+        body = self.ts[i:j if j > 0 else i + 3000]
+        k = body.find("pickerOpen")
+        self.assertGreater(k, -1, "handler klawiatury nie zna pickera")
+        self.assertIn("pickerOpen = false", body[k:k + 300], "Escape nie zamyka pickera")
+        self.assertIn("stopPropagation", body[k:k + 300], "Escape na pickerze nie stopuje propagacji")
+
+    def test_menu_i_nosnik_escape(self):
+        # menu kontaktu i dropdown nosnika zamykane Esc, propagacja stop
+        seg = self._escape_branch("if (menuOpen)")
+        self.assertIn("closeMenu()", seg)
+        self.assertIn("stopPropagation", seg)
+        seg2 = self._escape_branch("if (bearerMenuOpen)")
+        self.assertIn("bearerMenuOpen = false", seg2)
+        self.assertIn("stopPropagation", seg2)
