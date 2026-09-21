@@ -122,13 +122,16 @@ class TestF7UiFixes(unittest.TestCase):
         cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
 
     def test_f2_checkbox_rerenders_pair_zone(self):
-        # handler change checkboxa: sam renderShield() zostawial stary baner
+        # handler change checkboxa: sam renderShield() zostawial stary baner;
+        # U7a: + renderHistory (interlock rusza kontrolki w dymkach)
         m = re.search(
-            r'encryptCheck\.addEventListener\("change"[\s\S]{0,700}?\}\);',
+            r'encryptCheck\.addEventListener\("change"[\s\S]{0,900}?\}\);',
             self.ts)
         self.assertIsNotNone(m, "nie znaleziono handlera change checkboxa")
         self.assertIn("renderPairZone()", m.group(0),
                       "F-2: handler musi przerenderowywac baner")
+        self.assertIn("renderHistory()", m.group(0),
+                      "U7a: handler musi przerenderowywac historie (interlock)")
 
     def test_f3_send_button_diacritics(self):
         self.assertIn('"Wyślij"', self.ts)
@@ -879,9 +882,13 @@ class TestU6Static(unittest.TestCase):
         cls.wire = (ROOT / "wire.js").read_text(encoding="utf-8")
 
     def test_muted_section(self):
-        for s in ["arkszept-muted-list", "Wyciszone kontakty",
-                  "Brak wyciszonych kontaktów", "Odcisz"]:
-            self.assertIn(s, self.ts, f"brak sekcji wyciszonych: {s}")
+        # U7b: sekcja w Ustawieniach usunieta - wyciszenie to ikona
+        # glosnika w wierszu kontaktu (prostsze, decyzja ownera)
+        for s in ["arkszept-mute-toggle", "speaker-off",
+                  "Wycisz autoplay głosówek od "]:
+            self.assertIn(s, self.ts, f"brak ikony wyciszenia: {s}")
+        self.assertNotIn("arkszept-muted-list", self.ts, "resztka sekcji U6a")
+        self.assertNotIn('"Wycisz głos"', self.ts, "resztka pozycji menu U4b")
 
     def test_voice_bind(self):
         for s in ["arkszept-bind-section", "Bind nagrywania", "Ustaw bind",

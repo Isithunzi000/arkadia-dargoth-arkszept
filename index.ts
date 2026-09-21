@@ -2058,6 +2058,9 @@ const ARKSZEPT_ICON_PATHS: Record<string, string> = {
     "mic": '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/>',
     // U4c: glosowka z pliku (czwarta ikona toolbaru)
     "file": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
+    // U7b: wyciszenie autoplay glosu per kontakt (mini-ikona w wierszu)
+    "speaker": '<path d="M11 5 6 9H3v6h3z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.4 5.6a9 9 0 0 1 0 12.8"/>',
+    "speaker-off": '<path d="M11 5 6 9H3v6h3z"/><path d="m16 9 5 6"/><path d="m21 9-5 6"/>',
     "image":
         '<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4.5 17l4.5-4.5 3.5 3.5 3-3 4 4"/>',
     "gear":
@@ -2213,6 +2216,10 @@ const STYLE_CSS =
     ".arkszept-reaction{background:var(--arkszept-surface-2);border-radius:0.6rem;padding:0.05rem 0.4rem;color:var(--arkszept-text);}" +
     ".arkszept-react-row{display:flex;gap:0.3rem;margin-top:0.2rem;}" +
     ".arkszept-react-pick{background:var(--arkszept-surface);border:1px solid var(--arkszept-surface-2);border-radius:0.4rem;cursor:pointer;font-size:14px;padding:0.1rem 0.35rem;min-height:2rem;}" +
+    // U7b: toggle wyciszenia w wierszu kontaktu
+    ".arkszept-mute-toggle{background:none;border:none;color:var(--arkszept-dim);cursor:pointer;padding:0.1rem;min-width:1.25rem;min-height:1.25rem;}" +
+    ".arkszept-mute-toggle:hover{color:var(--arkszept-text);}" +
+    ".arkszept-mute-toggle[aria-pressed='false']{color:var(--arkszept-danger);}" +
     ".arkszept-line-counter{color:var(--arkszept-text-dim);}" +
     // kontrasty tokenow na tle bg (meta-wiersz lezy na roocie = bg):
     // dim 6.9, accent 6.9, danger 4.57 - wszystkie >= 4.5 (guard F3a)
@@ -2549,6 +2556,23 @@ function renderContactList(): void {
         // mini-ikony stanu (dim; zawsze ikona + tooltip, nigdy sam kolor)
         const mini = document.createElement("span");
         mini.className = "arkszept-mini";
+        // U7b: wyciszenie autoplay glosu - pref lokalny per kontakt,
+        // niezalezny od parowania; klik nie przelacza rozmowy
+        const mt = document.createElement("button");
+        mt.className = "arkszept-mute-toggle";
+        mt.type = "button";
+        mt.setAttribute("aria-pressed", c.voiceMuted ? "false" : "true");
+        mt.title = c.voiceMuted
+            ? "Włącz autoplay głosówek od " + c.name
+            : "Wycisz autoplay głosówek od " + c.name;
+        mt.innerHTML = swIcon(c.voiceMuted ? "speaker-off" : "speaker");
+        mt.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            c.voiceMuted = !c.voiceMuted;
+            saveContacts();
+            renderContactList();
+        });
+        mini.appendChild(mt);
         if (c.machine.state === "sparowany") {
             const i = document.createElement("span");
             const ok = c.machine.verified;
@@ -3503,29 +3527,6 @@ function renderMenu(): void {
                 enterInline("confirmDelete");
             })
         );
-        // U4b (pkt. 16.7 pkt 7): wyciszenie glosu per kontakt - lokalne,
-        // nie rusza parowania; wyciszone glosowki nie graja, replay zostaje.
-        // Glos wymaga parowania, wiec pozycja tylko u sparowanego
-        if (paired) {
-            menu.appendChild(
-                menuItem(
-                    c.voiceMuted ? "Odcisz głos" : "Wycisz głos",
-                    c.voiceMuted
-                        ? "Przywróć auto-odtwarzanie głosówek od tego kontaktu"
-                        : "Wycisz auto-odtwarzanie głosówek od tego kontaktu (wpis i replay zostają)",
-                    "",
-                    () => {
-                        c.voiceMuted = !c.voiceMuted;
-                        saveContacts();
-                        closeMenu();
-                        setStatus(
-                            c.voiceMuted ? "Wyciszono głos od " + c.name : "Odciszono głos od " + c.name,
-                            "info"
-                        );
-                    }
-                )
-            );
-        }
         if (paired || c.desync) {
             const sep = document.createElement("div");
             sep.className = "arkszept-menu-sep";
@@ -4326,39 +4327,6 @@ function renderSettingsView(): void {
         );
     });
     view.appendChild(autoplayLabel);
-
-    // U6a (UI-v3 pkt 8): wyciszone kontakty - zbiorcze zarzadzanie
-    // (wyciszenie per kontakt z menu ⋮ z U4b zostaje)
-    const mutedSection = document.createElement("div");
-    mutedSection.className = "arkszept-muted-list";
-    const mutedHead = document.createElement("h4");
-    mutedHead.textContent = "Wyciszone kontakty";
-    mutedSection.appendChild(mutedHead);
-    const muted = [...contacts.values()].filter((c) => c.voiceMuted);
-    if (muted.length === 0) {
-        const empty = document.createElement("div");
-        empty.className = "arkszept-inline-text";
-        empty.textContent = "Brak wyciszonych kontaktów";
-        mutedSection.appendChild(empty);
-    } else {
-        for (const mc of muted) {
-            const row = document.createElement("div");
-            row.className = "arkszept-muted-row";
-            const nm = document.createElement("span");
-            nm.textContent = mc.name;
-            row.appendChild(nm);
-            const un = makeButton("arkszept-btn", "Odcisz", "Przywróć autoplay głosówek od " + mc.name);
-            un.addEventListener("click", () => {
-                mc.voiceMuted = false;
-                saveContacts();
-                setStatus("Odciszono głos od " + mc.name, "info");
-                renderHistory(); // przerenderowanie widoku ustawien
-            });
-            row.appendChild(un);
-            mutedSection.appendChild(row);
-        }
-    }
-    view.appendChild(mutedSection);
 
     // U6b: bind nagrywania glosowki (key-capture; wlasny nasluch,
     // nie slot functional bind klienta)
