@@ -50,7 +50,6 @@ import {
     VOICE_HARD_STOP_MS,
     cutVoiceCap,
     downmixToMono,
-    pickCodec,
     planMulticastVariants,
     resampleTo8k,
     trimSilence,

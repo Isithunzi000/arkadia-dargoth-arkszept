@@ -11,6 +11,8 @@
     { "component": "ArkSzept (plugin)", "license": "AGPL-3.0" },
     { "component": "Codec2 (WASM)", "license": "LGPL-2.1" },
     { "component": "libopus (WASM)", "license": "BSD-3-Clause" },
+    { "component": "@jsquash/avif (enkoder AVIF WASM)", "license": "Apache-2.0" },
+    { "component": "libavif / libaom", "license": "BSD-2-Clause" },
     { "component": "Emscripten (glue)", "license": "MIT" }
   ],
   "folders": []
