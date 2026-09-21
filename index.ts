@@ -4182,6 +4182,39 @@ function renderSettingsView(): void {
     });
     view.appendChild(autoplayLabel);
 
+    // U6a (UI-v3 pkt 8): wyciszone kontakty - zbiorcze zarzadzanie
+    // (wyciszenie per kontakt z menu ⋮ z U4b zostaje)
+    const mutedSection = document.createElement("div");
+    mutedSection.className = "arkszept-muted-list";
+    const mutedHead = document.createElement("h4");
+    mutedHead.textContent = "Wyciszone kontakty";
+    mutedSection.appendChild(mutedHead);
+    const muted = [...contacts.values()].filter((c) => c.voiceMuted);
+    if (muted.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "arkszept-inline-text";
+        empty.textContent = "Brak wyciszonych kontaktów";
+        mutedSection.appendChild(empty);
+    } else {
+        for (const mc of muted) {
+            const row = document.createElement("div");
+            row.className = "arkszept-muted-row";
+            const nm = document.createElement("span");
+            nm.textContent = mc.name;
+            row.appendChild(nm);
+            const un = makeButton("arkszept-btn", "Odcisz", "Przywróć autoplay głosówek od " + mc.name);
+            un.addEventListener("click", () => {
+                mc.voiceMuted = false;
+                saveContacts();
+                setStatus("Odciszono głos od " + mc.name, "info");
+                renderHistory(); // przerenderowanie widoku ustawien
+            });
+            row.appendChild(un);
+            mutedSection.appendChild(row);
+        }
+    }
+    view.appendChild(mutedSection);
+
     const note = document.createElement("p");
     note.className = "arkszept-settings-note";
     note.textContent = "Wtyczka korzysta z komponentów osób trzecich — ";

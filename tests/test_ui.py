@@ -867,3 +867,18 @@ class TestU4aEngineV3Static(unittest.TestCase):
         for s in ["peerCaps", "rxOffer(frame.pub, frame.caps)",
                   "rxAccept(frame.pub, frame.echo, frame.caps)"]:
             self.assertIn(s, self.ts, f"brak przeplywu caps: {s}")
+
+
+class TestU6Static(unittest.TestCase):
+    """Straznik U6: sekcja wyciszonych w Ustawieniach (U6a), bind
+    nagrywania z key-capture (U6b), ramka REACTION + caps bit4 (U6c)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+        cls.wire = (ROOT / "wire.js").read_text(encoding="utf-8")
+
+    def test_muted_section(self):
+        for s in ["arkszept-muted-list", "Wyciszone kontakty",
+                  "Brak wyciszonych kontaktów", "Odcisz"]:
+            self.assertIn(s, self.ts, f"brak sekcji wyciszonych: {s}")
