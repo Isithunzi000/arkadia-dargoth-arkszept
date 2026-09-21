@@ -2462,6 +2462,12 @@ function updateControlsEnabled(): void {
         : "";
     ui.textarea.disabled = !canSend;
     ui.encryptCheck.disabled = !hasContact || busy;
+    // U7a: interlock - TTL to metadane ramki szyfrowanej; przy OFF toggle
+    // bylby mylacy (jawne wiadomosci nie znikaja), wiec ikona disabled
+    ui.toolTtl.disabled = !hasContact || !!(c && !c.encryptOut);
+    ui.toolTtl.title = c && !c.encryptOut
+        ? "Znikające wiadomości wymagają szyfrowania — włącz „Szyfruj szepty”"
+        : "Znikające wiadomości — wybierz czas";
     // chipy naglowka + licznik + stan aktywny ikony TTL (pkt 4/7) +
     // caps gate kontrolki VoS (spec 16.4)
     renderComposerMeta();
@@ -2866,8 +2872,10 @@ function renderHistory(): void {
                     removeEntry(c, e);
                 });
                 row.appendChild(delLocal);
-                // zdalne kasowanie: tylko wpis biezacej epoki sesji i aktywna sesja
-                if (e.sessionFp === fp8Hex(c.machine.fp8) && c.machine.session.active) {
+                // zdalne kasowanie: tylko wpis biezacej epoki sesji, aktywna
+                // sesja i wlaczone szyfrowanie (U7a: DELETE = ramka
+                // szyfrowana); lokalne "Usun u siebie" bez zmian
+                if (e.sessionFp === fp8Hex(c.machine.fp8) && c.machine.session.active && c.encryptOut) {
                     const delRemote = makeButton(
                         "arkszept-btn arkszept-btn-danger",
                         "Usuń u obu stron",
@@ -3464,12 +3472,19 @@ function renderMenu(): void {
                     renderBanner();
                 })
             );
-            menu.appendChild(
-                menuItem("Wyczyść rozmowę", "Czyści historię rozmowy u Ciebie i u rozmówcy", "", () => {
+            const wipeItem = menuItem(
+                "Wyczyść rozmowę",
+                c.encryptOut
+                    ? "Czyści historię rozmowy u Ciebie i u rozmówcy"
+                    : "Wymaga włączonego szyfrowania — włącz „Szyfruj szepty”", // U7a
+                "",
+                () => {
                     pendingConfirm = "wipe";
                     renderMenu();
-                })
+                }
             );
+            wipeItem.disabled = !c.encryptOut; // WIPE = szyfrowana ramka
+            menu.appendChild(wipeItem);
         }
         menu.appendChild(
             menuItem(
@@ -5801,6 +5816,10 @@ function renderImgGate(): void {
     } else if (!capsOk) {
         btn.disabled = true;
         btn.title = "Rozmówca ma starszą wersję pluginu bez obrazów — sparujcie się ponownie po aktualizacji";
+    } else if (c && !c.encryptOut) {
+        // U7a: interlock - obrazy to ramki szyfrowane
+        btn.disabled = true;
+        btn.title = "Obrazy wymagają szyfrowania — włącz „Szyfruj szepty”";
     } else if (tele) {
         btn.disabled = true;
         btn.title = "Obrazy tylko szeptem — rozmówca musi być na lokacji";
@@ -5833,6 +5852,11 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
     if (!apiRef || !ui || iosPreview) return;
     const c = activeContact();
     if (!c) return;
+    if (!c.encryptOut) {
+        // U7a: interlock (defense w glebokosci ponad disabled kontrolki)
+        setStatus("Obrazy wymagają szyfrowania — włącz „Szyfruj szepty”", "error");
+        return;
+    }
     let decoded: IosDecoded;
     try {
         decoded = await ios.decodeImage(bytes);
@@ -6082,6 +6106,7 @@ function canReact(c: Contact, e: HistoryEntry): boolean {
     if (e.dir !== "in" && e.dir !== "out") return false;
     if (e.sessionFp !== fp8Hex(c.machine.fp8)) return false;
     if (!c.machine.session.active) return false;
+    if (!c.encryptOut) return false; // U7a: reakcje to ramki szyfrowane
     return (c.machine.peerCaps & 0x10) !== 0;
 }
 
@@ -6637,6 +6662,9 @@ function buildContent(): HTMLElement {
         // F-2: renderPairZone (tarcza L10 + baner + menu) - sam renderShield
         // zostawial baner "Zweryfikuj" po wylaczeniu szyfrowania
         renderPairZone();
+        // U7a: interlock rusza widocznosc kontrolek w dymkach (reakcje,
+        // zdalne kasowanie) - historia musi sie przerenderowac
+        renderHistory();
     });
 
     enterCheck.addEventListener("change", () => {

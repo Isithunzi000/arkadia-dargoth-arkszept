@@ -898,3 +898,23 @@ class TestU6Static(unittest.TestCase):
                   "toggleReactionLocal", "reactionIncoming"]:
             self.assertIn(s, self.ts, f"brak reakcji: {s}")
         self.assertIn("OUR_CAPS = 0x1f", self.ts, "caps bez bit4 (reakcje)")
+
+class TestU7InterlockStatic(unittest.TestCase):
+    """Straznik U7a: interlock szyfrowania - przy encryptOut OFF dostepne
+    wylacznie jawne wysylanie; kontrolki VoS/IoS/TTL/reakcje/WIPE/DEL
+    zdalne sa bramkowane z powodami."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def test_gates(self):
+        for s in ["Obrazy wymagają szyfrowania — włącz „Szyfruj szepty”",
+                  "Znikające wiadomości wymagają szyfrowania — włącz „Szyfruj szepty”",
+                  "Wymaga włączonego szyfrowania"]:
+            self.assertIn(s, self.ts, f"brak bramki: {s}")
+
+    def test_can_react_gated(self):
+        body = self.ts.split("function canReact")[1].split("\n}")[0]
+        self.assertIn("!c.encryptOut", body,
+                      "reakcje musza byc bramkowane encryptOut")
