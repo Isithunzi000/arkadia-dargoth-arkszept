@@ -1868,8 +1868,8 @@ function saveTelepathy(v: boolean): void {
 }
 
 // U6b: bind nagrywania glosowki - wlasny key-capture w Ustawieniach
-// (NIE api.bind.set klienta: to jeden wspoldzielony slot functional bind,
-// konflikt z innymi pluginami). Zapis globalny w LS. Dziala tylko przy
+// (NIE slot functional bind klienta przez BindApi: to jeden wspoldzielony
+// slot, konflikt z innymi pluginami). Zapis globalny w LS. Dziala tylko przy
 // otwartym popupie; w polach tekstowych tylko kombinacje z modyfikatorem.
 type VoiceBind = { code: string; ctrl: boolean; alt: boolean; shift: boolean };
 const LS_VOICE_BIND_KEY = "arkszept.voice_bind";
