@@ -1867,6 +1867,100 @@ function saveTelepathy(v: boolean): void {
     }
 }
 
+// U6b: bind nagrywania glosowki - wlasny key-capture w Ustawieniach
+// (NIE api.bind.set klienta: to jeden wspoldzielony slot functional bind,
+// konflikt z innymi pluginami). Zapis globalny w LS. Dziala tylko przy
+// otwartym popupie; w polach tekstowych tylko kombinacje z modyfikatorem.
+type VoiceBind = { code: string; ctrl: boolean; alt: boolean; shift: boolean };
+const LS_VOICE_BIND_KEY = "arkszept.voice_bind";
+let bindCapturing = false;
+
+function loadVoiceBind(): VoiceBind | null {
+    try {
+        const raw = localStorage.getItem(LS_VOICE_BIND_KEY);
+        if (!raw) return null;
+        const p = JSON.parse(raw);
+        if (typeof p.code !== "string" || p.code === "") return null;
+        return { code: p.code, ctrl: !!p.ctrl, alt: !!p.alt, shift: !!p.shift };
+    } catch {
+        return null;
+    }
+}
+
+function saveVoiceBind(b: VoiceBind | null): void {
+    try {
+        if (b) localStorage.setItem(LS_VOICE_BIND_KEY, JSON.stringify(b));
+        else localStorage.removeItem(LS_VOICE_BIND_KEY);
+    } catch {
+        // ignore
+    }
+}
+
+function formatVoiceBind(b: VoiceBind | null): string {
+    if (!b) return "brak";
+    let key = b.code;
+    if (key.startsWith("Digit")) key = key.substring(5);
+    else if (key.startsWith("Key")) key = key.substring(3);
+    const parts: string[] = [];
+    if (b.ctrl) parts.push("CTRL");
+    if (b.alt) parts.push("ALT");
+    if (b.shift) parts.push("SHIFT");
+    parts.push(key);
+    return parts.join("+");
+}
+
+// toggle nagrywania z binda: ta sama bramka co kontrolka mic
+function voiceBindToggle(): void {
+    if (!ui) return;
+    if (vosRecording) {
+        void finishVosRecording();
+        return;
+    }
+    if (ui.micBtn.disabled) {
+        setStatus(ui.micBtn.title || "Nagrywanie niedostępne", "error");
+        return;
+    }
+    void startVosRecording();
+}
+
+function onRootKeydown(ev: KeyboardEvent): void {
+    if (!ui) return;
+    // tryb przechwytywania w Ustawieniach: Esc anuluje, modyfikatory same
+    // w sobie ignorowane, kazda inna kombinacja zapisuje bind
+    if (bindCapturing) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (ev.code === "Escape") {
+            bindCapturing = false;
+            renderHistory();
+            return;
+        }
+        if (["ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight", "AltLeft", "AltRight"].includes(ev.code)) {
+            return;
+        }
+        saveVoiceBind({ code: ev.code, ctrl: ev.ctrlKey, alt: ev.altKey, shift: ev.shiftKey });
+        bindCapturing = false;
+        setStatus("Bind nagrywania: " + formatVoiceBind(loadVoiceBind()), "success");
+        renderHistory();
+        return;
+    }
+    const bind = loadVoiceBind();
+    if (!bind) return;
+    if (!isWindowOpen()) return;
+    if (
+        ev.code !== bind.code ||
+        ev.ctrlKey !== bind.ctrl ||
+        ev.altKey !== bind.alt ||
+        ev.shiftKey !== bind.shift
+    ) return;
+    // klawisz bez modyfikatora w polu tekstowym = pisanie, nie bind
+    const plain = !bind.ctrl && !bind.alt && !bind.shift;
+    const t = ev.target as HTMLElement | null;
+    if (plain && t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT")) return;
+    ev.preventDefault();
+    voiceBindToggle();
+}
+
 function loadVoiceAutoplay(): boolean {
     try {
         const raw = localStorage.getItem(LS_VOICE_AUTOPLAY_KEY);
@@ -4215,6 +4309,39 @@ function renderSettingsView(): void {
     }
     view.appendChild(mutedSection);
 
+    // U6b: bind nagrywania glosowki (key-capture; wlasny nasluch,
+    // nie slot functional bind klienta)
+    const bindSection = document.createElement("div");
+    bindSection.className = "arkszept-bind-section";
+    const bindHead = document.createElement("h4");
+    bindHead.textContent = "Bind nagrywania";
+    bindSection.appendChild(bindHead);
+    const bindRow = document.createElement("div");
+    bindRow.className = "arkszept-bind-row";
+    const bindLabel = document.createElement("span");
+    bindLabel.className = "arkszept-bind-label";
+    bindLabel.textContent = bindCapturing
+        ? "Ustawianie — naciśnij kombinację klawiszy (Esc anuluje)…"
+        : "Aktualny: " + formatVoiceBind(loadVoiceBind());
+    bindRow.appendChild(bindLabel);
+    const setBtn = makeButton("arkszept-btn arkszept-bind-set", "Ustaw bind", "Przechwycenie następnej kombinacji klawiszy");
+    setBtn.addEventListener("click", () => {
+        bindCapturing = true;
+        renderHistory();
+    });
+    bindRow.appendChild(setBtn);
+    if (loadVoiceBind()) {
+        const clearBtn = makeButton("arkszept-btn arkszept-bind-clear", "Wyczyść bind", "Kasuje zapisany bind nagrywania");
+        clearBtn.addEventListener("click", () => {
+            saveVoiceBind(null);
+            setStatus("Bind nagrywania wyczyszczony", "info");
+            renderHistory();
+        });
+        bindRow.appendChild(clearBtn);
+    }
+    bindSection.appendChild(bindRow);
+    view.appendChild(bindSection);
+
     const note = document.createElement("p");
     note.className = "arkszept-settings-note";
     note.textContent = "Wtyczka korzysta z komponentów osób trzecich — ";
@@ -6242,6 +6369,9 @@ function buildContent(): HTMLElement {
     bodyRow.appendChild(listPane);
     bodyRow.appendChild(convPane);
     root.appendChild(bodyRow);
+    // U6b: nasluch binda nagrywania na roocie popupu (dziala tylko przy
+    // otwartym oknie - guard w onRootKeydown)
+    root.addEventListener("keydown", onRootKeydown);
     // domysl desktop; ResizeObserver przestawia na zywo (harness: domyslne two)
     root.classList.add("arkszept-two-pane");
     root.dataset.layout = "two";

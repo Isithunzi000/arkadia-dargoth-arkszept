@@ -882,3 +882,12 @@ class TestU6Static(unittest.TestCase):
         for s in ["arkszept-muted-list", "Wyciszone kontakty",
                   "Brak wyciszonych kontaktów", "Odcisz"]:
             self.assertIn(s, self.ts, f"brak sekcji wyciszonych: {s}")
+
+    def test_voice_bind(self):
+        for s in ["arkszept-bind-section", "Bind nagrywania", "Ustaw bind",
+                  "Wyczyść bind", "arkszept.voice_bind", "bindCapturing",
+                  "onRootKeydown", "voiceBindToggle"]:
+            self.assertIn(s, self.ts, f"brak binda nagrywania: {s}")
+        # wlasny nasluch, NIE slot klienta (konflikt z innymi pluginami)
+        self.assertNotIn("api.bind.set", self.ts,
+                         "bind ma nie zajmowac wspoldzielonego slotu klienta")
