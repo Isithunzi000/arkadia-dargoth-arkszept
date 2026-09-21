@@ -614,12 +614,12 @@ class TestF12LayoutBudget(unittest.TestCase):
         self.assertNotIn("e.contentRect.height < 240", self.ts)
 
     def test_textarea_autogrow_js(self):
-        # autoGrow: definicja + 4 wywolania (input + obie sciezki sendText
-        # + sciezka multicastu U3 - kazde czyszczenie textarei musi
-        # przeliczyc wysokosc)
+        # autoGrow: definicja + 5 wywolan (input + obie sciezki sendText
+        # + sciezka multicastu U3 + wstawienie emoji U7c - kazde czyszczenie
+        # lub dopisanie textarei musi przeliczyc wysokosc)
         self.assertIn("function autoGrowTextarea(): void {", self.ts)
         calls = len(re.findall(r'^\s*autoGrowTextarea\(\);', self.ts, re.M))
-        self.assertEqual(calls, 4, f"wywolania autoGrowTextarea: {calls}, oczekiwano 4")
+        self.assertEqual(calls, 5, f"wywolania autoGrowTextarea: {calls}, oczekiwano 5")
 
     def test_textarea_rows_1(self):
         # domyslne rows=2 Chromium trzyma puste pole na 41.6 px mimo
@@ -925,3 +925,27 @@ class TestU7InterlockStatic(unittest.TestCase):
         body = self.ts.split("function canReact")[1].split("\n}")[0]
         self.assertIn("!c.encryptOut", body,
                       "reakcje musza byc bramkowane encryptOut")
+
+class TestU7EmojiStatic(unittest.TestCase):
+    """Straznik U7c: emoji picker - ikona w toolbarze, panel, wstawianie
+    na kursorze, ostatnie w LS; zestaw kuratorski spojny (unikalne)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+        cls.emoji = (ROOT / "emoji.js").read_text(encoding="utf-8")
+
+    def test_picker_ui(self):
+        for s in ["arkszept-tool-emoji", "arkszept-emoji-panel",
+                  "arkszept-emoji-search", "arkszept-emoji-recent",
+                  "arkszept-emoji-item", "arkszept.emoji_recent",
+                  "selectionStart", "EMOJI_SECTIONS"]:
+            self.assertIn(s, self.ts, f"brak pickera emoji: {s}")
+
+    def test_zestaw_spojny(self):
+        import re as _re
+        chars = _re.findall(r'ch: "([^"]+)"', self.emoji)
+        self.assertGreater(len(chars), 60, "zestaw kuratorski >= 60")
+        self.assertEqual(len(chars), len(set(chars)), "emoji unikalne")
+        self.assertIn('"⚔️"', self.emoji)
+        self.assertIn('"❤️"', self.emoji)

@@ -25,6 +25,7 @@ FILES = [
     "THIRD-PARTY-NOTICES.md",
     "arkszept_codec2.js",
     "arkszept_opus.js",
+    "emoji.js",
     "index.ts",
     "ios.js",
     "plugin.json",

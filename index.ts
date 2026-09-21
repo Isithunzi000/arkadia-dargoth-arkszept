@@ -57,12 +57,13 @@ import {
 } from "./vos.js";
 import { CODEC2_WASM_B64, OPUS_WASM_B64 } from "./vos_wasm.js";
 import { demuxOpusWebM, muxOpusWebM } from "./webm.js";
+import { EMOJI_SECTIONS } from "./emoji.js";
 
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "3.4.0";
+const PLUGIN_VERSION = "3.5.0";
 const PLUGIN_BUILD_DATE = "20-09-2026";
 
 const TAG = "arkszept";
@@ -1935,6 +1936,13 @@ function voiceBindToggle(): void {
 
 function onRootKeydown(ev: KeyboardEvent): void {
     if (!ui) return;
+    // U7c: Esc zamyka panel emoji (przed obsluga binda nagrywania)
+    if (ev.code === "Escape" && emojiOpen && !bindCapturing) {
+        emojiOpen = false;
+        renderPicker();
+        ev.preventDefault();
+        return;
+    }
     // tryb przechwytywania w Ustawieniach: Esc anuluje, modyfikatory same
     // w sobie ignorowane, kazda inna kombinacja zapisuje bind
     if (bindCapturing) {
@@ -2061,6 +2069,8 @@ const ARKSZEPT_ICON_PATHS: Record<string, string> = {
     // U7b: wyciszenie autoplay glosu per kontakt (mini-ikona w wierszu)
     "speaker": '<path d="M11 5 6 9H3v6h3z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.4 5.6a9 9 0 0 1 0 12.8"/>',
     "speaker-off": '<path d="M11 5 6 9H3v6h3z"/><path d="m16 9 5 6"/><path d="m21 9-5 6"/>',
+    // U7c: emoji picker w kompozerze
+    "smile": '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><path d="M9 9.5h.01"/><path d="M15 9.5h.01"/>',
     "image":
         '<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4.5 17l4.5-4.5 3.5 3.5 3-3 4 4"/>',
     "gear":
@@ -2220,6 +2230,14 @@ const STYLE_CSS =
     ".arkszept-mute-toggle{background:none;border:none;color:var(--arkszept-dim);cursor:pointer;padding:0.1rem;min-width:1.25rem;min-height:1.25rem;}" +
     ".arkszept-mute-toggle:hover{color:var(--arkszept-text);}" +
     ".arkszept-mute-toggle[aria-pressed='false']{color:var(--arkszept-danger);}" +
+    // U7c: emoji picker
+    ".arkszept-emoji-panel{border:1px solid var(--arkszept-surface-2);border-radius:0.4rem;background:var(--arkszept-bg);padding:0.4rem 0.5rem;margin-bottom:0.25rem;display:flex;flex-direction:column;gap:0.3rem;max-height:11rem;overflow-y:auto;}" +
+    ".arkszept-emoji-search{background:var(--arkszept-surface);color:var(--arkszept-text);border:1px solid var(--arkszept-surface-2);border-radius:0.3rem;padding:0.25rem 0.4rem;font-size:12px;}" +
+    ".arkszept-emoji-recent{display:flex;gap:0.2rem;flex-wrap:wrap;padding-bottom:0.25rem;border-bottom:1px solid var(--arkszept-surface-2);}" +
+    ".arkszept-emoji-head{font-size:10px;color:var(--arkszept-dim);margin-top:0.2rem;}" +
+    ".arkszept-emoji-row{display:flex;gap:0.2rem;flex-wrap:wrap;}" +
+    ".arkszept-emoji-item{background:none;border:none;cursor:pointer;font-size:16px;padding:0.15rem;min-width:1.75rem;min-height:1.75rem;border-radius:0.3rem;}" +
+    ".arkszept-emoji-item:hover{background:var(--arkszept-surface-2);}" +
     ".arkszept-line-counter{color:var(--arkszept-text-dim);}" +
     // kontrasty tokenow na tle bg (meta-wiersz lezy na roocie = bg):
     // dim 6.9, accent 6.9, danger 4.57 - wszystkie >= 4.5 (guard F3a)
@@ -3923,6 +3941,7 @@ function switchTo(name: string, openConversation = false): void {
     // U4b: podglad/nagrywanie glosowki porzucane przy przelaczeniu rozmowy
     vosAbort();
     iosAbort(); // U5: podglad obrazu tez
+    emojiOpen = false; // U7c: i panel emoji
     activeContactName = name;
     if (openConversation && !twoPane) singlePaneView = "conversation";
     if (!ui) return;
@@ -4118,9 +4137,11 @@ function togglePicker(): void {
     if (!pickerOpen && !activeContact()) return;
     pickerOpen = !pickerOpen;
     if (pickerOpen) {
-        // wzajemnie rozlaczny z menu trojkropkowym i dropdownem nosnika
+        // wzajemnie rozlaczny z menu trojkropkowym, dropdownem nosnika
+        // i panelem emoji (U7c)
         menuOpen = false;
         bearerMenuOpen = false;
+        emojiOpen = false;
         renderMenu();
     }
     renderPicker();
@@ -4155,6 +4176,7 @@ function mcAutoSelect(names: string[], emptyNote: string): void {
 function renderPicker(): void {
     if (!ui) return;
     ui.pickerHost.replaceChildren();
+    renderEmojiPanel(); // U7c: panel emoji dzieli host z pickerem Do:
     const c = activeContact();
     if (!pickerOpen || !c) return;
 
@@ -5730,6 +5752,119 @@ function vosAbort(): void {
 }
 
 // ---------------------------------------------------------------------------
+// U7c: emoji picker (czyste UI - wstawia na kursorze, NIGDY nie wysyla;
+// wspoldzieli host z pickerem Do: - wzajemnie rozlaczne)
+// ---------------------------------------------------------------------------
+
+let emojiOpen = false;
+let emojiQuery = "";
+const LS_EMOJI_RECENT_KEY = "arkszept.emoji_recent";
+const EMOJI_RECENT_MAX = 16;
+
+function loadEmojiRecent(): string[] {
+    try {
+        const raw = localStorage.getItem(LS_EMOJI_RECENT_KEY);
+        const p = raw ? JSON.parse(raw) : [];
+        return Array.isArray(p) ? p.filter((x) => typeof x === "string") : [];
+    } catch {
+        return [];
+    }
+}
+
+function pushEmojiRecent(ch: string): void {
+    const list = [ch, ...loadEmojiRecent().filter((x) => x !== ch)].slice(0, EMOJI_RECENT_MAX);
+    try {
+        localStorage.setItem(LS_EMOJI_RECENT_KEY, JSON.stringify(list));
+    } catch {
+        // ignore
+    }
+}
+
+function toggleEmojiPanel(): void {
+    if (!emojiOpen && !activeContact()) return;
+    emojiOpen = !emojiOpen;
+    emojiQuery = "";
+    if (emojiOpen) {
+        // wzajemnie rozlaczny z pickerem Do:, menu i dropdownem nosnika
+        pickerOpen = false;
+        menuOpen = false;
+        bearerMenuOpen = false;
+        renderMenu();
+    }
+    renderPicker();
+}
+
+function emojiInsert(ch: string): void {
+    if (!ui) return;
+    const ta = ui.textarea;
+    const start = ta.selectionStart ?? ta.value.length;
+    const end = ta.selectionEnd ?? ta.value.length;
+    ta.value = ta.value.slice(0, start) + ch + ta.value.slice(end);
+    const pos = start + ch.length;
+    ta.setSelectionRange(pos, pos);
+    ta.focus();
+    pushEmojiRecent(ch);
+    autoGrowTextarea();
+    updateControlsEnabled(); // licznik linii liczy bajty (emoji = 4 B)
+    renderPicker(); // sekcja ostatnich sie przelicza
+}
+
+function renderEmojiPanel(): void {
+    if (!ui || !emojiOpen || !activeContact()) return;
+    const panel = document.createElement("div");
+    panel.className = "arkszept-emoji-panel";
+
+    const search = document.createElement("input");
+    search.className = "arkszept-emoji-search";
+    search.placeholder = "Szukaj emoji…";
+    search.value = emojiQuery;
+    search.addEventListener("input", () => {
+        emojiQuery = search.value;
+        renderPicker();
+        const again = ui.pickerHost.querySelector(".arkszept-emoji-search") as HTMLInputElement | null;
+        if (again) {
+            again.focus();
+            again.setSelectionRange(again.value.length, again.value.length);
+        }
+    });
+    panel.appendChild(search);
+
+    const makeItem = (ch: string, name: string) => {
+        const b = makeButton("arkszept-emoji-item", ch, name);
+        b.addEventListener("click", () => emojiInsert(ch));
+        return b;
+    };
+
+    const q = emojiQuery.trim().toLowerCase();
+    const recent = loadEmojiRecent();
+    if (!q && recent.length > 0) {
+        const rec = document.createElement("div");
+        rec.className = "arkszept-emoji-recent";
+        for (const ch of recent) rec.appendChild(makeItem(ch, ch));
+        panel.appendChild(rec);
+    }
+
+    const grid = document.createElement("div");
+    grid.className = "arkszept-emoji-grid";
+    for (const section of EMOJI_SECTIONS) {
+        const items = q
+            ? section.items.filter((i) => i.name.toLowerCase().includes(q))
+            : section.items;
+        if (items.length === 0) continue;
+        const head = document.createElement("div");
+        head.className = "arkszept-emoji-head";
+        head.textContent = section.name;
+        grid.appendChild(head);
+        const row = document.createElement("div");
+        row.className = "arkszept-emoji-row";
+        for (const i of items) row.appendChild(makeItem(i.ch, i.name));
+        grid.appendChild(row);
+    }
+    panel.appendChild(grid);
+    ui.pickerHost.appendChild(panel);
+}
+
+// ---------------------------------------------------------------------------
 // U5: IoS — zalaczanie obrazow, podglad, cooldown (spec pkt. 15)
 // ---------------------------------------------------------------------------
 
@@ -6167,6 +6302,7 @@ function buildComposerTools(): {
     imgBtn: HTMLButtonElement;
     fileBtn: HTMLButtonElement;
     ttlBtn: HTMLButtonElement;
+    emojiBtn: HTMLButtonElement;
 } {
     const host = document.createElement("div");
     host.className = "arkszept-composer-tools";
@@ -6205,11 +6341,18 @@ function buildComposerTools(): {
         openTtlView();
     });
 
+    // U7c: emoji picker - czyste UI (wstawia do pola, nigdy nie wysyla)
+    const emojiBtn = makeButton("arkszept-tool-btn arkszept-tool-emoji", "", "Wstaw emoji");
+    emojiBtn.innerHTML = swIcon("smile");
+    emojiBtn.setAttribute("aria-label", "Wstaw emoji");
+    emojiBtn.addEventListener("click", () => toggleEmojiPanel());
+
     host.appendChild(micBtn);
     host.appendChild(fileBtn);
     host.appendChild(imgBtn);
     host.appendChild(ttlBtn);
-    return { host, micBtn, imgBtn, fileBtn, ttlBtn };
+    host.appendChild(emojiBtn);
+    return { host, micBtn, imgBtn, fileBtn, ttlBtn, emojiBtn };
 }
 
 function buildContent(): HTMLElement {

@@ -176,7 +176,7 @@ ARKSZEPT_CONTRAST_PAIRS = [
 ARKSZEPT_ICON_NAMES = [
     "lock-open", "lock-closed", "lock-slashed", "shield-exclaim",
     "shield-check", "plus", "dots", "arrow-back", "check", "clock", "star",
-    "telepathy", "mic", "image", "gear", "file", "speaker", "speaker-off",
+    "telepathy", "mic", "image", "gear", "file", "speaker", "speaker-off", "smile",
 ]
 
 
