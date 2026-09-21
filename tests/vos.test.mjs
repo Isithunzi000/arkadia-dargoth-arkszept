@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import {
     VOICE_HARD_STOP_MS, CODEC_LABELS,
     trimSilence, codec2Bytes, pickCodec, planMulticastVariants,
+    downmixToMono, resampleTo8k, cutVoiceCap,
 } from "../vos.js";
 
 // PCM 8 kHz mono int16: cisza 0.5 s | glos 1 s | cisza 0.5 s
@@ -162,5 +163,44 @@ describe("multicast: warianty per odbiorca (16.6 pkt 6, decyzja 26)", () => {
         });
         assert.ok(r.variants.length <= 2);
         assert.equal(r.variants[0].codecId, 2); // 9 s -> 1300 dla wszystkich
+    });
+});
+
+
+// ---------------------------------------------------------------------------
+// U4c: glosowka z pliku (spec 16.6 pkt 1b) - czyste funkcje toru plikowego
+// ---------------------------------------------------------------------------
+
+describe("U4c: tor plikowy - downmix/resample/cap", () => {
+    test("downmixToMono: stereo -> mono (srednia kanalow)", () => {
+        const L = new Float32Array([1000, -1000, 500, -500]);
+        const R = new Float32Array([3000, 1000, -500, 500]);
+        const mono = downmixToMono([L, R]);
+        assert.deepEqual([...mono], [2000, 0, 0, 0]);
+    });
+
+    test("resampleTo8k: 16 kHz -> 8 kHz polowa probek, int16", () => {
+        const in16k = new Float32Array(16000);
+        for (let i = 0; i < in16k.length; i++) in16k[i] = i % 2 ? 0.5 : -0.5;
+        const out = resampleTo8k(in16k, 16000);
+        assert.ok(out instanceof Int16Array);
+        assert.equal(out.length, 8000);
+        assert.ok(Math.abs(out[0]) > 10000); // 0.5 * 32767
+    });
+
+    test("resampleTo8k: 8 kHz -> bez zmian dlugosci", () => {
+        const in8k = new Float32Array(8000).fill(0.1);
+        assert.equal(resampleTo8k(in8k, 8000).length, 8000);
+    });
+
+    test("cutVoiceCap: >10 s twardo ciety do 10 s z flaga; krotszy nietkniety", () => {
+        const long_ = new Int16Array(12000 * 8); // 12 s @ 8k
+        const r = cutVoiceCap(long_, 8000);
+        assert.equal(r.cut, true);
+        assert.equal(r.pcm.length, 10000 * 8);
+        const short_ = new Int16Array(2000 * 8);
+        const r2 = cutVoiceCap(short_, 8000);
+        assert.equal(r2.cut, false);
+        assert.equal(r2.pcm.length, short_.length);
     });
 });

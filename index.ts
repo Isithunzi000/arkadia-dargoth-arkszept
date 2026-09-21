@@ -46,18 +46,21 @@ import { AVIF_WASM_B64 } from "./avif_wasm.js";
 import {
     CODEC_LABELS,
     VOICE_HARD_STOP_MS,
+    cutVoiceCap,
+    downmixToMono,
     pickCodec,
     planMulticastVariants,
+    resampleTo8k,
     trimSilence,
 } from "./vos.js";
 import { CODEC2_WASM_B64, OPUS_WASM_B64 } from "./vos_wasm.js";
-import { demuxOpusWebM } from "./webm.js";
+import { demuxOpusWebM, muxOpusWebM } from "./webm.js";
 
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "3.2.0";
+const PLUGIN_VERSION = "3.3.0";
 const PLUGIN_BUILD_DATE = "20-09-2026";
 
 const TAG = "arkszept";
@@ -254,6 +257,7 @@ type UiRefs = {
     toolTtl: HTMLButtonElement;
     micBtn: HTMLButtonElement;
     imgBtn: HTMLButtonElement;
+    fileBtn: HTMLButtonElement;
     lineCounter: HTMLElement;
     doBtn: HTMLButtonElement;
     pickerHost: HTMLElement;
@@ -284,6 +288,10 @@ type VosAdapter = {
     decodeCodec2(bits: Uint8Array, codecId: number): Promise<Int16Array>;
     playPcm(pcm: Int16Array, sampleRate: number): Promise<void>;
     playWebm(bytes: Uint8Array): Promise<void>;
+    // U4c: tor plikowy - dekodowanie dowolnego formatu przez przegladarke
+    // + kandydat Opus czysto z WASM (bez MediaRecorder/WebCodecs)
+    decodeAudioFile(bytes: Uint8Array): Promise<Int16Array>; // 8 kHz mono
+    encodeOpusWebm(pcm8k: Int16Array): Promise<Uint8Array>;
 };
 
 // binaria WASM z base64 bundle'a; strictna wersja b64ToBytes (istnieje
@@ -490,6 +498,43 @@ function createWebVosAdapter(): VosAdapter {
                 }
                 await this.playPcm(pcm, 48000);
             }
+        },
+        // U4c: dekodowanie pliku przez decodeAudioData (mp3/wav/ogg/flac/
+        // m4a - co strawi przegladarka), downmix mono + resample 8 kHz
+        async decodeAudioFile(bytes) {
+            const tmpCtx = new AudioContext();
+            try {
+                const buf = await tmpCtx.decodeAudioData(bytes.slice().buffer as ArrayBuffer);
+                const ch: Float32Array[] = [];
+                for (let c = 0; c < buf.numberOfChannels; c++) {
+                    ch.push(new Float32Array(buf.getChannelData(c)));
+                }
+                const mono = downmixToMono(ch);
+                return resampleTo8k(mono, buf.sampleRate);
+            } finally {
+                void tmpCtx.close().catch(() => undefined);
+            }
+        },
+        // U4c: kandydat Opus dla pliku czysto z WASM: upsampling 8k->48k,
+        // vos_enc po 960 probek, mux WebM (webm.js) - deterministycznie,
+        // bez MediaRecorder i bez real-time (spike 11 + decyzja 23)
+        async encodeOpusWebm(pcm8k) {
+            const M = await opus();
+            const up = new Int16Array(pcm8k.length * 6);
+            for (let i = 0; i < up.length; i++) up[i] = pcm8k[Math.floor(i / 6)];
+            const enc = M._vos_enc_create();
+            const pcmPtr = M._malloc(960 * 2);
+            const outPtr = M._malloc(4000);
+            const packets: Uint8Array[] = [];
+            for (let o = 0; o + 960 <= up.length; o += 960) {
+                M.HEAPU8.set(new Uint8Array(up.buffer, up.byteOffset + o * 2, 960 * 2), pcmPtr);
+                const len = M._vos_enc_encode(enc, pcmPtr, outPtr, 4000);
+                if (len > 0) packets.push(M.HEAPU8.slice(outPtr, outPtr + len));
+            }
+            M._vos_enc_destroy(enc);
+            M._free(pcmPtr);
+            M._free(outPtr);
+            return muxOpusWebM(packets);
         },
     };
 }
@@ -1907,6 +1952,8 @@ const ARKSZEPT_ICON_PATHS: Record<string, string> = {
     "star": '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9 6.6 19.8l1.1-6.1L3.2 9.4l6.1-.8z"/>',
     // U2 (UI-v3 pkt 7/10): toolbar kompozera (VoS/IoS/TTL) + ustawienia
     "mic": '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/>',
+    // U4c: glosowka z pliku (czwarta ikona toolbaru)
+    "file": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
     "image":
         '<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4.5 17l4.5-4.5 3.5 3.5 3-3 4 4"/>',
     "gear":
@@ -3888,27 +3935,33 @@ function renderComposerMeta(): void {
 }
 
 // U4b (spec 16.4): caps gate kontrolki VoS - odblokowana dla sparowanego
-// peera z caps bit0; disabled Z POWODEM w pozostalych stanach
+// peera z caps bit0; disabled Z POWODEM w pozostalych stanach.
+// U4c: przycisk "z pliku" dzieli ten sam gate (ta sama funkcja glosowa)
 function renderMicGate(): void {
     if (!ui) return;
     const c = activeContact();
     const paired = !!(c && c.machine.state === "sparowany" && c.machine.session.active);
     const capsOk = !!(c && (c.machine.peerCaps & 1) !== 0);
-    if (vosRecording) {
-        ui.micBtn.disabled = false;
-        ui.micBtn.title = "Zatrzymaj nagrywanie";
-        ui.micBtn.classList.add("arkszept-tool-active");
-        return;
-    }
-    ui.micBtn.classList.remove("arkszept-tool-active");
-    ui.micBtn.disabled = !paired || !capsOk || busy || !!(c && !c.encryptOut);
-    ui.micBtn.title = !paired
+    const enabled = paired && capsOk && !busy && !(c && !c.encryptOut);
+    const reason = !paired
         ? "Głosówki (VoS) — sparuj najpierw"
         : !capsOk
           ? "Rozmówca ma starszą wersję pluginu bez głosu — sparujcie się ponownie po aktualizacji"
           : c && !c.encryptOut
             ? "Głosówki wymagają szyfrowania — włącz „Szyfruj szepty”"
-            : "Nagraj głosówkę (VoS)";
+            : "";
+    if (vosRecording) {
+        ui.micBtn.disabled = false;
+        ui.micBtn.title = "Zatrzymaj nagrywanie";
+        ui.micBtn.classList.add("arkszept-tool-active");
+    } else {
+        ui.micBtn.classList.remove("arkszept-tool-active");
+        ui.micBtn.disabled = !enabled;
+        ui.micBtn.title = reason || "Nagraj głosówkę (VoS)";
+    }
+    // z pliku: nigdy nie blokuje nagrywania w trakcie (to nie start/stop)
+    ui.fileBtn.disabled = !enabled || !!vosRecording;
+    ui.fileBtn.title = reason || "Załącz głosówkę z pliku";
 }
 
 // ---------------------------------------------------------------------------
@@ -4992,6 +5045,8 @@ let vosPreview: {
     durationMs: number;
     webm: Uint8Array | null;
     caption: string;
+    sourceName?: string; // U4c: "z pliku: <nazwa>" (nagrywanie = brak)
+    cut?: boolean; // U4c: plik przyciety twardo do 10 s
 } | null = null;
 // kolejka odtwarzania sekwencyjna, cap 4 (anty-spam, pkt. 16.7 pkt 4)
 const vosQueue: { c: Contact; e: HistoryEntry }[] = [];
@@ -5237,6 +5292,74 @@ function cancelVosPreview(): void {
     setStatus("Głosówka anulowana", "info");
 }
 
+// ---------------------------------------------------------------------------
+// U4c: glosowka z pliku (spec 16.6 pkt 1b) - wejscie plik/paste, potem TEN
+// SAM pipeline co nagranie (trim -> cap 10 s -> drabinka -> podglad)
+// ---------------------------------------------------------------------------
+
+async function vosPickFile(): Promise<void> {
+    if (!ui) return;
+    const inp = ui.root.querySelector(".arkszept-audio-input") as HTMLInputElement | null;
+    if (!inp) return;
+    inp.value = "";
+    inp.click();
+}
+
+async function vosProcessAudioFile(bytes: Uint8Array, name: string): Promise<void> {
+    if (!apiRef || !ui || vosPreview || vosRecording) return;
+    const c = activeContact();
+    if (!c) return;
+    if (!c.encryptOut) {
+        setStatus("Głosówki wymagają szyfrowania — włącz „Szyfruj szepty”", "error");
+        return;
+    }
+    let pcm8k: Int16Array;
+    try {
+        pcm8k = await vos.decodeAudioFile(bytes);
+    } catch (err) {
+        console.error("arkszept vos file decode error:", err);
+        setStatus("Format nieobsługiwany — nie da się zdekodować pliku audio", "error");
+        return;
+    }
+    const trimmed = trimSilence(pcm8k, 8000);
+    if (trimmed.durationMs < 1) {
+        setStatus("Za cicho — plik nie zawiera słyszalnego dźwięku", "info");
+        return;
+    }
+    const capped = cutVoiceCap(trimmed.pcm, 8000);
+    const durationMs = Math.min(
+        Math.round((capped.pcm.length / 8000) * 1000),
+        VOICE_HARD_STOP_MS
+    );
+    // kandydat Opus dla pliku czysto z WASM (bez real-time); liczony tylko
+    // gdy nagranie ma szanse wejsc na szczebel Opus (<= ~2,6 s)
+    let webm: Uint8Array | null = null;
+    if (durationMs <= 2600) {
+        try {
+            webm = await vos.encodeOpusWebm(capped.pcm);
+        } catch (err) {
+            console.error("arkszept vos file opus error:", err);
+            webm = null; // drabinka spadnie na Codec2
+        }
+    }
+    vosPreview = {
+        pcm: capped.pcm,
+        durationMs,
+        webm,
+        caption: "",
+        sourceName: "z pliku: " + name,
+        cut: capped.cut,
+    };
+    settingsOpen = false;
+    helpOpen = false;
+    ttlMenuOpen = false;
+    sasViewOpen = false;
+    pickerOpen = false;
+    renderPicker();
+    renderHistory();
+    setStatus("");
+}
+
 // podglad glosowki (UI-v3 pkt 8): odtwarzacz zdekodowanego bitstreamu,
 // caption z licznikiem bajtow, jakosc, lista odbiorcow, Wyslij/Anuluj
 function renderVosPreview(): void {
@@ -5248,6 +5371,20 @@ function renderVosPreview(): void {
     const h = document.createElement("h3");
     h.textContent = "Głosówka — podgląd";
     view.appendChild(h);
+
+    // U4c: zrodlo (plik) + notka o twardym cieciu do 10 s
+    if (vosPreview.sourceName) {
+        const src = document.createElement("div");
+        src.className = "arkszept-vos-source";
+        src.textContent = vosPreview.sourceName;
+        view.appendChild(src);
+    }
+    if (vosPreview.cut) {
+        const cut = document.createElement("div");
+        cut.className = "arkszept-vos-cut";
+        cut.textContent = "Nagranie przycięte do 10 s (twardy limit VoS)";
+        view.appendChild(cut);
+    }
 
     const sec = (vosPreview.durationMs / 1000).toFixed(1).replace(".", ",");
     const meta = document.createElement("div");
@@ -5736,6 +5873,7 @@ function buildComposerTools(): {
     host: HTMLElement;
     micBtn: HTMLButtonElement;
     imgBtn: HTMLButtonElement;
+    fileBtn: HTMLButtonElement;
     ttlBtn: HTMLButtonElement;
 } {
     const host = document.createElement("div");
@@ -5760,6 +5898,14 @@ function buildComposerTools(): {
         void iosPickFile();
     });
 
+    // U4c: glosowka z pliku - ten sam gate caps co nagrywanie (renderMicGate)
+    const fileBtn = makeButton("arkszept-tool-btn arkszept-tool-file", "", "Załącz głosówkę z pliku");
+    fileBtn.innerHTML = swIcon("file");
+    fileBtn.setAttribute("aria-label", "Załącz głosówkę z pliku");
+    fileBtn.addEventListener("click", () => {
+        void vosPickFile();
+    });
+
     const ttlBtn = makeButton("arkszept-tool-btn arkszept-tool-ttl", "", "Znikające wiadomości — wybierz czas");
     ttlBtn.innerHTML = swIcon("clock");
     ttlBtn.setAttribute("aria-label", "Znikające wiadomości");
@@ -5768,9 +5914,10 @@ function buildComposerTools(): {
     });
 
     host.appendChild(micBtn);
+    host.appendChild(fileBtn);
     host.appendChild(imgBtn);
     host.appendChild(ttlBtn);
-    return { host, micBtn, imgBtn, ttlBtn };
+    return { host, micBtn, imgBtn, fileBtn, ttlBtn };
 }
 
 function buildContent(): HTMLElement {
@@ -5927,6 +6074,17 @@ function buildContent(): HTMLElement {
     imgInput.addEventListener("change", () => {
         void iosOnFilePicked(imgInput);
     });
+    // U4c: ukryty input pliku audio dla ikony pliku
+    const audioInput = document.createElement("input");
+    audioInput.type = "file";
+    audioInput.accept = "audio/*";
+    audioInput.className = "arkszept-audio-input arkszept-hidden";
+    audioInput.addEventListener("change", () => {
+        const f = audioInput.files && audioInput.files[0];
+        if (f) {
+            void f.arrayBuffer().then((b) => vosProcessAudioFile(new Uint8Array(b), f.name));
+        }
+    });
     textarea.addEventListener("paste", (ev) => {
         const items = (ev as ClipboardEvent).clipboardData?.items;
         if (!items) return;
@@ -5936,6 +6094,15 @@ function buildContent(): HTMLElement {
                 if (f) {
                     ev.preventDefault();
                     void f.arrayBuffer().then((b) => iosProcessBytes(new Uint8Array(b)));
+                }
+                return;
+            }
+            // U4c: wklejanie pliku audio do textarei (jak obraz)
+            if (it.type.startsWith("audio/")) {
+                const f = it.getAsFile();
+                if (f) {
+                    ev.preventDefault();
+                    void f.arrayBuffer().then((b) => vosProcessAudioFile(new Uint8Array(b), f.name));
                 }
                 return;
             }
@@ -6031,6 +6198,7 @@ function buildContent(): HTMLElement {
     convPane.appendChild(history);
     convPane.appendChild(composerRow);
     convPane.appendChild(imgInput);
+    convPane.appendChild(audioInput);
     convPane.appendChild(pickerHost);
     convPane.appendChild(metaRow);
     convPane.appendChild(checkRow);
@@ -6087,6 +6255,7 @@ function buildContent(): HTMLElement {
         toolTtl: toolTtl,
         micBtn: toolRefs.micBtn,
         imgBtn: toolRefs.imgBtn,
+        fileBtn: toolRefs.fileBtn,
         lineCounter: lineCounter,
         doBtn: doBtn,
         pickerHost: pickerHost,

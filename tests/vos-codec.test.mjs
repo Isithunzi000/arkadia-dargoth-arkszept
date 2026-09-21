@@ -156,4 +156,43 @@ describe("opus WASM + WebM (sciezka Safari, decyzja 23)", () => {
         for (const a of out) { pcmBack.set(a, off); off += a.length; }
         assert.ok(rms(pcmBack) > 400, `RMS po roundtripie=${rms(pcmBack).toFixed(0)}`);
     });
+
+    // U4c: tor plikowy produkuje WebM czysto z WASM (upsampling 8k->48k +
+    // vos_enc + mux) - bez MediaRecorder/WebCodecs; identyczny odbior
+    test("tor plikowy: PCM 8k -> WebM (WASM+mux) -> demux+dec -> sygnal", async () => {
+        const M = await opusFactory();
+        const { muxOpusWebM: mux, demuxOpusWebM: demux } = await import("../webm.js");
+        // glos 1 s @ 8k -> upsampling x6 do 48k (jak produkcja)
+        const src = sinePcm(1, 8000);
+        const up = new Int16Array(src.length * 6);
+        for (let i = 0; i < up.length; i++) up[i] = src[Math.floor(i / 6)];
+        const enc = M._vos_enc_create();
+        const pcmPtr = M._malloc(960 * 2);
+        const outPtr = M._malloc(4000);
+        const packets = [];
+        for (let o = 0; o + 960 <= up.length; o += 960) {
+            M.HEAPU8.set(new Uint8Array(up.buffer, up.byteOffset + o * 2, 960 * 2), pcmPtr);
+            const len = M._vos_enc_encode(enc, pcmPtr, outPtr, 4000);
+            packets.push(M.HEAPU8.slice(outPtr, outPtr + len));
+        }
+        M._vos_enc_destroy(enc);
+        const webm = mux(packets);
+        // sanity rozmiaru: ~810 B/s +- narzut kontenera (spec 16.2)
+        assert.ok(webm.length > 500 && webm.length < 1500, `webm=${webm.length} B za 1 s`);
+        const d = demux(webm);
+        const dec = M._vos_dec_create();
+        const pktPtr = M._malloc(4000);
+        const decPtr = M._malloc(5760 * 2);
+        const parts = [];
+        for (const p of d.packets) {
+            M.HEAPU8.set(p, pktPtr);
+            const n = M._vos_dec_decode(dec, pktPtr, p.length, decPtr, 5760);
+            parts.push(new Int16Array(M.HEAPU8.buffer, decPtr, n).slice());
+        }
+        M._vos_dec_destroy(dec);
+        const back = new Int16Array(parts.reduce((n, a) => n + a.length, 0));
+        let off = 0;
+        for (const a of parts) { back.set(a, off); off += a.length; }
+        assert.ok(rms(back) > 400, `RMS toru plikowego=${rms(back).toFixed(0)}`);
+    });
 });

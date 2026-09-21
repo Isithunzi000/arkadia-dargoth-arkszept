@@ -94,6 +94,62 @@ export function pickCodec({ durationMs, captionLen, webmBytes, peerCaps }) {
     return null;
 }
 
+// ---------------------------------------------------------------------------
+// U4c: tor plikowy (spec 16.6 pkt 1b) - czyste funkcje DSP
+// ---------------------------------------------------------------------------
+
+/**
+ * Downmix do mono (srednia kanalow). Wejscie: kanaly Float32 tej samej
+ * dlugosci (jak z AudioBuffer.getChannelData).
+ * @param {Float32Array[]} channels
+ * @returns {Float32Array}
+ */
+export function downmixToMono(channels) {
+    const n = channels[0].length;
+    const out = new Float32Array(n);
+    for (const ch of channels) {
+        for (let i = 0; i < n; i++) out[i] += ch[i];
+    }
+    const k = channels.length;
+    if (k > 1) for (let i = 0; i < n; i++) out[i] /= k;
+    return out;
+}
+
+/**
+ * Resampling liniowy do 8 kHz mono int16 (tor Codec2; Opus upsampluje
+ * osobno do 48 k). Dla fromRate === 8000 dlugosc bez zmian.
+ * @param {Float32Array} pcm float -1..1
+ * @param {number} fromRate
+ * @returns {Int16Array}
+ */
+export function resampleTo8k(pcm, fromRate) {
+    const ratio = fromRate / 8000;
+    const n = Math.floor(pcm.length / ratio);
+    const out = new Int16Array(n);
+    for (let i = 0; i < n; i++) {
+        const pos = i * ratio;
+        const a = Math.floor(pos);
+        const b = Math.min(a + 1, pcm.length - 1);
+        const frac = pos - a;
+        const v = pcm[a] + (pcm[b] - pcm[a]) * frac;
+        out[i] = Math.round(Math.max(-1, Math.min(1, v)) * 32767);
+    }
+    return out;
+}
+
+/**
+ * Twardy cap 10 s (V2) dla pliku: nagranie z mikrofonu zatrzymuje sie
+ * samo, plik jest ciety do pierwszych 10 s (z notka w podgladzie).
+ * @param {Int16Array} pcm
+ * @param {number} sampleRate
+ * @returns {{pcm: Int16Array, cut: boolean}}
+ */
+export function cutVoiceCap(pcm, sampleRate) {
+    const max = VOICE_HARD_STOP_MS * (sampleRate / 1000);
+    if (pcm.length <= max) return { pcm, cut: false };
+    return { pcm: pcm.slice(0, max), cut: true };
+}
+
 /**
  * Multicast z doborem kodeka per odbiorca (decyzja 26): drabinka liczona
  * osobno wg caps kazdego odbiorcy; odbiorcy grupowani wg wariantu (co
