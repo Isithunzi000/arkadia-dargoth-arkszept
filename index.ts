@@ -62,8 +62,8 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "3.5.2";
-const PLUGIN_BUILD_DATE = "20-09-2026";
+const PLUGIN_VERSION = "3.5.3";
+const PLUGIN_BUILD_DATE = "22-09-2026";
 
 const TAG = "arkszept";
 const POPUP_ID = "arkszept";
@@ -322,7 +322,7 @@ function createWebVosAdapter(): VosAdapter {
     async function c2(): Promise<any> {
         if (!c2Mod) {
             const mod = await import("./arkszept_codec2.js");
-            c2Mod = await mod.default({ wasmBinary: wasmFromB64(CODEC2_WASM_B64) });
+            c2Mod = await mod.default({ wasmBinary: wasmFromB64(CODEC2_WASM_B64), locateFile: (p: string) => p });
         }
         return c2Mod;
     }
@@ -330,7 +330,7 @@ function createWebVosAdapter(): VosAdapter {
     async function opus(): Promise<any> {
         if (!opusMod) {
             const mod = await import("./arkszept_opus.js");
-            opusMod = await mod.default({ wasmBinary: wasmFromB64(OPUS_WASM_B64) });
+            opusMod = await mod.default({ wasmBinary: wasmFromB64(OPUS_WASM_B64), locateFile: (p: string) => p });
         }
         return opusMod;
     }
@@ -568,7 +568,7 @@ function createWebIosAdapter(): IosAdapter {
     async function avif(): Promise<any> {
         if (!avifMod) {
             const mod = await import("./avif_enc.js");
-            avifMod = await mod.default({ wasmBinary: wasmFromB64(AVIF_WASM_B64) });
+            avifMod = await mod.default({ wasmBinary: wasmFromB64(AVIF_WASM_B64), locateFile: (p: string) => p });
         }
         return avifMod;
     }
@@ -576,18 +576,22 @@ function createWebIosAdapter(): IosAdapter {
         async decodeImage(bytes) {
             const blob = new Blob([bytes.buffer as ArrayBuffer]);
             const bmp = await createImageBitmap(blob);
+            // close() zeruje wymiary ImageBitmap (HTML spec; Chromium) -
+            // wymiary czytamy PRZED close, inaczej encode dostaje 0x0
+            const bmpW = bmp.width;
+            const bmpH = bmp.height;
             const canvas = document.createElement("canvas");
-            canvas.width = bmp.width;
-            canvas.height = bmp.height;
+            canvas.width = bmpW;
+            canvas.height = bmpH;
             const g = canvas.getContext("2d");
             if (!g) throw new Error("brak canvas 2d");
             g.drawImage(bmp, 0, 0);
-            const data = g.getImageData(0, 0, bmp.width, bmp.height);
+            const data = g.getImageData(0, 0, bmpW, bmpH);
             bmp.close();
             return {
                 rgba: new Uint8Array(data.data.buffer.slice(0)),
-                width: bmp.width,
-                height: bmp.height,
+                width: bmpW,
+                height: bmpH,
             };
         },
         async encodeImage(d, maxDim, quality, format) {
