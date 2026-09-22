@@ -62,7 +62,7 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "3.5.3";
+const PLUGIN_VERSION = "3.5.4";
 const PLUGIN_BUILD_DATE = "22-09-2026";
 
 const TAG = "arkszept";
@@ -346,16 +346,31 @@ function createWebVosAdapter(): VosAdapter {
                     autoGainControl: true,
                 },
             });
-            ctx = new AudioContext({ sampleRate: 8000 });
-            const src = ctx.createMediaStreamSource(stream);
-            // ScriptProcessor: brak osobnego pliku workletu w bundlu blob:
-            pcmChunks = [];
-            processor = ctx.createScriptProcessor(4096, 1, 1);
-            processor.onaudioprocess = (ev) => {
-                pcmChunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+            // Firefox (i starszy Safari): MediaStreamSource podpiety do
+            // AudioContextu o sample-rate innym niz urzadzenie rzuca
+            // NotSupportedError przy connect (brak resamplingu miedzy
+            // rate). Zmierzone e2e na firefox-1495 (PW 1.56, 2026-09-22).
+            // Fallback: tor w natywnym rate urzadzenia — stop() i tak
+            // resampluje do 8 kHz (galeaz sr !== 8000).
+            const setupGraph = (c: AudioContext) => {
+                const src = c.createMediaStreamSource(stream!);
+                // ScriptProcessor: brak osobnego pliku workletu w bundlu blob:
+                pcmChunks = [];
+                processor = c.createScriptProcessor(4096, 1, 1);
+                processor.onaudioprocess = (ev) => {
+                    pcmChunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+                };
+                src.connect(processor);
+                processor.connect(c.destination);
             };
-            src.connect(processor);
-            processor.connect(ctx.destination);
+            ctx = new AudioContext({ sampleRate: 8000 });
+            try {
+                setupGraph(ctx);
+            } catch (graphErr) {
+                await ctx.close().catch(() => undefined);
+                ctx = new AudioContext();
+                setupGraph(ctx);
+            }
             // kandydat Opus rownolegle (wybor po trimie - drabinka)
             webmChunks = [];
             if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported("audio/webm;codecs=opus")) {
