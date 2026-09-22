@@ -416,7 +416,8 @@ export function telepathyCommand(genitive, payload) {
 }
 
 // ===========================================================================
-// WIRE-v2 (docs/WIRE-v2.md) — czysty dodatek; API v1 powyzej zostaje
+// ArkSzept v1 (spec: docs/ARKSZEPT-v1.md; historyczny draft: docs/WIRE-v2.md)
+// — czysty dodatek; API v1 powyzej zostaje
 // nietkniete do fazy F2e (przepiecie index.ts i czyste ciecie v1).
 // ===========================================================================
 

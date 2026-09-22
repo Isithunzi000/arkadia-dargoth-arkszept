@@ -2,7 +2,10 @@
 
 Wersja dokumentu: 2.2 (2026-09-16)
 Status: zrealizowane (fale F2 i późniejsze) — referencja protokołu
-drutu, kod zgodny z tym dokumentem (plugin v2.6.x). Rozszerzenia
+drutu, kod zgodny z tym dokumentem (plugin v2.6.x).
+**Dokument historyczny (2026-09-22):** aktualnym specem protokołu jest
+`ARKSZEPT-v1.md`; „WIRE-v2" to nazwa generacji formatu ramki z okresu
+fal F2 (marker 123ABD), nie nazwa protokołu. Rozszerzenia
 warstwy klienta (trzy formy imienia, nośnik telepatia i jego limity):
 `ARKSZEPT-v1.md` pkt 19.
 

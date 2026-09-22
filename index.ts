@@ -195,7 +195,7 @@ type Contact = {
     // nosnik wychodzacy (szept | telepatia); telepatia dziala tylko przy
     // master toggle ON, wiec efektywny nosnik liczy bearerOf()
     bearer: Bearer;
-    // silnik WIRE-v2: maszyna stanow N/O/P + sesja (klucze kierunkowe,
+    // silnik ArkSzept v1: maszyna stanow N/O/P + sesja (klucze kierunkowe,
     // liczniki, okno grace) - cala kryptografia i stan parowania zyja tutaj
     machine: ContactMachine2;
     history: HistoryEntry[];
@@ -3182,7 +3182,7 @@ function renderEncryptToggle(): void {
 }
 
 // ---------------------------------------------------------------------------
-// Strefa parowania (WIRE-v2): Sparuj / Akceptuj / SAS / Usun / Reset
+// Strefa parowania (ArkSzept v1): Sparuj / Akceptuj / SAS / Usun / Reset
 // ---------------------------------------------------------------------------
 
 function activeContact(): Contact | null {
