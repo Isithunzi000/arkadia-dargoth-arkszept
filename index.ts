@@ -62,7 +62,7 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "3.5.1";
+const PLUGIN_VERSION = "3.5.2";
 const PLUGIN_BUILD_DATE = "20-09-2026";
 
 const TAG = "arkszept";
@@ -2290,6 +2290,10 @@ const STYLE_CSS =
     // CTA: tekst bg na akcencie (kontrast 7.49)
     // F12: 28 px (podloga WCAG 2.2 SC 2.5.8 to 24 px) - budzet pikseli
     ".arkszept-btn{padding:0.3rem 0.75rem;border:none;border-radius:0.25rem;background-color:var(--arkszept-accent);color:var(--arkszept-bg);cursor:pointer;font-size:13px;font-weight:500;min-height:28px;}" +
+    // U8d: przycisk wysylki nie moze sie kurczyc - przy waskim oknie
+    // (np. 480 px) sciskal sie ponizej szerokosci etykiety i ucinal ja.
+    // Regula ZA baza .arkszept-btn: straznik rt czyta pierwsze wystapienie
+    ".arkszept-composer .arkszept-btn{flex:0 0 auto;}" +
     ".arkszept-btn:hover:not(:disabled){filter:brightness(0.92);}" +
     ".arkszept-btn:disabled{opacity:0.5;cursor:default;}" +
     // destrukcyjny: danger WYLACZNIE na tle bg (4.57; na surface byloby 4.12)
