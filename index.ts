@@ -62,7 +62,7 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "3.5.4";
+const PLUGIN_VERSION = "3.5.5";
 const PLUGIN_BUILD_DATE = "22-09-2026";
 
 const TAG = "arkszept";
@@ -1953,7 +1953,9 @@ function voiceBindToggle(): void {
 }
 
 function onRootKeydown(ev: KeyboardEvent): void {
-    if (!ui) return;
+    // window-level (capture): reagujemy tylko gdy popup otwarty - inaczej
+    // Esc i bindi naleza do klienta/gry
+    if (!ui || !isWindowOpen()) return;
     // Esc zamyka warstwy wewnetrzne zamiast calego okna (U8d): klient
     // Dargoth zamyka niepiety popup na keydown Escape na window i ignoruje
     // defaultPrevented, wiec obsluga warstwy musi stopowac propagacje.
@@ -6696,9 +6698,13 @@ function buildContent(): HTMLElement {
     bodyRow.appendChild(listPane);
     bodyRow.appendChild(convPane);
     root.appendChild(bodyRow);
-    // U6b: nasluch binda nagrywania na roocie popupu (dziala tylko przy
-    // otwartym oknie - guard w onRootKeydown)
-    root.addEventListener("keydown", onRootKeydown);
+    // U6b: nasluch binda nagrywania; U8d (poprawka E3 2026-09-22): listener
+    // na WINDOW w fazie capture, nie na roocie - klik checkboxa w pickerze
+    // powoduje renderPicker() i fokus spada na body, wiec Esc trafial poza
+    // root i klient zamykal cale okno zamiast warstwy. Capture + stopPropagation
+    // (klient ignoruje defaultPrevented) zatrzymuje window-level zamykajke
+    // klienta; bez otwartej warstwy handler przepuszcza Esc dalej.
+    window.addEventListener("keydown", onRootKeydown, true);
     // domysl desktop; ResizeObserver przestawia na zywo (harness: domyslne two)
     root.classList.add("arkszept-two-pane");
     root.dataset.layout = "two";
