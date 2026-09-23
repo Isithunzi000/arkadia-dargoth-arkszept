@@ -62,7 +62,7 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "3.5.6";
+const PLUGIN_VERSION = "3.5.7";
 const PLUGIN_BUILD_DATE = "22-09-2026";
 
 const TAG = "arkszept";
@@ -6134,6 +6134,11 @@ function renderIosPreview(): void {
     capInput.addEventListener("input", () => {
         if (iosPreview) iosPreview.caption = capInput.value;
         updateCapCount();
+        // E7: disabled Wyslij musi sie przeliczac na zywo - inaczej klik
+        // przy >100 B umikal cicho na strazniku w sendIosPreview (glos
+        // mial to dobrze od zawsze, obraz nie)
+        send.disabled =
+            new TextEncoder().encode(capInput.value).length > 100 || iosCooldownLeft() > 0;
     });
     capLabel.appendChild(capInput);
     capLabel.appendChild(capCount);

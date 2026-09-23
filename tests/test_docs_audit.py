@@ -70,10 +70,10 @@ class TestSpecHeaders(unittest.TestCase):
 
 class TestVersion262(unittest.TestCase):
     def test_plugin_json_version(self):
-        self.assertIn('"version": "3.5.6"', read("plugin.json"))
+        self.assertIn('"version": "3.5.7"', read("plugin.json"))
 
     def test_index_ts_version(self):
-        self.assertIn('PLUGIN_VERSION = "3.5.6"', read("index.ts"))
+        self.assertIn('PLUGIN_VERSION = "3.5.7"', read("index.ts"))
 
 
 if __name__ == "__main__":
