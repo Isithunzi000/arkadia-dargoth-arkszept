@@ -62,7 +62,7 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "3.5.5";
+const PLUGIN_VERSION = "3.5.6";
 const PLUGIN_BUILD_DATE = "22-09-2026";
 
 const TAG = "arkszept";
@@ -3506,6 +3506,10 @@ function renderMenu(): void {
                         renderMenu();
                         renderBearerChip();
                         updateControlsEnabled();
+                        // E5: mini-ikona nosnika w wierszu listy musi sie
+                        // odswiezyc od razu (bez renderu ikona zostawala
+                        // stara do nastepnego renderContactList)
+                        renderContactList();
                     }
                 );
                 item.setAttribute("role", "menuitemradio");

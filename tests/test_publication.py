@@ -58,7 +58,7 @@ class TestReleaseVersion(unittest.TestCase):
                          "PLUGIN_VERSION != plugin.json metadata.version")
 
     def test_version_is_release(self):
-        self.assertEqual(self.pj["metadata"]["version"], "3.5.5")
+        self.assertEqual(self.pj["metadata"]["version"], "3.5.6")
 
 
 class TestThirdPartyNotices(unittest.TestCase):
