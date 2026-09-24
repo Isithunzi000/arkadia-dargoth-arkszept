@@ -62,7 +62,7 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "3.5.11";
+const PLUGIN_VERSION = "3.5.12";
 const PLUGIN_BUILD_DATE = "24-09-2026";
 
 const TAG = "arkszept";
@@ -2176,7 +2176,7 @@ const STYLE_CSS =
     ".arkszept-contact-name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px;}" +
     ".arkszept-preview{color:var(--arkszept-text-dim);font-size:11px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}" +
     ".arkszept-mini{display:inline-flex;align-items:center;gap:0.15rem;color:var(--arkszept-text-dim);flex:0 0 auto;}" +
-    ".arkszept-mini .arkszept-ic{width:12px;height:12px;}" +
+    ".arkszept-mini .arkszept-ic{width:14px;height:14px;}" +
     ".arkszept-mini .arkszept-ico-shield-ok{color:var(--arkszept-ok);}" +
     ".arkszept-badge{flex:0 0 auto;min-width:18px;height:18px;border-radius:999px;background-color:var(--arkszept-accent);color:var(--arkszept-bg);font-size:11px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;padding:0 0.3rem;box-sizing:border-box;}" +
     ".arkszept-add-btn{flex:1 1 auto;}" +
@@ -2277,7 +2277,6 @@ const STYLE_CSS =
     ".arkszept-bind-row{display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;}" +
     ".arkszept-bind-label{flex:1 1 auto;min-width:0;}" +
     ".arkszept-settings label{display:flex;align-items:center;gap:0.4rem;min-height:32px;font-size:13px;}" +
-    ".arkszept-settings .arkszept-settings-note{color:var(--arkszept-text-dim);font-size:11px;margin:0;}" +
     ".arkszept-settings a{color:var(--arkszept-accent);}" +
     ".arkszept-settings-head{display:flex;align-items:center;gap:0.4rem;}" +
     // F-1: kompaktowe pole tekstowe (2.5 rem), zeby w niskim oknie zostalo
@@ -2617,9 +2616,10 @@ function renderContactList(): void {
         mt.className = "arkszept-mute-toggle";
         mt.type = "button";
         mt.setAttribute("aria-pressed", c.voiceMuted ? "false" : "true");
+        // W3c: czytelny tooltip (nazwa funkcji + stan + akcja)
         mt.title = c.voiceMuted
-            ? "Włącz autoplay głosówek od " + c.name
-            : "Wycisz autoplay głosówek od " + c.name;
+            ? "Autoplay wiadomości głosowych od " + c.name + " wyciszone — kliknij, aby włączyć"
+            : "Autoplay wiadomości głosowych od " + c.name + " — kliknij, aby wyciszyć";
         mt.innerHTML = swIcon(c.voiceMuted ? "speaker-off" : "speaker");
         mt.addEventListener("click", (ev) => {
             ev.stopPropagation();
@@ -4160,7 +4160,7 @@ function mcLabel(): string {
 function renderDoBtn(): void {
     if (!ui) return;
     const c = activeContact();
-    ui.doBtn.textContent = "Do: " + mcLabel() + " ▾";
+    ui.doBtn.textContent = "Odbiorcy: " + mcLabel() + " ▾";
     ui.doBtn.disabled = !c;
 }
 
@@ -4205,11 +4205,11 @@ function renderMicGate(): void {
     } else {
         ui.micBtn.classList.remove("arkszept-tool-active");
         ui.micBtn.disabled = !enabled;
-        ui.micBtn.title = reason || "Nagraj głosówkę (VoS)";
+        ui.micBtn.title = reason || "Wiadomość głosowa — nagrywanie";
     }
     // z pliku: nigdy nie blokuje nagrywania w trakcie (to nie start/stop)
     ui.fileBtn.disabled = !enabled || !!vosRecording;
-    ui.fileBtn.title = reason || "Załącz głosówkę z pliku";
+    ui.fileBtn.title = reason || "Wiadomość głosowa z pliku";
 }
 
 // ---------------------------------------------------------------------------
@@ -4442,16 +4442,8 @@ function renderSettingsView(): void {
     bindSection.appendChild(bindRow);
     view.appendChild(bindSection);
 
-    const note = document.createElement("p");
-    note.className = "arkszept-settings-note";
-    note.textContent = "Wtyczka korzysta z komponentów osób trzecich — ";
-    const link = document.createElement("a");
-    link.href = "https://github.com/Isithunzi000/arkadia-dargoth-arkszept/blob/main/THIRD-PARTY-NOTICES.md";
-    link.target = "_blank";
-    link.rel = "noreferrer";
-    link.textContent = "THIRD-PARTY-NOTICES";
-    note.appendChild(link);
-    view.appendChild(note);
+    // W3d: notka o komponentach 3. stron usunieta z Ustawien (decyzja
+    // ownera 2026-09-24) - plik notatek licencyjnych w repo wystarczy
 
     ui.history.appendChild(view);
 }
@@ -5999,7 +5991,7 @@ function renderImgGate(): void {
         btn.title = "Kolejny obraz za " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
     } else {
         btn.disabled = busy;
-        btn.title = "Załącz obraz";
+        btn.title = "Wyślij obraz";
     }
     // odliczanie na ikonie (UI-v3 pkt 7): "1:47" przy aktywnym cooldownie
     const cd = btn.querySelector(".arkszept-img-cd");
@@ -6381,7 +6373,7 @@ function buildComposerTools(): {
 
     // U4b: nagrywanie VoS - klik start/stop; dostepnosc wg caps peera
     // (spec 16.4): renderMicGate liczy stan i tooltip
-    const micBtn = makeButton("arkszept-tool-btn arkszept-tool-mic", "", "Głosówki (VoS)");
+    const micBtn = makeButton("arkszept-tool-btn arkszept-tool-mic", "", "Wiadomość głosowa — nagrywanie");
     micBtn.innerHTML = swIcon("mic");
     micBtn.setAttribute("aria-label", "Nagraj głosówkę");
     micBtn.addEventListener("click", () => {
@@ -6391,17 +6383,17 @@ function buildComposerTools(): {
 
     // U5: zalaczanie obrazow IoS - dostepnosc wg caps peera (I5) i
     // cooldownu (I2): renderImgGate liczy stan, tooltip i odliczanie
-    const imgBtn = makeButton("arkszept-tool-btn arkszept-tool-img", "", "Obrazy (IoS)");
+    const imgBtn = makeButton("arkszept-tool-btn arkszept-tool-img", "", "Wyślij obraz");
     imgBtn.innerHTML = swIcon("image") + "<span class=\"arkszept-img-cd\"></span>";
-    imgBtn.setAttribute("aria-label", "Załącz obraz");
+    imgBtn.setAttribute("aria-label", "Wyślij obraz");
     imgBtn.addEventListener("click", () => {
         void iosPickFile();
     });
 
     // U4c: glosowka z pliku - ten sam gate caps co nagrywanie (renderMicGate)
-    const fileBtn = makeButton("arkszept-tool-btn arkszept-tool-file", "", "Załącz głosówkę z pliku");
+    const fileBtn = makeButton("arkszept-tool-btn arkszept-tool-file", "", "Wiadomość głosowa z pliku");
     fileBtn.innerHTML = swIcon("file");
-    fileBtn.setAttribute("aria-label", "Załącz głosówkę z pliku");
+    fileBtn.setAttribute("aria-label", "Wiadomość głosowa z pliku");
     fileBtn.addEventListener("click", () => {
         void vosPickFile();
     });
@@ -6419,10 +6411,10 @@ function buildComposerTools(): {
     emojiBtn.setAttribute("aria-label", "Wstaw emoji");
     emojiBtn.addEventListener("click", () => toggleEmojiPanel());
 
+    // W3c: TTL nie zyje w toolbarze - laduje miedzy textarea a Wyślij
     host.appendChild(micBtn);
     host.appendChild(fileBtn);
     host.appendChild(imgBtn);
-    host.appendChild(ttlBtn);
     host.appendChild(emojiBtn);
     return { host, micBtn, imgBtn, fileBtn, ttlBtn, emojiBtn };
 }
@@ -6629,6 +6621,7 @@ function buildContent(): HTMLElement {
     const toolTtl = toolRefs.ttlBtn;
     composerRow.appendChild(toolRefs.host);
     composerRow.appendChild(textarea);
+    composerRow.appendChild(toolRefs.ttlBtn); // W3c: TTL miedzy polem a Wyślij
     composerRow.appendChild(sendBtn);
 
     // meta-wiersz pod kompozerem: licznik linii telepatii (pkt 7.1) +
@@ -6638,7 +6631,7 @@ function buildContent(): HTMLElement {
     const lineCounter = document.createElement("span");
     lineCounter.className = "arkszept-line-counter arkszept-hidden";
     metaRow.appendChild(lineCounter);
-    const doBtn = makeButton("arkszept-do-btn", "Do: —", "Odbiorcy — kliknij, aby zmienić");
+    const doBtn = makeButton("arkszept-do-btn", "Odbiorcy: —", "Odbiorcy — kliknij, aby zmienić");
     doBtn.addEventListener("click", () => togglePicker());
     metaRow.appendChild(doBtn);
     // U4b: wskaznik nagrywania przy textarei (czerwona kropka + czas, pkt 7)

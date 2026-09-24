@@ -122,12 +122,15 @@ poniżej", zwijanie duplikatów). Dodatek multicast:
 ```
 ┌────────────────────────────────────────────┐
 │ 🎤  🖼  ⏱ │ textarea (autogrow) │ [Wyślij] │
-│           │ linie: 1/2 · Do: Ala ▾         │
+│           │ linie: 1/2 · Odbiorcy: Ala ▾   │
 └────────────────────────────────────────────┘
 ```
 
-- **Toolbar ikon po lewej:** 🎤 VoS, 🖼 IoS, ⏱ TTL — same ikony, cel
-  dotyku ≥ 32 px, tooltip z nazwą.
+- **Toolbar ikon po lewej:** 🎤 VoS, 📄 głosówka z pliku, 🖼 IoS, 😊 emoji
+  — same ikony, cel dotyku ≥ 32 px, tooltip z nazwą. W3c: ⏱ TTL
+  przeniesiony z toolbarza między pole tekstowe a [Wyślij]; tooltippy
+  czytelne („Wiadomość głosowa — nagrywanie", „Wiadomość głosowa
+  z pliku", „Wyślij obraz").
 - **Disabled z powodem zamiast ukrywania** (normatywne): np. 🖼 przy
   nośniku telepatia wyszarzone, tooltip „Obrazy tylko szeptem —
   rozmówca musi być na lokacji"; 🎤 przy braku caps bit0: „Rozmówca ma
@@ -157,7 +160,7 @@ amber → przy przekroczeniu czerwony + [Wyślij] disabled z tooltipem
   jest gwarancją.
 - Przy nośniku szept licznika nie ma (brak limitu).
 
-### 7.2. Wiersz „Do:" (multicast)
+### 7.2. Wiersz „Odbiorcy:" (multicast; W3c: było „Do:")
 
 Domyślnie bieżący kontakt. Klik rozwija picker:
 
@@ -192,8 +195,9 @@ Domyślnie bieżący kontakt. Klik rozwija picker:
 - **Podgląd obrazu (IoS):** obraz po kompresji (dokładnie ten, który
   zobaczy odbiorca), caption, „3 linie, ~2 s", [Wyślij][Anuluj].
 - **Ustawienia (⚙):** autoplay głosówek (domyślnie ON), bind
-  nagrywania, licencje (odnośnik do THIRD-PARTY-NOTICES). W3a: master
-  Telepatia usunięty (nośnik per kontakt, sesyjny).
+  nagrywania. W3a: master Telepatia usunięty (nośnik per kontakt,
+  sesyjny). W3d: notka licencyjna usunięta z ustawień (plik notatek
+  w repo wystarczy). W3c: ⚙ działa jak toggle.
 - **Pomoc:** overlay jak v2 + odnośnik do ustawień.
 - **SAS:** bez zmian (podwidok z 4×4 cyframi monospace).
 
@@ -250,7 +254,7 @@ scroll do dołu przy otwarciu, persystencja kontaktów i parowań.
 - **U2 — kompozer:** toolbar (puste kontrolki 🎤🖼 disabled z powodami
   + ⏱ TTL przeniesiony), chip nośnika, baner Sparuj, licznik linii,
   ustawienia ⚙ (pkt. 4, 5, 7, 7.1, 8; master Telepatia usunięty w W3a).
-- **U3 — multicast:** picker „Do:", auto-zaznaczenie drużyna/lokacja,
+- **U3 — multicast:** picker „Odbiorcy:" (W3c, było „Do:"), auto-zaznaczenie drużyna/lokacja,
   statusy per odbiorca w historii (pkt. 6, 7.2).
 - **U4 — VoS** wpina się w 🎤 (moduł wg ARKSZEPT-v1 pkt. 16).
 - **U5 — IoS** wpina się w 🖼 (moduł wg ARKSZEPT-v1 pkt. 15).

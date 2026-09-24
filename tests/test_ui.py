@@ -785,8 +785,12 @@ class TestU2ComposerStatic(unittest.TestCase):
     def test_settings_view(self):
         for s in ["arkszept-settings-btn", "arkszept-settings",
                   "arkszept-settings-back", "settingsOpen",
-                  "arkszept.voice_autoplay", "THIRD-PARTY-NOTICES"]:
+                  "arkszept.voice_autoplay"]:
             self.assertIn(s, self.ts, f"brak ustawien: {s}")
+        # W3d: notka o komponentach 3. stron znika z Ustawien
+        # (plik THIRD-PARTY-NOTICES.md w repo wystarczy)
+        self.assertNotIn("THIRD-PARTY-NOTICES", self.ts)
+        self.assertNotIn("arkszept-settings-note", self.ts)
 
     def test_master_telepathy_gone(self):
         # W3a (2026-09-24, decyzja ownera): master toggle Telepatia
@@ -894,8 +898,9 @@ class TestU4aEngineV3Static(unittest.TestCase):
                       "plugin oglasia VoS + Opus + IoS + AVIF + reakcje")
 
     def test_mic_tooltips(self):
+        # W3c: domyslny tooltip mic = "Wiadomość głosowa — nagrywanie"
         for s in ["Głosówki (VoS) — sparuj najpierw",
-                  "Nagraj głosówkę (VoS)",
+                  "Wiadomość głosowa — nagrywanie",
                   "Rozmówca ma starszą wersję pluginu bez głosu — sparujcie się ponownie po aktualizacji"]:
             self.assertIn(s, self.ts, f"brak tooltipu VoS: {s}")
 
@@ -922,8 +927,9 @@ class TestU6Static(unittest.TestCase):
     def test_muted_section(self):
         # U7b: sekcja w Ustawieniach usunieta - wyciszenie to ikona
         # glosnika w wierszu kontaktu (prostsze, decyzja ownera)
+        # W3c: tooltip = nazwa funkcji + stan + akcja
         for s in ["arkszept-mute-toggle", "speaker-off",
-                  "Wycisz autoplay głosówek od "]:
+                  "Autoplay wiadomości głosowych od "]:
             self.assertIn(s, self.ts, f"brak ikony wyciszenia: {s}")
         self.assertNotIn("arkszept-muted-list", self.ts, "resztka sekcji U6a")
         self.assertNotIn('"Wycisz głos"', self.ts, "resztka pozycji menu U4b")
@@ -1138,3 +1144,54 @@ class TestW3bStatic(unittest.TestCase):
             r"function buildEditInline\(host: HTMLElement\): void \{[\s\S]*?\n\}\n", self.ts)
         self.assertIsNotNone(m3)
         self.assertNotIn("contactInlineHost", m3.group(0))
+
+
+class TestW3cdStatic(unittest.TestCase):
+    """Straznik W3c/W3d (2026-09-24, decyzje ownera z testow na kliencie):
+    czytelne tooltippy ikon kompozera; TTL miedzy textarea a Wyślij;
+    "Odbiorcy: <nazwa> ▾" zamiast "Do:"; mini-ikona autoplay 14 px
+    z tooltipem; notka THIRD-PARTY znika z Ustawien."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def test_tooltippy_ikon(self):
+        for s in ["Wiadomość głosowa — nagrywanie",
+                  "Wiadomość głosowa z pliku",
+                  "Wyślij obraz"]:
+            self.assertIn(s, self.ts, f"brak nowego tooltipu: {s}")
+        for gone in ['"Głosówki (VoS)"', '"Obrazy (IoS)"',
+                     '"Załącz głosówkę z pliku"', '"Załącz obraz"',
+                     '"Nagraj głosówkę (VoS)"']:
+            self.assertNotIn(gone, self.ts, f"stary tooltip do usuniecia: {gone}")
+
+    def test_ttl_miedzy_textarea_a_wyslij(self):
+        m = re.search(
+            r"function buildComposerTools\(\)[\s\S]*?\n\}\n", self.ts)
+        self.assertIsNotNone(m, "brak buildComposerTools")
+        self.assertNotIn("host.appendChild(ttlBtn)", m.group(0),
+                         "TTL ma nie byc w toolbarze ikon")
+        m2 = re.search(
+            r"composerRow\.appendChild\(toolRefs\.host\);[\s\S]*?"
+            r"composerRow\.appendChild\(sendBtn\);", self.ts)
+        self.assertIsNotNone(m2, "brak montazu wiersza kompozera")
+        seg = m2.group(0)
+        i_ta = seg.index("composerRow.appendChild(textarea)")
+        i_ttl = seg.index("composerRow.appendChild(toolRefs.ttlBtn)")
+        i_send = seg.index("composerRow.appendChild(sendBtn)")
+        self.assertTrue(i_ta < i_ttl < i_send,
+                        "kolejnosc: textarea | TTL | Wyślij")
+
+    def test_odbiorcy_zamiast_do(self):
+        self.assertIn('"Odbiorcy: " + mcLabel() + " ▾"', self.ts)
+        self.assertNotIn('"Do: " + mcLabel()', self.ts,
+                         "stara etykieta Do: do usuniecia")
+        self.assertIn('makeButton("arkszept-do-btn", "Odbiorcy: —"', self.ts)
+
+    def test_autoplay_miniikona(self):
+        self.assertIn(".arkszept-mini .arkszept-ic{width:14px;height:14px;}",
+                      self.ts, "mini-ikony 14 px")
+        self.assertIn("Autoplay wiadomości głosowych od ", self.ts)
+        self.assertNotIn("Wycisz autoplay głosówek od ", self.ts)
+        self.assertNotIn("Włącz autoplay głosówek od ", self.ts)
