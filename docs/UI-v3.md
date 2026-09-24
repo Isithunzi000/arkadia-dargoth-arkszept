@@ -76,7 +76,8 @@ Wiersz kontaktu:
 - **Wyszukiwarka** na górze panelu: filtr live po imieniu (bez
   rozróżniania wielkości liter).
 - **Dół panelu:** [+ Dodaj kontakt] (zawsze widoczny, poza menu) i
-  [⚙ Ustawienia].
+  [⚙ Ustawienia]. W3b: ⚙ działa jak toggle — ponowny klik zamyka
+  otwarte ustawienia.
 
 ## 4. Nagłówek rozmowy
 
@@ -92,7 +93,9 @@ Wiersz kontaktu:
 - **Menu ⋮** — wyłącznie akcje rozmowy: Zweryfikuj, Wyczyść rozmowę,
   Edytuj kontakt, Usuń kontakt, Usuń parowanie (czerwone, na dole),
   Pomoc. Pozycje „Dodaj kontakt" i „Sparuj" znikają z menu (patrz
-  pkt. 3 i 5).
+  pkt. 3 i 5). W3b: bez aktywnego kontaktu menu było martwe — przycisk
+  zamienia się wtedy w bezpośrednią Pomoc (ikona „?"), z kontaktem
+  wraca ⋮.
 
 ## 5. Banery (warunkowe, pełna szerokość, pod nagłówkiem)
 
@@ -218,7 +221,7 @@ Domyślnie bieżący kontakt. Klik rozwija picker:
 
 ## 12. Zachowania zachowane z v2 (nie ruszać)
 
-Dirty guard formularzy inline, formularze dodaj/edytuj (3 formy
+Dirty guard formularzy, formularze dodaj/edytuj (3 formy
 imienia), notki na ekranie gry, „nowe poniżej", znacznik „(jawnie)",
 częściowa dostawa zegar → brakujące części, onboarding pustego stanu,
 scroll do dołu przy otwarciu, persystencja kontaktów i parowań.
@@ -235,7 +238,8 @@ scroll do dołu przy otwarciu, persystencja kontaktów i parowań.
 | ⋮ „Sparuj" (niesparowany z historią) | → baner amber (pkt. 5) |
 | ⋮ „Nośnik: telepatia" | → chip nośnika w nagłówku (pkt. 4) |
 | banery desync/oferta/SAS, tarcza, dymki | bez zmian |
-| Pomoc | ⋮ rozmowy + Ustawienia |
+| Pomoc | ⋮ rozmowy + Ustawienia; W3b: bez kontaktu przycisk „?" |
+| formularz dodaj/edytuj kontakt | W3b: pełny widok w strefie historii (był pasek inline) |
 
 ## 14. Fale implementacyjne (każda red→green, release po fali)
 

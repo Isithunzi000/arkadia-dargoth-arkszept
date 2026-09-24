@@ -62,7 +62,7 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "3.5.10";
+const PLUGIN_VERSION = "3.5.11";
 const PLUGIN_BUILD_DATE = "24-09-2026";
 
 const TAG = "arkszept";
@@ -2078,6 +2078,8 @@ const ARKSZEPT_ICON_PATHS: Record<string, string> = {
         '<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
     "plus": '<path d="M12 5v14"/><path d="M5 12h14"/>',
     "dots": '<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>',
+    // W3b: bez kontaktu trojkropek zamienia sie w bezposrednia Pomoc
+    "help": '<circle cx="12" cy="12" r="9"/><path d="M9.2 9a2.8 2.8 0 0 1 5.5.7c0 1.8-2.7 2.3-2.7 3.8"/><path d="M12 17h.01"/>',
     "arrow-back": '<path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/>',
     "check": '<path d="M4 12l5 5L20 6"/>',
     "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>',
@@ -2765,6 +2767,20 @@ function renderHistory(): void {
     if (helpOpen) {
         renderHelpView();
         ui.history.appendChild(ui.newBelow);
+        return;
+    }
+    // W3b: formularz dodaj/edytuj kontakt to pelny widok w strefie
+    // historii (zamiast waskiego paska inline nad banerem)
+    if (inlineMode === "add") {
+        buildAddInline(ui.history);
+        ui.history.appendChild(ui.newBelow);
+        ui.history.scrollTop = 0;
+        return;
+    }
+    if (inlineMode === "edit") {
+        buildEditInline(ui.history);
+        ui.history.appendChild(ui.newBelow);
+        ui.history.scrollTop = 0;
         return;
     }
     if (c && vosPreview) {
@@ -3460,8 +3476,36 @@ function menuItem(label: string, title: string, cls: string, onClick: () => void
     return b;
 }
 
+// W3b: bez aktywnego kontaktu menu trojkropkowe bylo martwe (same
+// wylaczone pozycje) - przycisk zamienia sie wowczas w bezposrednia Pomoc
+function renderMenuBtn(): void {
+    if (!ui) return;
+    const c = activeContact();
+    if (c) {
+        ui.menuBtn.innerHTML = swIcon("dots");
+        ui.menuBtn.title = "Menu akcji";
+        ui.menuBtn.setAttribute("aria-label", "Menu akcji");
+    } else {
+        ui.menuBtn.innerHTML = swIcon("help");
+        ui.menuBtn.title = "Pomoc";
+        ui.menuBtn.setAttribute("aria-label", "Pomoc");
+    }
+}
+
+function onMenuBtn(): void {
+    if (activeContact()) {
+        toggleMenu();
+        return;
+    }
+    // W3b: bez kontaktu klik otwiera Pomoc od razu (bez menu)
+    settingsOpen = false;
+    helpOpen = true;
+    renderHistory();
+}
+
 function renderMenu(): void {
     if (!ui) return;
+    renderMenuBtn();
     ui.menuHost.replaceChildren();
     // U2 (UI-v3 pkt 4): przełącznik nosnika jako dropdown z chipa; zyje
     // w tym samym hoscie co menu trojkropkowe, wzajemnie rozlaczne
@@ -3880,6 +3924,7 @@ function renderAll(): void {
     if (!ui) return;
     renderContactList();
     renderConvName();
+    renderMenuBtn(); // W3b: ikona/akcja przycisku menu zalezy od kontaktu
     renderHistory();
     renderPairZone();
     renderEncryptToggle();
@@ -4470,6 +4515,7 @@ function renderEmptyState(): void {
     if (!ui) return;
     renderContactList();
     renderConvName();
+    renderMenuBtn(); // W3b: bez kontaktu przycisk menu -> Pomoc
     renderHistory();
     renderPairZone();
     renderPaneVisibility();
@@ -4495,6 +4541,8 @@ function cancelInline(): void {
     inlineGuardAction = null;
     clearInlineHosts();
     updateControlsEnabled();
+    // W3b: add/edit to widoki w strefie historii - trzeba przerysowac
+    renderHistory();
 }
 
 function enterInline(mode: Exclude<InlineMode, null>): void {
@@ -4506,9 +4554,14 @@ function enterInline(mode: Exclude<InlineMode, null>): void {
     }
     cancelInline();
     inlineMode = mode;
-    if (mode === "add") buildAddInline();
-    else if (mode === "edit") buildEditInline();
-    else if (mode === "confirmDelete") buildConfirmDeleteInline();
+    if (mode === "add" || mode === "edit") {
+        // W3b: pelny widok - wzajemnie rozlaczny z Ustawieniami/Pomoca
+        settingsOpen = false;
+        helpOpen = false;
+        renderHistory();
+    } else if (mode === "confirmDelete") {
+        buildConfirmDeleteInline();
+    }
     updateControlsEnabled();
 }
 
@@ -4588,7 +4641,7 @@ function validateFormFields(fields: { label: string; value: string }[], errEl: H
     return false;
 }
 
-function buildAddInline(): void {
+function buildAddInline(host: HTMLElement): void {
     if (!ui) return;
     const wrap = document.createElement("div");
     wrap.className = "arkszept-add";
@@ -4661,8 +4714,8 @@ function buildAddInline(): void {
 
     wrap.appendChild(inputs);
     wrap.appendChild(btns);
-    ui.contactInlineHost.appendChild(wrap);
-    ui.contactInlineHost.appendChild(err);
+    host.appendChild(wrap);
+    host.appendChild(err);
     try {
         nameInput.focus();
     } catch {
@@ -4673,7 +4726,7 @@ function buildAddInline(): void {
 // Edycja form kontaktu (MG moze zmienic odmiane imienia - edycja zamiast
 // usun + dodaj, bo to drugie zabija parowanie). Mianownik read-only:
 // maszyna v2 snapshotowana pod nazwa, zmiana imienia = nowy kontakt.
-function buildEditInline(): void {
+function buildEditInline(host: HTMLElement): void {
     if (!ui || activeContactName === null) return;
     const c = contacts.get(activeContactName);
     if (!c) return;
@@ -4745,8 +4798,8 @@ function buildEditInline(): void {
     wrap.appendChild(title);
     wrap.appendChild(inputs);
     wrap.appendChild(btns);
-    ui.contactInlineHost.appendChild(wrap);
-    ui.contactInlineHost.appendChild(err);
+    host.appendChild(wrap);
+    host.appendChild(err);
     try {
         genitiveInput.focus();
     } catch {
@@ -6417,7 +6470,12 @@ function buildContent(): HTMLElement {
     settingsBtn.innerHTML = swIcon("gear");
     settingsBtn.setAttribute("aria-label", "Ustawienia");
     settingsBtn.addEventListener("click", () => {
-        openSettingsView();
+        // W3b: ⚙ dziala jak toggle - ponowny klik zamyka ustawienia
+        if (settingsOpen) {
+            closeSettingsView();
+        } else {
+            openSettingsView();
+        }
     });
 
     const listFoot = document.createElement("div");
@@ -6472,7 +6530,7 @@ function buildContent(): HTMLElement {
     menuBtn.innerHTML = swIcon("dots");
     menuBtn.setAttribute("aria-label", "Menu akcji");
     menuBtn.addEventListener("click", () => {
-        toggleMenu();
+        onMenuBtn();
     });
 
     contactRow.appendChild(backBtn);

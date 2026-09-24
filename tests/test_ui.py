@@ -1080,3 +1080,61 @@ class TestU8dEscapeLayers(unittest.TestCase):
         seg2 = self._escape_branch("if (bearerMenuOpen)")
         self.assertIn("bearerMenuOpen = false", seg2)
         self.assertIn("stopPropagation", seg2)
+
+
+class TestW3bStatic(unittest.TestCase):
+    """Straznik W3b (2026-09-24, decyzje ownera z testow na kliencie):
+    1) bez aktywnego kontaktu przycisk menu trojkropkowego zamienia sie
+       w bezposrednia Pomoc (menu bez kontaktu bylo martwe);
+    2) przycisk ⚙ zamyka otwarte ustawienia (toggle);
+    3) formularz dodaj/edytuj kontakt to pelny widok w strefie historii,
+       nie pasek inline nad banerem."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def test_menu_btn_pomoc_bez_kontaktu(self):
+        self.assertIn('"help":', self.ts, "brak ikony help w uikicie")
+        m = re.search(r"function renderMenuBtn\(\): void \{[\s\S]*?\n\}\n", self.ts)
+        self.assertIsNotNone(m, "brak renderMenuBtn")
+        body = m.group(0)
+        self.assertIn('swIcon("help")', body, "bez kontaktu ikona pomocy")
+        self.assertIn('swIcon("dots")', body, "z kontaktem ikona menu")
+        self.assertIn('"Pomoc"', body, "etykieta Pomoc")
+        m2 = re.search(r"function onMenuBtn\(\): void \{[\s\S]*?\n\}\n", self.ts)
+        self.assertIsNotNone(m2, "brak onMenuBtn")
+        self.assertIn("helpOpen = true", m2.group(0),
+                      "klik bez kontaktu ma otwierac Pomoc od razu")
+        m3 = re.search(r"function renderMenu\(\): void \{[\s\S]*?\n\}\n", self.ts)
+        self.assertIn("renderMenuBtn();", m3.group(0),
+                      "renderMenuBtn podpiety pod przerysowania menu")
+
+    def test_settings_btn_toggle(self):
+        m = re.search(
+            r'arkszept-settings-btn[\s\S]{0,500}?addEventListener\("click", \(\) => \{([\s\S]*?)\}\);',
+            self.ts)
+        self.assertIsNotNone(m, "brak handlera przycisku ustawien")
+        self.assertIn("closeSettingsView()", m.group(1),
+                      "⚙ ma zamykac otwarte ustawienia (toggle)")
+        self.assertIn("openSettingsView()", m.group(1))
+
+    def test_formularz_kontaktu_pelny_widok(self):
+        m = re.search(r"function renderHistory\(\): void \{", self.ts)
+        self.assertIsNotNone(m)
+        seg = self.ts[m.start():m.start() + 1500]
+        self.assertIn('inlineMode === "add"', seg,
+                      "renderHistory ma renderowac formularz dodawania")
+        self.assertIn('inlineMode === "edit"', seg,
+                      "renderHistory ma renderowac formularz edycji")
+        self.assertIn("function buildAddInline(host: HTMLElement): void", self.ts)
+        self.assertIn("function buildEditInline(host: HTMLElement): void", self.ts)
+        m2 = re.search(
+            r"function buildAddInline\(host: HTMLElement\): void \{[\s\S]*?\n\}\n", self.ts)
+        self.assertIsNotNone(m2)
+        self.assertNotIn("contactInlineHost", m2.group(0),
+                         "formularz dodawania ma nie trafiac do paska inline")
+        m3 = re.search(
+            r"function buildEditInline\(host: HTMLElement\): void \{[\s\S]*?\n\}\n", self.ts)
+        self.assertIsNotNone(m3)
+        self.assertNotIn("contactInlineHost", m3.group(0))
