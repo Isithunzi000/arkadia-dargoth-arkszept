@@ -198,6 +198,19 @@ Domyślnie bieżący kontakt. Klik rozwija picker:
   nagrywania. W3a: master Telepatia usunięty (nośnik per kontakt,
   sesyjny). W3d: notka licencyjna usunięta z ustawień (plik notatek
   w repo wystarczy). W3c: ⚙ działa jak toggle.
+- **W3e (3.5.13):** lista kontaktów z pigułkami zamiast tarczy: „telepatia"
+  (status, tylko sparowani, nieklikalna), „sparuj" (klikalna, tylko
+  niesparowani — wiersz niesparowany nie pokazuje innych znaków), „bez
+  szyfr." (klikalna, włącza z powrotem szyfrowanie; zawsze skrócona
+  forma). Ikona telepatii (głowa+promienie) występuje wyłącznie przy
+  wpisach historii niesionych telepatią (in+out), tooltip „telepatia";
+  znika z listy i pickera nośnika. Autoplay = prosty głośnik (wariant 4).
+  Chip TTL i zegarek na liście ukrywane przy wyłączonym szyfrowaniu (jawne
+  wiadomości nie znikają; preferencja TTL nietknięta). Bind nagrywania:
+  guard na przytrzymany klawisz (repeat), stop przy utracie fokusu okna,
+  opcjonalny tryb PTT (przytrzymaj) per bind klawiszowy — mysz zawsze
+  przełącznik. Audyt nazw UI: „wiadomość głosowa" zamiast „głosówka",
+  „Automatyczne odtwarzanie" zamiast „Autoplay", akronim VoS wycięty z UI.
 - **Pomoc:** overlay jak v2 + odnośnik do ustawień.
 - **SAS:** bez zmian (podwidok z 4×4 cyframi monospace).
 

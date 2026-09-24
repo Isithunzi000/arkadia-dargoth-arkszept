@@ -62,8 +62,8 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "3.5.12";
-const PLUGIN_BUILD_DATE = "24-09-2026";
+const PLUGIN_VERSION = "3.5.13";
+const PLUGIN_BUILD_DATE = "25-09-2026";
 
 const TAG = "arkszept";
 const POPUP_ID = "arkszept";
@@ -85,6 +85,11 @@ const LS_ENTER_SENDS_KEY = "arkszept.enter_sends";
 // autoplay glosowek (VoS, konsument w fali U4); domyslnie ON (UI-v3 pkt 8)
 const LS_VOICE_AUTOPLAY_KEY = "arkszept.voice_autoplay";
 const VOICE_AUTOPLAY_DEFAULT = true;
+// W3e: tryb bindu nagrywania; domyslnie przelacznik (zero regresji).
+// PTT = przytrzymaj klawisz: keydown start, keyup stop (tylko bind
+// klawiszowy; mysz zawsze przelacznik)
+const LS_VOICE_PTT_KEY = "arkszept.voice_ptt";
+const VOICE_PTT_DEFAULT = false;
 const LS_CURRENT_CHAR_KEY = "currentCharacter";
 // stan silnika v2 per kontakt (WIRE-v2 pkt. 11) i pula entropii per postac
 const LS_MACHINE_KEY_BASE = "arkszept.v2.machine";
@@ -156,6 +161,9 @@ type HistoryEntry = {
     status?: SendStatus;
     kind?: StatusKind;
     plain?: boolean;
+    // W3e: nosnik, ktorym faktycznie pojechal wpis (ramka szyfrowana);
+    // telepatia = mini-ikona glowa+promienie w meta dymka + tooltip
+    bearer?: Bearer;
     // znikajace wiadomosci (F9): ttlSec z ramki/toggle'a; revealed = tresc
     // odslonieta klikiem; expiresAt = moment cichego usuniecia (null = placeholder)
     ttlSec?: number;
@@ -1216,7 +1224,7 @@ function dispatchInner(
                 ts: Date.now(),
                 dir: "info",
                 kind: "error",
-                text: "Głosówka nie dotarła poprawnie — poproś o ponowne wysłanie",
+                text: "Wiadomość głosowa nie dotarła poprawnie — poproś o ponowne wysłanie",
             });
             return;
         }
@@ -1231,6 +1239,7 @@ function dispatchInner(
             ts: Date.now(),
             dir: "in",
             text: voiceLabelText(r.voice.durationMs, cap),
+            bearer: bearer,
             counter: counter,
             sessionFp: fp8Hex(contact.machine.fp8),
             voice: {
@@ -1268,6 +1277,7 @@ function dispatchInner(
             ts: Date.now(),
             dir: "in",
             text: imageLabelText(r.image.width, r.image.height, capI),
+            bearer: bearer,
             counter: counter,
             sessionFp: fp8Hex(contact.machine.fp8),
             // TTL jak tekst (15.6 pkt 3): ttlSec z ramki (rozszerzenie U5)
@@ -1296,6 +1306,7 @@ function dispatchInner(
             ts: Date.now(),
             dir: "in",
             text: r.text,
+            bearer: bearer,
             ttlSec: r.ttlSec,
             counter: counter,
             sessionFp: fp8Hex(contact.machine.fp8),
@@ -1916,12 +1927,9 @@ function formatVoiceBind(b: VoiceBind | null): string {
 }
 
 // toggle nagrywania z binda: ta sama bramka co kontrolka mic
-function voiceBindToggle(): void {
+function voiceBindStart(): void {
     if (!ui) return;
-    if (vosRecording) {
-        void finishVosRecording();
-        return;
-    }
+    if (vosRecording) return;
     if (ui.micBtn.disabled) {
         setStatus(ui.micBtn.title || "Nagrywanie niedostępne", "error");
         return;
@@ -1929,10 +1937,39 @@ function voiceBindToggle(): void {
     void startVosRecording();
 }
 
+function voiceBindToggle(): void {
+    if (!ui) return;
+    if (vosRecording) {
+        void finishVosRecording();
+        return;
+    }
+    voiceBindStart();
+}
+
+// W3e: PTT - puszczenie klawisza bindu konczy nagrywanie (tylko gdy
+// tryb PTT wlaczony i nagrywanie faktycznie trwa)
+function onVoiceBindKeyup(ev: KeyboardEvent): void {
+    if (!ui || !isWindowOpen()) return;
+    if (!loadVoicePtt()) return;
+    const bind = loadVoiceBind();
+    if (!bind) return;
+    if (
+        ev.code !== bind.code ||
+        ev.ctrlKey !== bind.ctrl ||
+        ev.altKey !== bind.alt ||
+        ev.shiftKey !== bind.shift
+    ) return;
+    if (vosRecording) void finishVosRecording();
+}
+
 function onRootKeydown(ev: KeyboardEvent): void {
     // window-level (capture): reagujemy tylko gdy popup otwarty - inaczej
     // Esc i bindi naleza do klienta/gry
     if (!ui || !isWindowOpen()) return;
+    // W3e/G2: przytrzymany klawisz generuje powtorzone keydowny; w trybie
+    // przelacznika tluklyby start/stop nagrywania, w PTT restartowaly
+    // start (keyup nieszczelny). Ignorujemy repeat zawsze.
+    if (ev.repeat) return;
     // Esc zamyka warstwy wewnetrzne zamiast calego okna (U8d): klient
     // Dargoth zamyka niepiety popup na keydown Escape na window i ignoruje
     // defaultPrevented, wiec obsluga warstwy musi stopowac propagacje.
@@ -1999,7 +2036,10 @@ function onRootKeydown(ev: KeyboardEvent): void {
     const t = ev.target as HTMLElement | null;
     if (plain && t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT")) return;
     ev.preventDefault();
-    voiceBindToggle();
+    // W3e: PTT = keydown startuje (keyup konczy w onVoiceBindKeyup);
+    // przelacznik = kazde nacisniecie zmienia stan
+    if (loadVoicePtt()) voiceBindStart();
+    else voiceBindToggle();
 }
 
 function loadVoiceAutoplay(): boolean {
@@ -2009,6 +2049,23 @@ function loadVoiceAutoplay(): boolean {
         return raw === "1";
     } catch {
         return VOICE_AUTOPLAY_DEFAULT;
+    }
+}
+
+function loadVoicePtt(): boolean {
+    try {
+        const raw = localStorage.getItem(charPrefix() + LS_VOICE_PTT_KEY);
+        return raw === null ? VOICE_PTT_DEFAULT : raw === "1";
+    } catch {
+        return VOICE_PTT_DEFAULT;
+    }
+}
+
+function saveVoicePtt(v: boolean): void {
+    try {
+        localStorage.setItem(charPrefix() + LS_VOICE_PTT_KEY, v ? "1" : "0");
+    } catch {
+        // ignore
     }
 }
 
@@ -2083,17 +2140,19 @@ const ARKSZEPT_ICON_PATHS: Record<string, string> = {
     "arrow-back": '<path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/>',
     "check": '<path d="M4 12l5 5L20 6"/>',
     "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/>',
-    // U1: mini-ikona nosnika telepatia na liscie kontaktow (UI-v3 pkt 3)
+    // W3e: glowa + promienie (decyzja ownera 2026-09-25); jedyne miejsce
+    // uzycia = meta wpisu historii niesionego telepatia (in+out)
     "telepathy":
-        '<circle cx="12" cy="13" r="4"/><path d="M12 17v3"/><path d="M5 7c2-2.2 4.3-3.2 7-3.2"/><path d="M19 7c-2-2.2-4.3-3.2-7-3.2"/>',
+        '<circle cx="12" cy="14" r="4.2"/><path d="M12 5.5V3"/><path d="M6.5 7.5L5 5"/><path d="M17.5 7.5L19 5"/>',
     "star": '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9 6.6 19.8l1.1-6.1L3.2 9.4l6.1-.8z"/>',
     // U2 (UI-v3 pkt 7/10): toolbar kompozera (VoS/IoS/TTL) + ustawienia
     "mic": '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/>',
     // U4c: glosowka z pliku (czwarta ikona toolbaru)
     "file": '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
     // U7b: wyciszenie autoplay glosu per kontakt (mini-ikona w wierszu)
-    "speaker": '<path d="M11 5 6 9H3v6h3z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.4 5.6a9 9 0 0 1 0 12.8"/>',
-    "speaker-off": '<path d="M11 5 6 9H3v6h3z"/><path d="m16 9 5 6"/><path d="m21 9-5 6"/>',
+    // W3e: prosty glosnik ON/OFF (decyzja ownera 2026-09-25)
+    "speaker": '<path d="M11 6 7 9.5H4v5h3l4 3.5z"/><path d="M15 9.5a4 4 0 0 1 0 5"/>',
+    "speaker-off": '<path d="M11 6 7 9.5H4v5h3l4 3.5z"/><path d="m15.5 9.5 5 5"/><path d="m20.5 9.5-5 5"/>',
     // U7c: emoji picker w kompozerze
     "smile": '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0"/><path d="M9 9.5h.01"/><path d="M15 9.5h.01"/>',
     "image":
@@ -2175,9 +2234,13 @@ const STYLE_CSS =
     ".arkszept-row-top{display:flex;align-items:center;gap:0.3rem;min-width:0;}" +
     ".arkszept-contact-name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px;}" +
     ".arkszept-preview{color:var(--arkszept-text-dim);font-size:11px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}" +
-    ".arkszept-mini{display:inline-flex;align-items:center;gap:0.15rem;color:var(--arkszept-text-dim);flex:0 0 auto;}" +
+    ".arkszept-mini{display:inline-flex;align-items:center;gap:0.25rem;color:var(--arkszept-text-dim);flex:0 0 auto;}" +
     ".arkszept-mini .arkszept-ic{width:14px;height:14px;}" +
-    ".arkszept-mini .arkszept-ico-shield-ok{color:var(--arkszept-ok);}" +
+    // W3e: pigulki tekstowe (male litery); accent = status, danger =
+    // ostrzezenie; sparuj/bez szyfr. klikalne (cursor pointer)
+    ".arkszept-pill{display:inline-flex;align-items:center;font-size:9.5px;line-height:1;padding:2px 6px;border-radius:8px;border:1px solid var(--arkszept-accent);color:var(--arkszept-accent);white-space:nowrap;}" +
+    ".arkszept-pill-sparuj,.arkszept-pill-plain{cursor:pointer;}" +
+    ".arkszept-pill-plain{border-color:var(--arkszept-danger);color:var(--arkszept-danger);}" +
     ".arkszept-badge{flex:0 0 auto;min-width:18px;height:18px;border-radius:999px;background-color:var(--arkszept-accent);color:var(--arkszept-bg);font-size:11px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;padding:0 0.3rem;box-sizing:border-box;}" +
     ".arkszept-add-btn{flex:1 1 auto;}" +
     ".arkszept-list-foot{display:flex;gap:0.4rem;flex:0 0 auto;}" +
@@ -2274,6 +2337,8 @@ const STYLE_CSS =
     ".arkszept-settings h3{margin:0;font-size:14px;}" +
     // U8d: podsekcje ustawien (np. bind) bez domyslnych styli przegladarki
     ".arkszept-settings h4{margin:0;font-size:13px;}" +
+    ".arkszept-bind-sub{margin:0 0 0.4rem;font-size:11px;color:var(--arkszept-text-dim);}" +
+    ".arkszept-bind-select{background-color:var(--arkszept-surface-2);color:var(--arkszept-text);border:1px solid var(--arkszept-border);border-radius:0.25rem;padding:0.2rem 0.4rem;font-size:12px;}" +
     ".arkszept-bind-row{display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;}" +
     ".arkszept-bind-label{flex:1 1 auto;min-width:0;}" +
     ".arkszept-settings label{display:flex;align-items:center;gap:0.4rem;min-height:32px;font-size:13px;}" +
@@ -2607,48 +2672,83 @@ function renderContactList(): void {
         nm.textContent = c.name;
         top.appendChild(nm);
 
-        // mini-ikony stanu (dim; zawsze ikona + tooltip, nigdy sam kolor)
+        // W3e: znaki w wierszu = zasada "tylko tam, gdzie trzeba uwagi".
+        // Sparowany: mute (klikalny) + zegarek TTL (przy wl. szyfrowaniu)
+        // + pigulka "telepatia" (czysty status, NIE klikalna - przypadkowy
+        // klik degradowalby nosnik bez widocznego sladu). Niesparowany:
+        // WYLACZNIE pigulka "sparuj" (klikalna - przechodzi do rozmowy
+        // i startuje parowanie; inne znaki nie maja sensu, bo z
+        // niesparowanego kontaktu dochodzi wylacznie jawny tekst).
+        const paired = !!(c.machine.state === "sparowany" && c.machine.session.active);
         const mini = document.createElement("span");
         mini.className = "arkszept-mini";
-        // U7b: wyciszenie autoplay glosu - pref lokalny per kontakt,
-        // niezalezny od parowania; klik nie przelacza rozmowy
-        const mt = document.createElement("button");
-        mt.className = "arkszept-mute-toggle";
-        mt.type = "button";
-        mt.setAttribute("aria-pressed", c.voiceMuted ? "false" : "true");
-        // W3c: czytelny tooltip (nazwa funkcji + stan + akcja)
-        mt.title = c.voiceMuted
-            ? "Autoplay wiadomości głosowych od " + c.name + " wyciszone — kliknij, aby włączyć"
-            : "Autoplay wiadomości głosowych od " + c.name + " — kliknij, aby wyciszyć";
-        mt.innerHTML = swIcon(c.voiceMuted ? "speaker-off" : "speaker");
-        mt.addEventListener("click", (ev) => {
-            ev.stopPropagation();
-            c.voiceMuted = !c.voiceMuted;
-            saveContacts();
-            renderContactList();
-        });
-        mini.appendChild(mt);
-        if (c.machine.state === "sparowany") {
-            const i = document.createElement("span");
-            const ok = c.machine.verified;
-            i.className = ok ? "arkszept-ico-shield arkszept-ico-shield-ok" : "arkszept-ico-shield";
-            i.title = ok ? "Sparowany, zweryfikowany" : "Sparowany";
-            i.innerHTML = swIcon(ok ? "shield-check" : "shield-exclaim");
-            mini.appendChild(i);
+        if (paired) {
+            // U7b: wyciszenie automatycznego odtwarzania per kontakt -
+            // pref lokalny; klik nie przelacza rozmowy
+            const mt = document.createElement("button");
+            mt.className = "arkszept-mute-toggle";
+            mt.type = "button";
+            mt.setAttribute("aria-pressed", c.voiceMuted ? "false" : "true");
+            // W3c: czytelny tooltip (nazwa funkcji + stan + akcja)
+            mt.title = c.voiceMuted
+                ? "Automatyczne odtwarzanie wiadomości głosowych od " + c.name + " wyciszone — kliknij, aby włączyć"
+                : "Automatyczne odtwarzanie wiadomości głosowych od " + c.name + " — kliknij, aby wyciszyć";
+            mt.innerHTML = swIcon(c.voiceMuted ? "speaker-off" : "speaker");
+            mt.addEventListener("click", (ev) => {
+                ev.stopPropagation();
+                c.voiceMuted = !c.voiceMuted;
+                saveContacts();
+                renderContactList();
+            });
+            mini.appendChild(mt);
+            // W3e/G1: zegarek tylko przy wlaczonym szyfrowaniu - jawne
+            // wiadomosci nie znikaja, wiec ikona bez bramki klamalaby
+            if (c.encryptOut && loadTtlSec(c.name) !== null) {
+                const i = document.createElement("span");
+                i.className = "arkszept-ico-ttl";
+                i.title = "Znikające wiadomości włączone";
+                i.innerHTML = swIcon("clock");
+                mini.appendChild(i);
+            }
+            if (c.bearer === "telepatia") {
+                const tp = document.createElement("span");
+                tp.className = "arkszept-pill arkszept-pill-tele";
+                tp.textContent = "telepatia";
+                tp.title = "Nośnik: telepatia";
+                mini.appendChild(tp);
+            }
+        } else {
+            // pigulka zastepuje tarcze i wszystkie inne znaki
+            const sp = document.createElement("span");
+            sp.className = "arkszept-pill arkszept-pill-sparuj";
+            sp.textContent = "sparuj";
+            sp.title = "Brak parowania z " + c.name + " — kliknij, aby sparować";
+            sp.addEventListener("click", (ev) => {
+                ev.stopPropagation();
+                switchTo(c.name, true);
+                void doPairClick();
+            });
+            mini.appendChild(sp);
         }
-        if (c.bearer === "telepatia") {
-            const i = document.createElement("span");
-            i.className = "arkszept-ico-tele";
-            i.title = "Nośnik: telepatia";
-            i.innerHTML = swIcon("telepathy");
-            mini.appendChild(i);
-        }
-        if (loadTtlSec(c.name) !== null) {
-            const i = document.createElement("span");
-            i.className = "arkszept-ico-ttl";
-            i.title = "Znikające wiadomości włączone";
-            i.innerHTML = swIcon("clock");
-            mini.appendChild(i);
+        // W3e: jawny nosnik = realne ryzyko; pigulka KLIKLALNA, ale tylko
+        // w kierunku naprawczym (klik wlacza z powrotem szyfrowanie)
+        if (!c.encryptOut) {
+            const bp = document.createElement("span");
+            bp.className = "arkszept-pill arkszept-pill-plain";
+            bp.textContent = "bez szyfr.";
+            bp.title = "Szyfrowanie wyłączone — wiadomości do " + c.name + " idą jawnie; kliknij, aby włączyć szyfrowanie";
+            bp.addEventListener("click", (ev) => {
+                ev.stopPropagation();
+                c.encryptOut = true;
+                setStatus("Szyfrowanie szeptów włączone", "success");
+                renderContactList();
+                if (activeContactName === c.name) {
+                    renderEncryptToggle();
+                    updateControlsEnabled();
+                    renderPairZone();
+                }
+            });
+            mini.appendChild(bp);
         }
         top.appendChild(mini);
 
@@ -2850,6 +2950,15 @@ function renderHistory(): void {
                 chan.innerHTML = swIcon("lock-closed");
                 meta.appendChild(chan);
             }
+            // W3e: wpis niesiony telepatia = mini-ikona glowa+promienie
+            // (jedyne uzycie ikony telepatii w UI; tooltip mowi wprost)
+            if ((e.dir === "out" || e.dir === "in") && e.bearer === "telepatia") {
+                const chan = document.createElement("span");
+                chan.className = "arkszept-msg-chan";
+                chan.title = "telepatia";
+                chan.innerHTML = swIcon("telepathy");
+                meta.appendChild(chan);
+            }
 
             if (e.dir === "out") {
                 const dir = document.createElement("span");
@@ -3000,7 +3109,7 @@ function renderHistory(): void {
 
             // U4b (pkt. 16.7): replay glosowki w ramach sesji (RAM-only)
             if (e.voice && (e.dir === "in" || e.dir === "out")) {
-                const rep = makeButton("arkszept-vos-replay", "Odtwórz ponownie", "Odtwórz głosówkę jeszcze raz");
+                const rep = makeButton("arkszept-vos-replay", "Odtwórz ponownie", "Odtwórz wiadomość głosową jeszcze raz");
                 rep.addEventListener("click", () => {
                     vosEnqueue(c, e, true); // reczny replay omija cap kolejki
                 });
@@ -3537,9 +3646,6 @@ function renderMenu(): void {
                 );
                 item.setAttribute("role", "menuitemradio");
                 item.setAttribute("aria-checked", c.bearer === b ? "true" : "false");
-                if (b === "telepatia") {
-                    item.insertAdjacentHTML("afterbegin", swIcon("telepathy") + " ");
-                }
                 bm.appendChild(item);
             }
             ui.menuHost.appendChild(bm);
@@ -4133,7 +4239,9 @@ function toggleBearerMenu(): void {
 function renderTtlChip(): void {
     if (!ui) return;
     const c = activeContact();
-    const sec = c ? loadTtlSec(c.name) : null;
+    // W3e/G1: przy wyl. szyfrowaniu jawne wiadomosci nie znikaja - chip
+    // klamalby (preferencja zostaje w localStorage i wraca z szyfrowaniem)
+    const sec = c && c.encryptOut ? loadTtlSec(c.name) : null;
     ui.ttlChip.classList.toggle("arkszept-hidden", sec === null);
     if (sec !== null) {
         ui.ttlChip.textContent = "⏱ " + TTL_LABELS[sec];
@@ -4192,11 +4300,11 @@ function renderMicGate(): void {
     const capsOk = !!(c && (c.machine.peerCaps & 1) !== 0);
     const enabled = paired && capsOk && !busy && !(c && !c.encryptOut);
     const reason = !paired
-        ? "Głosówki (VoS) — sparuj najpierw"
+        ? "Wiadomości głosowe — sparuj najpierw"
         : !capsOk
           ? "Rozmówca ma starszą wersję pluginu bez głosu — sparujcie się ponownie po aktualizacji"
           : c && !c.encryptOut
-            ? "Głosówki wymagają szyfrowania — włącz „Szyfruj szepty”"
+            ? "Wiadomości głosowe wymagają szyfrowania — włącz „Szyfruj szepty”"
             : "";
     if (vosRecording) {
         ui.micBtn.disabled = false;
@@ -4390,20 +4498,20 @@ function renderSettingsView(): void {
     view.appendChild(head);
 
     const autoplayLabel = document.createElement("label");
-    autoplayLabel.title = "Automatycznie odtwarzaj przychodzące głosówki (VoS)";
+    autoplayLabel.title = "Automatyczne odtwarzanie przychodzących wiadomości głosowych";
     const autoplayCheck = document.createElement("input");
     autoplayCheck.type = "checkbox";
     autoplayCheck.checked = loadVoiceAutoplay();
     const autoplayText = document.createElement("span");
-    autoplayText.textContent = "Autoplay głosówek";
+    autoplayText.textContent = "Automatyczne odtwarzanie";
     autoplayLabel.appendChild(autoplayCheck);
     autoplayLabel.appendChild(autoplayText);
     autoplayCheck.addEventListener("change", () => {
         saveVoiceAutoplay(autoplayCheck.checked);
         setStatus(
             autoplayCheck.checked
-                ? "Autoplay głosówek włączony"
-                : "Autoplay głosówek wyłączony",
+                ? "Automatyczne odtwarzanie włączone"
+                : "Automatyczne odtwarzanie wyłączone",
             "info"
         );
     });
@@ -4416,6 +4524,12 @@ function renderSettingsView(): void {
     const bindHead = document.createElement("h4");
     bindHead.textContent = "Bind nagrywania";
     bindSection.appendChild(bindHead);
+    // W3e: nazwa zostaje (decyzja ownera), ale sekcja musi mowic, co to
+    // jest: klawisz szybkiego nagrywania wiadomosci glosowej
+    const bindSub = document.createElement("p");
+    bindSub.className = "arkszept-bind-sub";
+    bindSub.textContent = "Klawisz szybkiego nagrywania wiadomości głosowej";
+    bindSection.appendChild(bindSub);
     const bindRow = document.createElement("div");
     bindRow.className = "arkszept-bind-row";
     const bindLabel = document.createElement("span");
@@ -4440,6 +4554,34 @@ function renderSettingsView(): void {
         bindRow.appendChild(clearBtn);
     }
     bindSection.appendChild(bindRow);
+    // W3e: tryb przelacznik / PTT (przytrzymaj); mysz zawsze przelacznik,
+    // PTT dotyczy wylacznie bindu klawiszowego
+    const pttRow = document.createElement("div");
+    pttRow.className = "arkszept-bind-row";
+    const pttLabel = document.createElement("span");
+    pttLabel.className = "arkszept-bind-label";
+    pttLabel.textContent = "Tryb bindu:";
+    pttRow.appendChild(pttLabel);
+    const pttSelect = document.createElement("select");
+    pttSelect.className = "arkszept-bind-select";
+    for (const opt of [["off", "Przełącznik"], ["on", "PTT (przytrzymaj)"]]) {
+        const o = document.createElement("option");
+        o.value = opt[0];
+        o.textContent = opt[1];
+        pttSelect.appendChild(o);
+    }
+    pttSelect.value = loadVoicePtt() ? "on" : "off";
+    pttSelect.title = "Przełącznik: naciśnij, aby nagrać, naciśnij ponownie, aby zakończyć. PTT: przytrzymaj klawisz i mów, puszczenie kończy nagrywanie";
+    pttSelect.addEventListener("change", () => {
+        const on = pttSelect.value === "on";
+        saveVoicePtt(on);
+        setStatus(
+            on ? "Tryb bindu: PTT (przytrzymaj)" : "Tryb bindu: przełącznik",
+            "info"
+        );
+    });
+    pttRow.appendChild(pttSelect);
+    bindSection.appendChild(pttRow);
     view.appendChild(bindSection);
 
     // W3d: notka o komponentach 3. stron usunieta z Ustawien (decyzja
@@ -5065,6 +5207,7 @@ async function sendText(): Promise<void> {
         dir: "out",
         text: m,
         status: "pending",
+        bearer: bearer,
     };
     // F10: licznik ramki + epoka sesji na wpisie (zdalne kasowanie)
     const sealedFrame = parseFrame2(sealed.frame);
@@ -5325,7 +5468,7 @@ const VOS_QUEUE_CAP = 4;
 
 function voiceLabelText(durationMs: number, caption: string): string {
     const sec = (durationMs / 1000).toFixed(1).replace(".", ",");
-    return "głosówka (" + sec + " s)" + (caption ? " — " + caption : "");
+    return "wiadomość głosowa (" + sec + " s)" + (caption ? " — " + caption : "");
 }
 
 // odbiorcy glosowki: jak w U3 (biezacy kontakt albo Wybrani), ale tylko
@@ -5360,7 +5503,7 @@ async function startVosRecording(): Promise<void> {
     const c = activeContact();
     if (!c) return;
     if (!c.encryptOut) {
-        setStatus("Głosówki wymagają szyfrowania — włącz „Szyfruj szepty”", "error");
+        setStatus("Wiadomości głosowe wymagają szyfrowania — włącz „Szyfruj szepty”", "error");
         return;
     }
     try {
@@ -5473,7 +5616,7 @@ async function sendVosPreview(): Promise<void> {
     if (!host) return;
     const plan = vosPreviewPlan();
     if (plan.variants.length === 0) {
-        setStatus("Zaznacz co najmniej jednego odbiorcę głosówki", "error");
+        setStatus("Zaznacz co najmniej jednego odbiorcę wiadomości głosowej", "error");
         return;
     }
     const capBytes = new TextEncoder().encode(vosPreview.caption);
@@ -5534,7 +5677,7 @@ async function sendVosPreview(): Promise<void> {
             failed.push({ name: leg.name, reason: leg.reason });
             continue;
         }
-        if (!gateForms(rc, bearerOf(rc) === "telepatia" && legsAll.length === 1 ? "telepatia" : "szept", "wysyłka głosówki")) {
+        if (!gateForms(rc, bearerOf(rc) === "telepatia" && legsAll.length === 1 ? "telepatia" : "szept", "wysyłka wiadomości głosowej")) {
             leg.status = "failed";
             leg.reason = "zła forma";
             mcAggregate(entry);
@@ -5559,7 +5702,7 @@ async function sendVosPreview(): Promise<void> {
 function cancelVosPreview(): void {
     vosPreview = null;
     renderHistory();
-    setStatus("Głosówka anulowana", "info");
+    setStatus("Wiadomość głosowa anulowana", "info");
 }
 
 // ---------------------------------------------------------------------------
@@ -5580,7 +5723,7 @@ async function vosProcessAudioFile(bytes: Uint8Array, name: string): Promise<voi
     const c = activeContact();
     if (!c) return;
     if (!c.encryptOut) {
-        setStatus("Głosówki wymagają szyfrowania — włącz „Szyfruj szepty”", "error");
+        setStatus("Wiadomości głosowe wymagają szyfrowania — włącz „Szyfruj szepty”", "error");
         return;
     }
     let pcm8k: Int16Array;
@@ -5639,7 +5782,7 @@ function renderVosPreview(): void {
     view.className = "arkszept-vos-preview";
 
     const h = document.createElement("h3");
-    h.textContent = "Głosówka — podgląd";
+    h.textContent = "Wiadomość głosowa — podgląd";
     view.appendChild(h);
 
     // U4c: zrodlo (plik) + notka o twardym cieciu do 10 s
@@ -5717,7 +5860,7 @@ function renderVosPreview(): void {
 
     const row = document.createElement("div");
     row.className = "arkszept-row";
-    const send = makeButton("arkszept-btn arkszept-vos-send", "Wyślij", "Wyślij głosówkę do wskazanych odbiorców");
+    const send = makeButton("arkszept-btn arkszept-vos-send", "Wyślij", "Wyślij wiadomość głosową do wskazanych odbiorców");
     send.disabled = new TextEncoder().encode(vosPreview.caption).length > 100 || plan.variants.length === 0;
     send.addEventListener("click", () => {
         void sendVosPreview();
@@ -5746,7 +5889,7 @@ async function vosPlayEntry(e: HistoryEntry): Promise<void> {
         }
     } catch (err) {
         console.error("arkszept vos play error:", err);
-        setStatus("Błąd odtwarzania głosówki", "error");
+        setStatus("Błąd odtwarzania wiadomości głosowej", "error");
     }
 }
 
@@ -5779,7 +5922,7 @@ function vosEnqueue(c: Contact, e: HistoryEntry, manual: boolean): void {
             ts: Date.now(),
             dir: "info",
             kind: "info",
-            text: "głosówka pominięta — kolejka odtwarzania pełna (maks. 4 naraz)",
+            text: "wiadomość głosowa pominięta — kolejka odtwarzania pełna (maks. 4 naraz)",
         });
         return;
     }
@@ -6375,7 +6518,7 @@ function buildComposerTools(): {
     // (spec 16.4): renderMicGate liczy stan i tooltip
     const micBtn = makeButton("arkszept-tool-btn arkszept-tool-mic", "", "Wiadomość głosowa — nagrywanie");
     micBtn.innerHTML = swIcon("mic");
-    micBtn.setAttribute("aria-label", "Nagraj głosówkę");
+    micBtn.setAttribute("aria-label", "Nagraj wiadomość głosową");
     micBtn.addEventListener("click", () => {
         if (vosRecording) void finishVosRecording();
         else void startVosRecording();
@@ -6721,6 +6864,13 @@ function buildContent(): HTMLElement {
     // (klient ignoruje defaultPrevented) zatrzymuje window-level zamykajke
     // klienta; bez otwartej warstwy handler przepuszcza Esc dalej.
     window.addEventListener("keydown", onRootKeydown, true);
+    // W3e: PTT (keyup konczy nagrywanie) + bezpiecznik blur - puszczenie
+    // klawisza poza oknem (alt-tab) nie dostarczy keyupu, wiec bez
+    // tego nagrywanie pobiegloby do recznego stopu
+    window.addEventListener("keyup", onVoiceBindKeyup);
+    window.addEventListener("blur", () => {
+        if (vosRecording) void finishVosRecording();
+    });
     // domysl desktop; ResizeObserver przestawia na zywo (harness: domyslne two)
     root.classList.add("arkszept-two-pane");
     root.dataset.layout = "two";
@@ -6844,6 +6994,10 @@ function buildContent(): HTMLElement {
             c.encryptOut ? "success" : "info"
         );
         updateControlsEnabled();
+        // W3e: pigulka "bez szyfr." / zegarek TTL na lisci zaleza od
+        // encryptOut - bez tego wiersz pokazywal stary stan do nastepnego
+        // renderContactList
+        renderContactList();
         // F-2: renderPairZone (tarcza L10 + baner + menu) - sam renderShield
         // zostawial baner "Zweryfikuj" po wylaczeniu szyfrowania
         renderPairZone();

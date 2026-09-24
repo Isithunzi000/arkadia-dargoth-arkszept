@@ -125,7 +125,7 @@ class TestF7UiFixes(unittest.TestCase):
         # handler change checkboxa: sam renderShield() zostawial stary baner;
         # U7a: + renderHistory (interlock rusza kontrolki w dymkach)
         m = re.search(
-            r'encryptCheck\.addEventListener\("change"[\s\S]{0,900}?\}\);',
+            r'encryptCheck\.addEventListener\("change"[\s\S]{0,1400}?\}\);',
             self.ts)
         self.assertIsNotNone(m, "nie znaleziono handlera change checkboxa")
         self.assertIn("renderPairZone()", m.group(0),
@@ -377,7 +377,7 @@ class TestF10Delete(unittest.TestCase):
     def test_entry_counter_and_session_fp(self):
         # Wpis historii niesie licznik ramki i odcisk epoki sesji.
         i = self.ts.index("type HistoryEntry")
-        body = self.ts[i:i + 700]
+        body = self.ts[i:i + 1000]
         self.assertIn("counter?: number", body, "F10: licznik ramki na wpisie")
         self.assertIn("sessionFp?: string", body, "F10: odcisk epoki sesji")
         # nadawca bierze licznik z zapieczetowanej ramki (parseFrame2 +
@@ -899,7 +899,7 @@ class TestU4aEngineV3Static(unittest.TestCase):
 
     def test_mic_tooltips(self):
         # W3c: domyslny tooltip mic = "Wiadomość głosowa — nagrywanie"
-        for s in ["Głosówki (VoS) — sparuj najpierw",
+        for s in ["Wiadomości głosowe — sparuj najpierw",
                   "Wiadomość głosowa — nagrywanie",
                   "Rozmówca ma starszą wersję pluginu bez głosu — sparujcie się ponownie po aktualizacji"]:
             self.assertIn(s, self.ts, f"brak tooltipu VoS: {s}")
@@ -929,7 +929,7 @@ class TestU6Static(unittest.TestCase):
         # glosnika w wierszu kontaktu (prostsze, decyzja ownera)
         # W3c: tooltip = nazwa funkcji + stan + akcja
         for s in ["arkszept-mute-toggle", "speaker-off",
-                  "Autoplay wiadomości głosowych od "]:
+                  "Automatyczne odtwarzanie wiadomości głosowych od "]:
             self.assertIn(s, self.ts, f"brak ikony wyciszenia: {s}")
         self.assertNotIn("arkszept-muted-list", self.ts, "resztka sekcji U6a")
         self.assertNotIn('"Wycisz głos"', self.ts, "resztka pozycji menu U4b")
@@ -1192,6 +1192,6 @@ class TestW3cdStatic(unittest.TestCase):
     def test_autoplay_miniikona(self):
         self.assertIn(".arkszept-mini .arkszept-ic{width:14px;height:14px;}",
                       self.ts, "mini-ikony 14 px")
-        self.assertIn("Autoplay wiadomości głosowych od ", self.ts)
+        self.assertIn("Automatyczne odtwarzanie wiadomości głosowych od ", self.ts)
         self.assertNotIn("Wycisz autoplay głosówek od ", self.ts)
         self.assertNotIn("Włącz autoplay głosówek od ", self.ts)
