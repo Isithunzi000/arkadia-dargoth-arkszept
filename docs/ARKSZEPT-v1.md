@@ -403,9 +403,6 @@ Klucze storage (Dargoth, localStorage — prefiks `arkszept.`):
   protokołu); wersjonowanie ewentualnie polem rekordu.
 - `arkszept.enter_sends` — preferencja „Enter wysyła" (UI,
   niezależna od wersji protokołu).
-- `arkszept.telepathy` — master toggle wysyłki telepatią (v1.2;
-  domyślnie OFF; odbiór telepatii działa zawsze, niezależnie od
-  tego klucza).
 - `arkszept.v3.machine` — stan maszyny protokołu v3.
 - `arkszept.v3.entropy` — stan puli entropii (pkt. 8).
 - `arkszept.v3.ios.cooldown` — timestamp ostatniej wysyłki IMAGE
@@ -1282,11 +1279,11 @@ Nośnik telepatii:
   żywej grze; wymaga aktywnej euforii u postaci); opancerzenie i
   budżety identyczne jak szept (prefiks o 2 znaki dłuższy — kryje
   margines budżetu 3800).
-- **Wysyłka telepatią wymaga master toggle „Telepatia"** (checkbox w
-  stopce, persistowany, domyślnie OFF) **+ flipu nośnika per kontakt**
-  (menu ⋮ → „Nośnik: telepatia", disabled przy master OFF). Master
-  OFF wymusza szept niezależnie od flipu. **Odbiór telepatii działa
-  zawsze** — toggle'owanie dotyczy wyłącznie wysyłki.
+- **Wysyłka telepatią = wybór nośnika per kontakt** (chip w nagłówku
+  rozmowy, domyślnie szept). W3a (2026-09-24, decyzja ownera): master
+  toggle wysyłki usunięty — nośnik jest **sesyjny** (nie persistuje;
+  reload klienta wraca na szept, bo telepatia to czasowy bonus w grze).
+  **Odbiór telepatii działa zawsze**, niezależnie od nośnika wysyłki.
 - Wzorce odbioru: zdalny `W twoim umysle rozbrzmiewa glos
   <dopełniacz>: <tresc>` (nadawca rozwiązywany indeksem odwrotnym
   dopełniacz→kontakt; kolizję form rozwiązuje krypto w pętli D4),

@@ -62,7 +62,7 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "3.5.9";
+const PLUGIN_VERSION = "3.5.10";
 const PLUGIN_BUILD_DATE = "24-09-2026";
 
 const TAG = "arkszept";
@@ -82,7 +82,6 @@ const ORANGE_HEX = "#e08a3c";
 
 const LS_CONTACTS_KEY_BASE = "arkszept.contacts";
 const LS_ENTER_SENDS_KEY = "arkszept.enter_sends";
-const LS_TELEPATHY_KEY = "arkszept.telepathy";
 // autoplay glosowek (VoS, konsument w fali U4); domyslnie ON (UI-v3 pkt 8)
 const LS_VOICE_AUTOPLAY_KEY = "arkszept.voice_autoplay";
 const VOICE_AUTOPLAY_DEFAULT = true;
@@ -91,8 +90,8 @@ const LS_CURRENT_CHAR_KEY = "currentCharacter";
 const LS_MACHINE_KEY_BASE = "arkszept.v2.machine";
 const LS_ENTROPY_KEY_BASE = "arkszept.v2.entropy";
 const ENTER_SENDS_DEFAULT = true;
-// telepatia: master toggle wysylki (odbior zawsze wlaczony), domyslnie OFF
-const TELEPATHY_DEFAULT = false;
+// W3a (2026-09-24, decyzja ownera): master toggle telepatii usuniety -
+// nosnik wylacznie per kontakt (chip), telepatia sesyjna; odbior zawsze ON
 // kontekstowe bledy wysylki ("Szepnij komu co?" / "Slucham?") dopasowywane
 // tylko w krotkim oknie po wlasnej wysylce - gra nie podaje adresata
 const SEND_ERROR_WINDOW_MS = 3000;
@@ -129,7 +128,7 @@ type StatusKind = "error" | "success" | "info";
 // szept i telepatia sa sledzone identycznie: pending -> delivered (echo)
 // albo failed (timeout echa 5 s / kontekstowy blad gry w oknie 3 s)
 type SendStatus = "pending" | "delivered" | "failed";
-// nosnik wychodzacy per kontakt; telepatia wymaga master toggle ON
+// nosnik wychodzacy per kontakt (chip); telepatia sesyjna (reload = szept)
 type Bearer = "szept" | "telepatia";
 // telepatia: twardy cap linii na jeden przekaz (decyzja ownera
 // 2026-09-20). Gra ogranicza przekaz telepatyczny do ~3 linii; plugin
@@ -192,8 +191,8 @@ type Contact = {
     genitive: string;
     // celownik ("komu?"): komenda "szepnij X"; "" = brak
     dative: string;
-    // nosnik wychodzacy (szept | telepatia); telepatia dziala tylko przy
-    // master toggle ON, wiec efektywny nosnik liczy bearerOf()
+    // nosnik wychodzacy (szept | telepatia) - RAM-only, NIE persistowany
+    // (W3a: telepatia to czasowy bonus w grze, reload wraca na szept)
     bearer: Bearer;
     // silnik ArkSzept v1: maszyna stanow N/O/P + sesja (klucze kierunkowe,
     // liczniki, okno grace) - cala kryptografia i stan parowania zyja tutaj
@@ -749,7 +748,6 @@ let ui: UiRefs | null = null;
 let inlineMode: InlineMode = null;
 let busy = false;
 let enterSends = ENTER_SENDS_DEFAULT;
-let telepathyEnabled = TELEPATHY_DEFAULT;
 // dirty state formularzy inline (dodaj/edytuj): opuszczenie brudnego
 // formularza (switch, menu, Escape, zamkniecie okna) pyta Zapisz/Odrzuc/Wroc
 let inlineDirty = false;
@@ -1082,10 +1080,9 @@ function loadEntropySnapshot():
 // Sending (ramki v2 na drut: armor -> linie szeptu)
 // ---------------------------------------------------------------------------
 
-// Efektywny nosnik kontaktu: telepatia tylko przy master toggle ON;
-// master OFF wymusza szept nawet przy flipie "telepatia" na kontakcie.
+// Efektywny nosnik kontaktu (W3a: bez master toggla - po prostu bearer).
 function bearerOf(c: Contact): Bearer {
-    return c.bearer === "telepatia" && telepathyEnabled ? "telepatia" : "szept";
+    return c.bearer;
 }
 
 // Komenda gry dla nosnika: szept = celownik, telepatia = dopelniacz.
@@ -1831,11 +1828,11 @@ function loadContacts(): void {
             typeof rawDative === "string" && NAME_RE.test(trimEdges(rawDative))
                 ? trimEdges(rawDative).toLowerCase()
                 : "";
-        const rawBearer = (item as { bearer?: unknown }).bearer;
-        const bearer: Bearer = rawBearer === "telepatia" ? "telepatia" : "szept";
+        // W3a: nosnik NIE jest odczytywany z LS - telepatia sesyjna,
+        // kazdy kontakt startuje ze szeptem (telepatia = czasowy bonus)
         const voiceMuted = (item as { voiceMuted?: unknown }).voiceMuted === true;
         seen.add(lc);
-        const nc = newContact(name, genitive, dative, bearer);
+        const nc = newContact(name, genitive, dative, "szept");
         nc.voiceMuted = voiceMuted;
         contacts.set(name, nc);
     }
@@ -1843,11 +1840,11 @@ function loadContacts(): void {
 
 function saveContacts(): void {
     try {
+        // W3a: bearer celowo pomijany (nosnik sesyjny, nie persistuje)
         const list = Array.from(contacts.values()).map((c) => ({
             name: c.name,
             genitive: c.genitive,
             dative: c.dative,
-            bearer: c.bearer,
             voiceMuted: c.voiceMuted === true ? true : undefined,
         }));
         localStorage.setItem(contactsKey(), JSON.stringify(list));
@@ -1871,26 +1868,6 @@ function loadEnterSends(): boolean {
 function saveEnterSends(v: boolean): void {
     try {
         localStorage.setItem(LS_ENTER_SENDS_KEY, v ? "1" : "0");
-    } catch {
-        // ignore
-    }
-}
-
-function loadTelepathy(): boolean {
-    try {
-        const raw = localStorage.getItem(LS_TELEPATHY_KEY);
-        if (raw === null) return TELEPATHY_DEFAULT;
-        if (raw === "1") return true;
-        if (raw === "0") return false;
-        return JSON.parse(raw) === true;
-    } catch {
-        return TELEPATHY_DEFAULT;
-    }
-}
-
-function saveTelepathy(v: boolean): void {
-    try {
-        localStorage.setItem(LS_TELEPATHY_KEY, v ? "1" : "0");
     } catch {
         // ignore
     }
@@ -3498,9 +3475,7 @@ function renderMenu(): void {
                 const label = b === "szept" ? "Szept" : "Telepatia";
                 const item = menuItem(
                     label,
-                    b === "telepatia" && !telepathyEnabled
-                        ? "Włącz Telepatię w ustawieniach"
-                        : "Nośnik wychodzący dla " + c.name + ": " + label.toLowerCase(),
+                    "Nośnik wychodzący dla " + c.name + ": " + label.toLowerCase(),
                     "",
                     () => {
                         bearerMenuOpen = false;
@@ -3520,7 +3495,6 @@ function renderMenu(): void {
                 item.setAttribute("aria-checked", c.bearer === b ? "true" : "false");
                 if (b === "telepatia") {
                     item.insertAdjacentHTML("afterbegin", swIcon("telepathy") + " ");
-                    if (!telepathyEnabled) item.disabled = true;
                 }
                 bm.appendChild(item);
             }
@@ -4080,15 +4054,17 @@ function renderConvName(): void {
 }
 
 // U2 (UI-v3 pkt 4): chip nosnika w naglowku - pigulka z EFEKTYWNYM
-// nosnikiem (bearerOf: telepatia tylko przy master ON); klik rozwija
+// nosnikiem (bearerOf = bearer kontaktu); klik rozwija
 // przelacznik Szept/Telepatia (dropdown w menuHost)
 function renderBearerChip(): void {
     if (!ui) return;
     const c = activeContact();
     const eff = c ? bearerOf(c) : "szept";
+    // W3a: chip chowany przy braku kontaktu (nie martwy disabled)
+    ui.bearerChip.classList.toggle("arkszept-hidden", !c);
     ui.bearerChip.textContent = (eff === "telepatia" ? "Telepatia" : "Szept") + " ▾";
     ui.bearerChip.title = "Nośnik wychodzący — kliknij, aby zmienić";
-    ui.bearerChip.disabled = !c;
+    ui.bearerChip.disabled = false;
     ui.bearerChip.setAttribute("aria-expanded", bearerMenuOpen ? "true" : "false");
 }
 
@@ -4347,7 +4323,7 @@ function renderPicker(): void {
 }
 
 // U2 (UI-v3 pkt 8): widok Ustawien - podmiana strefy historii (wzorzec
-// Pomocy). Master Telepatia (domyslnie OFF), autoplay glosowek (domyslnie
+// Pomocy). W3a: bez master Telepatia; autoplay glosowek (domyslnie
 // ON, konsumowany przez VoS w fali U4), odnosnik do licencji.
 function renderSettingsView(): void {
     if (!ui) return;
@@ -4367,30 +4343,6 @@ function renderSettingsView(): void {
     h.textContent = "Ustawienia";
     head.appendChild(h);
     view.appendChild(head);
-
-    const teleLabel = document.createElement("label");
-    teleLabel.title = "Odblokowuje wysyłanie telepatią (nośnik wybierasz dla każdego kontaktu chipem w nagłówku); odbiór działa zawsze";
-    const teleCheck = document.createElement("input");
-    teleCheck.type = "checkbox";
-    teleCheck.checked = telepathyEnabled;
-    const teleText = document.createElement("span");
-    teleText.textContent = "Telepatia (wysyłka)";
-    teleLabel.appendChild(teleCheck);
-    teleLabel.appendChild(teleText);
-    teleCheck.addEventListener("change", () => {
-        telepathyEnabled = teleCheck.checked;
-        saveTelepathy(telepathyEnabled);
-        setStatus(
-            telepathyEnabled
-                ? "Telepatia włączona — nośnik wybierz per kontakt chipem w nagłówku"
-                : "Telepatia wyłączona — wysyłka zawsze szeptem",
-            "info"
-        );
-        renderBearerChip();
-        updateControlsEnabled();
-        renderMenu(); // otwarty dropdown nosnika: Telepatia disabled przy master OFF
-    });
-    view.appendChild(teleLabel);
 
     const autoplayLabel = document.createElement("label");
     autoplayLabel.title = "Automatycznie odtwarzaj przychodzące głosówki (VoS)";
@@ -6646,7 +6598,7 @@ function buildContent(): HTMLElement {
     pickerHost.className = "arkszept-picker-host";
 
     // Row 5: checkboxy rozmowy (Szyfruj szepty zostaje - pkt 7; Enter
-    // wysyla - zachowanie v2). Master Telepatia znika -> Ustawienia (pkt 8)
+    // wysyla - zachowanie v2). W3a: master Telepatia usuniety calkowicie
     const checkRow = document.createElement("div");
     checkRow.className = "arkszept-row";
 
@@ -6904,7 +6856,6 @@ function togglePopup(): void {
 export async function init(api: PluginApi): Promise<PluginInfo> {
     apiRef = api;
     enterSends = loadEnterSends();
-    telepathyEnabled = loadTelepathy();
 
     entropyPool = new EntropyPool2({
         persist: persistEntropySnapshot,
@@ -7072,7 +7023,6 @@ export async function destroy(): Promise<void> {
     inlineGuardAction = null;
     lastSentAt = -1e15;
     lastSentRef = null;
-    telepathyEnabled = TELEPATHY_DEFAULT;
     busy = false;
     entropyPool = null;
     keygenAsync = null;

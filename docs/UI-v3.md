@@ -82,10 +82,10 @@ Wiersz kontaktu:
 
 `[(A)] Imię  [chip nośnika] [chip TTL] [🛡] [⋮]`
 
-- **Chip nośnika** — pigułka „Szept ▾" / „Telepatia ▾", zawsze
-  widoczna; klik rozwija przełącznik Szept/Telepatia 🧠. Zastępuje
-  pozycję „Nośnik: …" w menu ⋮ z v2. Pozycja „Telepatia" wyszarzona
-  przy master OFF, tooltip: „Włącz Telepatię w ustawieniach".
+- **Chip nośnika** — pigułka „Szept ▾" / „Telepatia ▾", widoczna gdy
+  wybrany kontakt; klik rozwija przełącznik Szept/Telepatia. Zastępuje
+  pozycję „Nośnik: …" w menu ⋮ z v2. W3a: master toggle usunięty —
+  „Telepatia" zawsze wybieralna; nośnik sesyjny (reload → szept).
 - **Chip TTL** — widoczny tylko gdy TTL włączone; klik = widok presetów
   (jak v2).
 - **Tarcza stanu** — 4 stany bez zmian (UI-v2 pkt. 3), klik → SAS.
@@ -188,9 +188,9 @@ Domyślnie bieżący kontakt. Klik rozwija picker:
   caption, jakość („dobra radiowa"), lista odbiorców, [Wyślij][Anuluj].
 - **Podgląd obrazu (IoS):** obraz po kompresji (dokładnie ten, który
   zobaczy odbiorca), caption, „3 linie, ~2 s", [Wyślij][Anuluj].
-- **Ustawienia (⚙):** master Telepatia (domyślnie OFF), autoplay
-  głosówek (domyślnie ON), wyciszone kontakty, licencje (odnośnik do
-  THIRD-PARTY-NOTICES).
+- **Ustawienia (⚙):** autoplay głosówek (domyślnie ON), bind
+  nagrywania, licencje (odnośnik do THIRD-PARTY-NOTICES). W3a: master
+  Telepatia usunięty (nośnik per kontakt, sesyjny).
 - **Pomoc:** overlay jak v2 + odnośnik do ustawień.
 - **SAS:** bez zmian (podwidok z 4×4 cyframi monospace).
 
@@ -245,7 +245,7 @@ scroll do dołu przy otwarciu, persystencja kontaktów i parowań.
   pełna migracja selektorów testowych (największa fala testowa).
 - **U2 — kompozer:** toolbar (puste kontrolki 🎤🖼 disabled z powodami
   + ⏱ TTL przeniesiony), chip nośnika, baner Sparuj, licznik linii,
-  ustawienia ⚙ z master Telepatia (pkt. 4, 5, 7, 7.1, 8).
+  ustawienia ⚙ (pkt. 4, 5, 7, 7.1, 8; master Telepatia usunięty w W3a).
 - **U3 — multicast:** picker „Do:", auto-zaznaczenie drużyna/lokacja,
   statusy per odbiorca w historii (pkt. 6, 7.2).
 - **U4 — VoS** wpina się w 🎤 (moduł wg ARKSZEPT-v1 pkt. 16).

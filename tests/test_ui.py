@@ -765,8 +765,16 @@ class TestU2ComposerStatic(unittest.TestCase):
         for s in ["arkszept-bearer-chip", "arkszept-bearer-menu",
                   '"Telepatia" : "Szept"', '+ " ▾"', "aria-expanded"]:
             self.assertIn(s, self.ts, f"brak chipa nosnika: {s}")
-        # tooltip disabled telepatii - verbatim ze specu (UI-v3 pkt 4)
-        self.assertIn("Włącz Telepatię w ustawieniach", self.ts)
+        # W3a: master toggle telepatii wylecial - pozycja Telepatia w menu
+        # nosnika jest zawsze wybieralna (zadnego disabled od globalnego
+        # przelacznika ani tooltipu "wlacz w ustawieniach")
+        self.assertNotIn("Włącz Telepatię w ustawieniach", self.ts,
+                         "resztka disabled-telepatii od master toggla (W3a)")
+        # W3a: chip ukryty przy braku kontaktow (nie martwy 'disabled')
+        m = re.search(r"function renderBearerChip\(\): void \{[\s\S]*?\n\}\n", self.ts)
+        self.assertIsNotNone(m, "brak funkcji renderBearerChip")
+        self.assertIn("arkszept-hidden", m.group(0),
+                      "chip nosnika ma sie chowac przy braku kontaktu (W3a)")
 
     def test_ttl_chip(self):
         self.assertIn("arkszept-ttl-chip", self.ts)
@@ -780,12 +788,28 @@ class TestU2ComposerStatic(unittest.TestCase):
                   "arkszept.voice_autoplay", "THIRD-PARTY-NOTICES"]:
             self.assertIn(s, self.ts, f"brak ustawien: {s}")
 
-    def test_footer_telepathy_gone(self):
-        # master Telepatia znika ze stopki -> Ustawienia (UI-v3 pkt 7/13)
+    def test_master_telepathy_gone(self):
+        # W3a (2026-09-24, decyzja ownera): master toggle Telepatia
+        # wylatuje calkowicie - nosnik wylacznie per kontakt (domyslnie
+        # szept), telepatia sesyjna. Zero globalnego stanu on/off.
         self.assertNotIn("telepathyCheck", self.ts,
                          "checkbox Telepatia ma zniknac ze stopki")
-        self.assertIn("LS_TELEPATHY_KEY", self.ts,
-                      "klucz persystencji master Telepatia zostaje (Ustawienia)")
+        for gone in ["LS_TELEPATHY_KEY", "telepathyEnabled",
+                     "TELEPATHY_DEFAULT", "saveTelepathy", "loadTelepathy"]:
+            self.assertNotIn(gone, self.ts,
+                             f"resztka master toggla telepatii: {gone}")
+
+    def test_bearer_sesyjny_szept(self):
+        # W3a: telepatia to czasowy bonus w grze - nosnik NIE persistuje;
+        # loadContacts wymusza szept, saveContacts nie zapisuje bearer.
+        m = re.search(r"function saveContacts\(\): void \{[\s\S]*?\n\}\n", self.ts)
+        self.assertIsNotNone(m, "brak funkcji saveContacts")
+        self.assertNotIn("bearer:", m.group(0),
+                         "saveContacts ma nie zapisywac nosnika (sesyjny, W3a)")
+        m2 = re.search(r"function loadContacts\(\): void \{[\s\S]*?\n\}\n", self.ts)
+        self.assertIsNotNone(m2, "brak funkcji loadContacts")
+        self.assertNotIn('rawBearer', m2.group(0),
+                         "loadContacts ma nie czytac nosnika z LS (W3a)")
 
     def test_menu_moved_items_gone(self):
         # pozycje przeniesione (chip nosnika / baner / toolbar / stopka
