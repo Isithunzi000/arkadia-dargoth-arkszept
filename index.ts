@@ -62,8 +62,8 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "3.5.7";
-const PLUGIN_BUILD_DATE = "22-09-2026";
+const PLUGIN_VERSION = "3.5.8";
+const PLUGIN_BUILD_DATE = "24-09-2026";
 
 const TAG = "arkszept";
 const POPUP_ID = "arkszept";
@@ -2216,7 +2216,7 @@ const STYLE_CSS =
     // >= 32 px), textarea rosnie, Wyslij po prawej; meta-wiersz pod spodem
     ".arkszept-composer{display:flex;align-items:flex-end;gap:0.4rem;}" +
     ".arkszept-composer-tools{display:flex;gap:0.15rem;flex:0 0 auto;}" +
-    ".arkszept-tool-btn{min-width:32px;min-height:32px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--arkszept-border);border-radius:0.25rem;background:none;color:var(--arkszept-text-dim);cursor:pointer;padding:0;}" +
+    ".arkszept-tool-btn{position:relative;min-width:32px;min-height:32px;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--arkszept-border);border-radius:0.25rem;background:none;color:var(--arkszept-text-dim);cursor:pointer;padding:0;}" +
     ".arkszept-tool-btn:hover:not(:disabled){border-color:var(--arkszept-accent);color:var(--arkszept-text);}" +
     ".arkszept-tool-btn:disabled{cursor:not-allowed;opacity:0.5;}" +
     ".arkszept-tool-btn:focus-visible{outline:1px solid var(--arkszept-accent);outline-offset:1px;}" +

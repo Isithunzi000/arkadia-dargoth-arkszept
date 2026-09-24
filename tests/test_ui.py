@@ -979,6 +979,17 @@ class TestU8dSettingsCosmetics(unittest.TestCase):
         self.assertIn("gap:", body, "wiersz binda bez odstepow miedzy etykieta a przyciskami")
         self.assertIn("align-items:center", body)
 
+    def test_tool_btn_kotwica_absolutna(self):
+        # W1 (e2e wizualny 02, RED na v3.5.4): .arkszept-img-cd ma
+        # position:absolute bottom/right, a przycisk narzedzia NIE mial
+        # position:relative - odliczanie cooldownu kotwiczylo sie do rogu
+        # calego popupu (nakladalo sie na stopke), nie do przycisku.
+        import re as _re
+        m = _re.search(r'"\.arkszept-tool-btn\{([^}]*)\}"', self.ts)
+        self.assertIsNotNone(m, "brak reguly CSS arkszept-tool-btn")
+        self.assertIn("position:relative", m.group(1),
+                      "tool-btn bez position:relative - img-cd kotwiczy do popupu")
+
     def test_etykieta_binda_elastyczna(self):
         import re as _re
         m = _re.search(r'"\.arkszept-bind-label\{([^}]*)\}"', self.ts)
