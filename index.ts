@@ -62,7 +62,7 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "3.5.8";
+const PLUGIN_VERSION = "3.5.9";
 const PLUGIN_BUILD_DATE = "24-09-2026";
 
 const TAG = "arkszept";
@@ -2502,6 +2502,10 @@ function makeButton(cls: string, label: string, title?: string): HTMLButtonEleme
 function setStatus(text: string, kind: StatusKind = "info"): void {
     if (!ui) return;
     ui.status.textContent = text;
+    // W2: status ma ellipsis (nowrap + overflow:hidden) - pelny tekst
+    // musi byc w title, inaczej uciety status jest nieczytelny (regula
+    // W1: ellipsis-by-design tylko z title==pelny tekst, jak banner).
+    ui.status.title = text;
     ui.status.classList.remove("arkszept-c-error", "arkszept-c-success", "arkszept-c-info");
     if (text !== "") {
         ui.status.classList.add(

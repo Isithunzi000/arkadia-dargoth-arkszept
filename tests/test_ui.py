@@ -502,6 +502,20 @@ class TestHistoryFlexWins(unittest.TestCase):
         self.assertIn("overflow:hidden", rule)
         self.assertIn("text-overflow:ellipsis", rule)
 
+    def test_status_title_pelny_tekst(self):
+        # W2 (2026-09-24): .arkszept-status ucina dlugi tekst ellipsis
+        # (test_status_single_line_ellipsis), ale setStatus nie ustawial
+        # title - uciety status nie mial tooltipu z pelna trescia, wbrew
+        # regule W1 "ellipsis-by-design tylko z title==pelny tekst"
+        # (banner ma: test_banner_full_text_in_title; status nie).
+        # Ekspozycja: dynamiczne statusy z nazwa kontaktu, np. "Sparowano:
+        # <nazwa> - porownaj kod bezpieczenstwa" przy dlugiej nazwie ASCII.
+        m = re.search(r"function setStatus\([\s\S]*?\n\}\n", self.ts)
+        self.assertIsNotNone(m, "nie znaleziono funkcji setStatus")
+        body = m.group(0)
+        self.assertIn("ui.status.title = text", body,
+                      "setStatus bez title - uciety ellipsis status bez tooltipu")
+
     def test_textarea_border_box(self):
         # F11: min-height textarey obejmuje padding i border (border-box) -
         # content-box dawal realne ~47 px zamiast ~35 px i zabieral miejsce
