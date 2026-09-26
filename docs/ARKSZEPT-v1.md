@@ -1,8 +1,12 @@
 # ArkSzept v1 — protokół szyfrowanych rozmów w Arkadii (ToS + VoS + IoS)
 
-Wersja dokumentu: 1.5 (2026-09-20)
+Wersja dokumentu: 1.6 (2026-09-26)
 Status: zacommitowany i zamrożony — repo `arkadia-dargoth-arkszept`,
-plik `docs/ARKSZEPT-v1.md`. Zmiany v1.1 (2026-09-19): wektory TV-6a/6b
+plik `docs/ARKSZEPT-v1.md`. Zmiany v1.6 (2026-09-26, fala W6):
+kontener diet (codec_id 6) + caps bit5 — suchy opakowanie pakietów
+Opus zamiast WebM, pełny interop wsteczny z v3.6.0 (legacy codec 4);
+Codec2 700C (codec_id 3) odrzucone na zawsze decyzją ownera.
+Zmiany v1.1 (2026-09-19): wektory TV-6a/6b
 przeliczone i wpisane; korekta narzutu w budżetach 15.3/16.1 (tag GCM
 raz na wiadomość + bajt typu MSG); multicast z doborem kodeka per
 odbiorca (decyzja 26); bramka checkbox-OFF dla VoS/IoS (decyzja 27);
@@ -175,7 +179,8 @@ ramek PAIR_* względem WIRE-v2, pokryta twardą cesurą):
 | 2 | IoS-AVIF: dekoduję AVIF (nadawca IoS wybiera drabinkę AVIF; bit2 = 0 → fallback WebP, pkt. 15.4). Bit bez znaczenia przy bit1 = 0 |
 | 3 | VoS-Opus: dekoduję codec_id 4 (pkt. 16.9 — decyzja 23: Dargoth zgłasza 1 na WSZYSTKICH przeglądarkach, Safari przez libopus-WASM z bundle'a; 0 zgłaszają tylko przyszłe porty bez Opus — nadawca pomija wtedy szczebel Opus w drabince). Bit bez znaczenia przy bit0 = 0 |
 | 4 | reakcje emoji (ramka REACTION, korekta z fali U6c, 2026-09-20) |
-| 5–7 | zarezerwowane — nadawca zeruje, odbiorca ignoruje |
+| 5 | VoS-Opus-diet: dekoduję codec_id 6 (pkt. 16.9 — ten sam Opus co bit3, ale w suchym kontenerze diet zamiast WebM; fala W6 2026-09-26). Bit bez znaczenia przy bit0 = 0 |
+| 6–7 | zarezerwowane — nadawca zeruje, odbiorca ignoruje |
 
 Ramki wewnętrzne (plaintext wewnątrz MSG, pierwszy bajt):
 
@@ -676,7 +681,9 @@ caption_len(1)         — 0 = brak podpisu
 caption(caption_len B, UTF-8, ≤100 B)
 bitstream(reszta)      — codec_id 0–3: surowe ramki Codec2, bez
                          nagłówków; codec_id 4: kompletny kontener
-                         WebM (strumień Opus z MediaRecorder)
+                         WebM (strumień Opus z MediaRecorder);
+                         codec_id 6: kontener diet — ten sam strumień
+                         Opus, suche opakowanie pakietów (16.9)
 ```
 
 codec_id:
@@ -686,8 +693,10 @@ codec_id:
 | 0 | Codec2 3200 | 64 b / 20 ms | ~402 |
 | 1 | Codec2 2400 | 48 b / 20 ms | ~302 |
 | 2 | Codec2 1300 | 52 b / 40 ms | ~176 |
-| 3 | Codec2 700C | 28 b / 40 ms | ~102 (reserved — poza drabinką, pkt. 16.5) |
+| 3 | Codec2 700C | 28 b / 40 ms | ~102 (reserved — odrzucone na zawsze decyzją ownera 2026-09-26, pkt. 16.5) |
 | 4 | Opus SILK voip 6 kbps VBR w WebM | strumień | ~810 (z kontenerem) |
+| 5 | zarezerwowane (MELP — przyszłe porty cross-client) | — | — |
+| 6 | Opus SILK voip 6 kbps VBR w kontenerze diet | strumień | ~810 + narzut diet ~2 B/pakiet |
 | 128+ | zarezerwowane | — | — |
 
 (Bitraty zmierzone na próbkach referencyjnych 2026-09-18/19, nie
@@ -722,10 +731,12 @@ który się mieści** — użytkownik nigdy nie wybiera kodeka:
 ```
 budżet_audio = 2305 − caption_len
 mieści_się(kodek) ⟺ ceil(duration_ms / frame_ms) · bytes_per_frame ≤ budżet_audio
-  (dla Opus: rozmiar kontenera WebM z faktycznego nagrania ≤ budżet_audio)
+  (dla Opus: rozmiar faktycznego kontenera z nagrania ≤ budżet_audio;
+   diet liczony przed WebM — ten sam strumień, mniejszy narzut)
 
 progi przy caption_len = 0 (zaokrąglone w dół do 0,1 s):
-  ≤ 2,5 s  → Opus 6k voip    (jakość: komunikatorowa — najlepsza)
+  ≤ 2,5 s  → Opus 6k voip    (jakość: komunikatorowa — najlepsza;
+            kontener diet przy caps bit5 = 1, inaczej WebM)
   ≤ 5,7 s  → Codec2 3200     (jakość: dobra radiowa)
   ≤ 7,6 s  → Codec2 2400     (jakość: radiowa)
   ≤ 10,0 s → Codec2 1300     (jakość: radiowa taktyczna)
@@ -734,14 +745,19 @@ progi przy caption_len = 0 (zaokrąglone w dół do 0,1 s):
 wyjątek: kontakt z caps bit3 = 0 (nie dekoduje Opus) → szczebel Opus
   pomijany, drabinka zaczyna się od Codec2 3200 (góra 16.9); przy
   multicaście drabinka liczona per odbiorca (16.6 pkt 6, decyzja 26).
+  Stary peer (caps 0x1f, bez bit5) dostaje od nowszego nadawcę WebM
+  (codec_id 4) — parser ramki PAIR bierze caps surowo, więc parowanie
+  między wersjami działa bez cesury.
 ```
 
-- **Codec2 700C poza drabinką** (codec_id 3 reserved): przy budżecie
-  2305 B nawet 10 s mieści się w 1300 z zapasem ~545 B, więc 700C
-  kupuje tylko mniejszy bitstream w tej samej jednej linii — martwa
-  przewaga za realną utratę jakości. Wraca do gry, gdyby limit linii
-  Arkadii okazał się niższy niż zmierzone 4096 B albo cap czasowy
-  urósł ponad ~13 s.
+- **Codec2 700C poza drabinką** (codec_id 3 reserved, odrzucone
+  na zawsze decyzją ownera 2026-09-26 po odsłuchu próbek): przy
+  budżecie 2305 B nawet 10 s mieści się w 1300 z zapasem ~545 B,
+  więc 700C kupuje tylko mniejszy bitstream w tej samej jednej linii
+  — martwa przewaga za realną utratę jakości. Identyczny zapis
+  „wraca do gry, gdyby limit linii spadł albo cap czasowy urósł
+  ponad ~13 s" — warunek znany dziś jako niemożliwy do osiągnięcia
+  bez zmiany nośnej; rezygnacja zamknięta, nie zawieszona.
 - **Opus tylko na szczycie**: praktyczna podłoga ~6 kbps ≈ 810 B/s
   z kontenerem → powyżej ~2,5–2,7 s nie mieści się w linii; poniżej
   daje jakość wyraźnie lepszą niż Codec2 3200 (porównanie odsłuchowe
@@ -842,7 +858,22 @@ do Ciebie tajemniczą wiadomość" — celowo bez rozróżniania modułu
   dominującym przypadkiem użycia. Enkoder i dekoder **natywne w
   przeglądarce** (MediaRecorder + decodeAudioData) — zero WASM na tej
   ścieżce. Format na drucie: kompletny kontener WebM (narzut
-  ~150–200 B wliczony w pomiar ~810 B/s).
+  ~150–200 B wliczony w pomiar ~810 B/s). Od fali W6 (2026-09-26)
+  wysyłany wyłącznie do peerów bez caps bit5 (starszych niż v3.7.0) —
+  nowsze pary jeżdżą diet.
+- **Kontener diet (codec_id 6, caps bit5, fala W6 2026-09-26)** —
+  te same pakiety Opus co w WebM, ale w suchym opakowaniu:
+  `count(u16le) + count×[len(u16le) + bytes]` (narzut 2 + 2 B/pakiet
+  zamiast ~150–1000 B WebM z MediaRecorder). Jakość bit-identyczna
+  (te same pakiety), pełna walidacja na odbiorze (jakakolwiek
+  niespójność → wpis o błędzie, zero auto-odtwarzania). Interop:
+  parser ramki PAIR bierze caps surowo bez walidacji zakresu, więc
+  peer v3.6.0 (0x1f) paruje się normalnie z v3.7.0+ (0x3f) i dostaje
+  automatycznie legacy codec_id 4; stara historia z codec_id 4
+  nadal się odtwarza. Awaria demuxa WebM przy nadawaniu → diet = null
+  → drabinka spada na 4 albo Codec2 (bez błędu użytkownikowi).
+  Odtwarzanie: unpack → mux z powrotem do WebM → ta sama ścieżka
+  decodeAudioData / libopus-WASM co codec_id 4.
 - **Codec2** (drowe67/codec2, LGPL 2.1; codec_id 0–2) — trzon
   drabinki (2,5–10 s): jedyny otwarty kodek schodzący do 1,3 kbps,
   tryby stałoramkowe, enkoder deterministyczny (golden vectors
