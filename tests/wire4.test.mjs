@@ -47,9 +47,10 @@ describe("U6c: ramka REACTION", () => {
         assert.equal(m.applyInner(new Uint8Array([0x09, 1])).kind, "unknown");
     });
 
-    test("caps bit4: 0x1F legalne, 0x20+ dalej odrzucane", () => {
+    test("caps W6: 0x3F legalne (bit5 diet), 0x40+ odrzucane", () => {
         const pub = new Uint8Array(32).fill(9);
         assert.equal(buildPairOfferFrame(pub, 0x1f).length, 34);
-        assert.throws(() => buildPairOfferFrame(pub, 0x20));
+        assert.equal(buildPairOfferFrame(pub, 0x3f).length, 34);
+        assert.throws(() => buildPairOfferFrame(pub, 0x40));
     });
 });

@@ -55,7 +55,7 @@ import {
     trimSilence,
 } from "./vos.js";
 import { CODEC2_WASM_B64, OPUS_WASM_B64 } from "./vos_wasm.js";
-import { demuxOpusWebM, muxOpusWebM } from "./webm.js";
+import { demuxOpusWebM, muxOpusWebM, packOpusDiet, unpackOpusDiet } from "./webm.js";
 import { EMOJI_SECTIONS } from "./emoji.js";
 
 // ---------------------------------------------------------------------------
@@ -144,8 +144,11 @@ const TELEPATHY_MAX_LINES = 2;
 // ArkSzept v1 pkt. 5: nasze mozliwosci oglaszane w ramkach PAIR (cesura
 // v3): bit0 VoS + bit3 VoS-Opus (decyzja 23: Dargoth zglasza Opus
 // wszedzie); U5: bit1 IoS + bit2 IoS-AVIF (dekoder AVIF natywny we
-// wszystkich wspieranych przegladarkach); U6c: bit4 = reakcje emoji
-const OUR_CAPS = 0x1f;
+// wszystkich wspieranych przegladarkach); U6c: bit4 = reakcje emoji;
+// W6: bit5 = VoS-Opus-diet (te same pakiety co bit3, ale w suchym
+// kontenerze zamiast WebM - interop: parser caps bierze surowo, wiec
+// stary peer (0x1f) paruje sie normalnie i dostaje legacy codec 4)
+const OUR_CAPS = 0x3f;
 
 // U1 (UI-v3 pkt 2): prog auto-doboru layoutu - szerokosc wewnetrzna roota
 const TWO_PANE_MIN_PX = 640;
@@ -3107,9 +3110,11 @@ function renderHistory(): void {
             renderReactionsRow(c, e, msg);
             if (reactPickerFor === e) renderReactPicker(c, e, msg);
 
-            // U4b (pkt. 16.7): replay glosowki w ramach sesji (RAM-only)
+            // U4b (pkt. 16.7): replay glosowki w ramach sesji (RAM-only);
+            // W6: data-vos-codec dla e2e (asercja wyboru drabinki)
             if (e.voice && (e.dir === "in" || e.dir === "out")) {
                 const rep = makeButton("arkszept-vos-replay", "Odtwórz ponownie", "Odtwórz wiadomość głosową jeszcze raz");
+                rep.setAttribute("data-vos-codec", String(e.voice.codecId));
                 rep.addEventListener("click", () => {
                     vosEnqueue(c, e, true); // reczny replay omija cap kolejki
                 });
@@ -5453,10 +5458,33 @@ async function sendMulticast(host: Contact, m: string): Promise<void> {
 // ---------------------------------------------------------------------------
 
 let vosRecording: { tickTimer: number; stopTimer: number; startedAt: number } | null = null;
+// W6: diet-Opus (codec_id 6) - suchy kontener zamiast WebM. Pakiety
+// identyczne jak w webm, wiec demux + repack wystarcza; awaria demux
+// (MediaRecorder dal cos dziwnego) = diet null i drabinka normalnie
+// spada na legacy codec 4 albo Codec2.
+function dietFromWebm(webm: Uint8Array | null): Uint8Array | null {
+    if (!webm) return null;
+    try {
+        return packOpusDiet(demuxOpusWebM(webm).packets);
+    } catch {
+        return null;
+    }
+}
+
+// odtworzenie bitstreamu diet: unpack (walidacja -> null przy uszkodzeniu)
+// + mux z powrotem do WebM, bo playWebm przyjmuje WebM (decodeAudioData
+// albo demux + dekoder WASM w Safari)
+async function playDietBits(diet: Uint8Array): Promise<void> {
+    const d = unpackOpusDiet(diet);
+    if (!d) throw new Error("diet: uszkodzony kontener");
+    await vos.playWebm(muxOpusWebM(d.packets));
+}
+
 let vosPreview: {
     pcm: Int16Array;
     durationMs: number;
     webm: Uint8Array | null;
+    diet: Uint8Array | null; // W6: kandydat codec_id 6 (null = brak/awaria)
     caption: string;
     sourceName?: string; // U4c: "z pliku: <nazwa>" (nagrywanie = brak)
     cut?: boolean; // U4c: plik przyciety twardo do 10 s
@@ -5556,6 +5584,7 @@ async function finishVosRecording(): Promise<void> {
         pcm: trimmed.pcm,
         durationMs: Math.min(trimmed.durationMs, VOICE_HARD_STOP_MS),
         webm: res.webm,
+        diet: dietFromWebm(res.webm),
         caption: "",
     };
     settingsOpen = false;
@@ -5588,6 +5617,7 @@ function vosPreviewPlan(): ReturnType<typeof planMulticastVariants> & { targets:
         durationMs: vosPreview ? vosPreview.durationMs : 0,
         captionLen: capLen,
         webmBytes: vosPreview && vosPreview.webm ? vosPreview.webm.length : null,
+        dietBytes: vosPreview && vosPreview.diet ? vosPreview.diet.length : null,
         recipients: targets.map((t) => ({ name: t.name, caps: t.machine.peerCaps })),
     });
     return { ...plan, skipped: [...skipped, ...plan.skipped], targets };
@@ -5597,7 +5627,9 @@ function vosPreviewPlan(): ReturnType<typeof planMulticastVariants> & { targets:
 async function vosPreviewPlay(codecId: number): Promise<void> {
     if (!vosPreview) return;
     try {
-        if (codecId === 4) {
+        if (codecId === 6) {
+            if (vosPreview.diet) await playDietBits(vosPreview.diet);
+        } else if (codecId === 4) {
             if (vosPreview.webm) await vos.playWebm(vosPreview.webm);
         } else {
             const bits = await vos.encodeCodec2(vosPreview.pcm, codecId);
@@ -5627,7 +5659,9 @@ async function sendVosPreview(): Promise<void> {
     const bitsByCodec = new Map<number, Uint8Array>();
     try {
         for (const v of plan.variants) {
-            if (v.codecId === 4) {
+            if (v.codecId === 6) {
+                if (vosPreview.diet) bitsByCodec.set(6, vosPreview.diet);
+            } else if (v.codecId === 4) {
                 if (vosPreview.webm) bitsByCodec.set(4, vosPreview.webm);
             } else {
                 bitsByCodec.set(v.codecId, await vos.encodeCodec2(vosPreview.pcm, v.codecId));
@@ -5759,6 +5793,7 @@ async function vosProcessAudioFile(bytes: Uint8Array, name: string): Promise<voi
         pcm: capped.pcm,
         durationMs,
         webm,
+        diet: dietFromWebm(webm),
         caption: "",
         sourceName: "z pliku: " + name,
         cut: capped.cut,
@@ -5809,7 +5844,7 @@ function renderVosPreview(): void {
 
     // odslych per wariant (przy rozszczepieniu multicastu oba, 16.6 pkt 6)
     for (const v of plan.variants) {
-        const codecName = v.codecId === 4 ? "Opus" : "Codec2";
+        const codecName = v.codecId === 4 || v.codecId === 6 ? "Opus" : "Codec2";
         const play = makeButton(
             "arkszept-btn arkszept-vos-play",
             plan.variants.length > 1 ? "Odtwórz (" + codecName + ")" : "Odtwórz",
@@ -5881,7 +5916,9 @@ function renderVosPreview(): void {
 async function vosPlayEntry(e: HistoryEntry): Promise<void> {
     if (!e.voice) return;
     try {
-        if (e.voice.codecId === 4) {
+        if (e.voice.codecId === 6) {
+            await playDietBits(e.voice.bitstream);
+        } else if (e.voice.codecId === 4) {
             await vos.playWebm(e.voice.bitstream);
         } else {
             const pcm = await vos.decodeCodec2(e.voice.bitstream, e.voice.codecId);

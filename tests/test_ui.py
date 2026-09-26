@@ -893,9 +893,9 @@ class TestU4aEngineV3Static(unittest.TestCase):
         cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
 
     def test_our_caps(self):
-        # U5: bit1+bit2 (IoS+AVIF); U6c: bit4 (reakcje)
-        self.assertIn("OUR_CAPS = 0x1f", self.ts,
-                      "plugin oglasia VoS + Opus + IoS + AVIF + reakcje")
+        # U5: bit1+bit2 (IoS+AVIF); U6c: bit4 (reakcje); W6: bit5 (Opus-diet)
+        self.assertIn("OUR_CAPS = 0x3f", self.ts,
+                      "plugin oglasia VoS + Opus + IoS + AVIF + reakcje + diet")
 
     def test_mic_tooltips(self):
         # W3c: domyslny tooltip mic = "Wiadomość głosowa — nagrywanie"
@@ -948,7 +948,7 @@ class TestU6Static(unittest.TestCase):
                   "arkszept-reactions", "REACTION_EMOJIS", "sendReaction",
                   "toggleReactionLocal", "reactionIncoming"]:
             self.assertIn(s, self.ts, f"brak reakcji: {s}")
-        self.assertIn("OUR_CAPS = 0x1f", self.ts, "caps bez bit4 (reakcje)")
+        self.assertIn("OUR_CAPS = 0x3f", self.ts, "caps z bit4 (reakcje) i bit5 (diet)")
 
 class TestU7InterlockStatic(unittest.TestCase):
     """Straznik U7a: interlock szyfrowania - przy encryptOut OFF dostepne
