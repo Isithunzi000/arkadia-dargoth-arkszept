@@ -3,7 +3,9 @@
  * decodeAudioData (EBML + Segment + Info + Tracks A_OPUS + Cluster/SimpleBlock).
  * Demuxer: WebM (nasz albo z MediaRecorder) -> pakiety Opus + timestampy +
  * pre-skip; obsluguje unknown-size segmenty (strumieniowanie MediaRecordera).
- * Bez zaleznosci, czysty JS. Spec: pkt 16.2 (codec_id 4 = WebM).
+ * Diet (codec_id 6): surowe pakiety Opus bez kontenera na drucie —
+ * oszczednosc narzutu WebM z MediaRecordera przy identycznej jakosci.
+ * Bez zaleznosci, czysty JS. Spec: pkt 16.2 (codec_id 4 = WebM, 6 = diet).
  */
 
 // ---------------------------------------------------------------------------
@@ -185,6 +187,68 @@ function* children(buf, start, end) {
         yield { id, start: dataStart, end: dataEnd };
         off = dataEnd;
     }
+}
+
+// ---------------------------------------------------------------------------
+// Diet container (codec_id 6)
+// ---------------------------------------------------------------------------
+
+/**
+ * Pakuje pakiety Opus w diet format na drut (bez kontenera WebM).
+ * Format: count(u16le) + count * [len(u16le) + bajty pakietu].
+ * Narzut 2 + 2*n B (n = liczba pakietow) zamiast ~150-1000 B WebM
+ * z MediaRecordera; pakiety sa identyczne wiec jakosc bez zmian.
+ * @param {Uint8Array[]} packets pakiety Opus w kolejnosci
+ * @returns {Uint8Array}
+ */
+export function packOpusDiet(packets) {
+    if (!Array.isArray(packets) || packets.length < 1 || packets.length > 0xffff) {
+        throw new Error("diet: packets musi miec 1..65535 elementow");
+    }
+    let total = 2 + packets.length * 2;
+    for (const p of packets) {
+        if (!(p instanceof Uint8Array) || p.length < 1 || p.length > 0xffff) {
+            throw new Error("diet: pakiet musi miec 1..65535 bajtow");
+        }
+        total += p.length;
+    }
+    const out = new Uint8Array(total);
+    const dv = new DataView(out.buffer);
+    dv.setUint16(0, packets.length, true);
+    let off = 2;
+    for (const p of packets) {
+        dv.setUint16(off, p.length, true);
+        off += 2;
+        out.set(p, off);
+        off += p.length;
+    }
+    return out;
+}
+
+/**
+ * Rozpakowuje diet format; walidacja pelna — przy jakiejkolwiek
+ * niespojnosc zwraca null (odbiorca pokazuje blad, nic nie odsyla,
+ * zero auto-send). Pakiet pusty (len 0) = uszkodzenie.
+ * @param {Uint8Array} buf
+ * @returns {{packets: Uint8Array[]} | null}
+ */
+export function unpackOpusDiet(buf) {
+    if (!(buf instanceof Uint8Array) || buf.length < 2 + 2 + 1) return null;
+    const dv = new DataView(buf.buffer, buf.byteOffset, buf.length);
+    const count = dv.getUint16(0, true);
+    if (count < 1) return null;
+    const packets = [];
+    let off = 2;
+    for (let i = 0; i < count; i++) {
+        if (off + 2 > buf.length) return null;
+        const len = dv.getUint16(off, true);
+        off += 2;
+        if (len < 1 || off + len > buf.length) return null;
+        packets.push(buf.slice(off, off + len));
+        off += len;
+    }
+    if (off !== buf.length) return null;
+    return { packets };
 }
 
 /**

@@ -456,7 +456,10 @@ export const REACTION_EMOJIS = ["👍", "👎", "❤️", "🙂", "🙁"];
 export const VOICE_MAX_DURATION_MS = 10000; // V2
 export const VOICE_MAX_CAPTION_BYTES = 100; // pkt. 16.2
 export const VOICE_MAX_BODY = 2305; // V3: caption + bitstream (budzet linii 2335 - 30 B narzutu)
-export const VOICE_KNOWN_CODECS = [0, 1, 2, 3, 4]; // 0-3 Codec2, 4 Opus/WebM
+// 0-3 Codec2 (3 = 700C reserved, odrzucone na zawsze decyzja ownera
+// 2026-09-26), 4 = Opus/WebM (legacy, decode-only), 6 = Opus/diet;
+// 5 zarezerwowane pod MELP (fallback cross-client, nie wdrozone)
+export const VOICE_KNOWN_CODECS = [0, 1, 2, 3, 4, 6];
 
 /**
  * msgId na drucie: 3 znaki base32 = dolne 15 bitow licznika wiadomosci
@@ -662,13 +665,15 @@ export function x25519Base(scalar) {
 
 /**
  * Caps (ArkSzept v1 pkt. 5): bit0 VoS, bit1 IoS, bit2 IoS-AVIF,
- * bit3 VoS-Opus; bity 4-7 zarezerwowane - nadawca zeruje.
+ * bit3 VoS-Opus (legacy WebM), bit4 reakcje (U6c), bit5 VoS-Opus-diet;
+ * bity 6-7 zarezerwowane - nadawca zeruje.
  */
 function checkCaps(caps) {
     // bity 0-3: VoS/IoS/IoS-AVIF/VoS-Opus (spec); bit4: reakcje (U6c,
-    // korekta specu); bity 5-7 zarezerwowane - nadawca zeruje
-    if (!Number.isInteger(caps) || caps < 0 || caps > 0x1f) {
-        throw new Error("caps: bajt mozliwosci 0x00-0x1F (bity 5-7 zerowane)");
+    // korekta specu); bit5: diet container (W6 2026-09-26);
+    // bity 6-7 zarezerwowane - nadawca zeruje
+    if (!Number.isInteger(caps) || caps < 0 || caps > 0x3f) {
+        throw new Error("caps: bajt mozliwosci 0x00-0x3F (bity 6-7 zerowane)");
     }
 }
 
