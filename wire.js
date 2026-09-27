@@ -456,10 +456,12 @@ export const REACTION_EMOJIS = ["👍", "👎", "❤️", "🙂", "🙁"];
 export const VOICE_MAX_DURATION_MS = 10000; // V2
 export const VOICE_MAX_CAPTION_BYTES = 100; // pkt. 16.2
 export const VOICE_MAX_BODY = 2305; // V3: caption + bitstream (budzet linii 2335 - 30 B narzutu)
-// 0-3 Codec2 (3 = 700C reserved, odrzucone na zawsze decyzja ownera
-// 2026-09-26), 4 = Opus/WebM (legacy, decode-only), 6 = Opus/diet;
-// 5 zarezerwowane pod MELP (fallback cross-client, nie wdrozone)
-export const VOICE_KNOWN_CODECS = [0, 1, 2, 3, 4, 6];
+// 0-2 Codec2 (3 = 700C reserved, odrzucone na zawsze decyzja ownera
+// 2026-09-26), 6 = Opus/diet; 4 = legacy Opus/WebM WYCIETY w 3.8.0
+// (decyzja ownera 2026-09-27: zero kompatybilnosci wstecznej, brak
+// userow) - ramki codec_id 4 traktowane jak nieznany kodek;
+// 5 zarezerwowane pod MELP (nie wdrozone)
+export const VOICE_KNOWN_CODECS = [0, 1, 2, 3, 6];
 
 /**
  * msgId na drucie: 3 znaki base32 = dolne 15 bitow licznika wiadomosci
@@ -828,7 +830,7 @@ export function buildDeleteInner(counters) {
  * Reguly twarde (pkt. 16.3): V2 duration <= 10 000 ms, V3 caption +
  * bitstream <= 2305 B - nadawca gwarantuje konstrukcyjnie (drabinka 16.5);
  * V1 (partCount = 1) i V4 (caps bit0) pilnowane poza ta funkcja.
- * @param {number} codecId 0-3 Codec2, 4 Opus/WebM
+ * @param {number} codecId 0-2 Codec2 (3 reserved), 6 Opus/diet
  * @param {number} durationMs dlugosc mowy po trimie (1..10000)
  * @param {Uint8Array} caption UTF-8, <= 100 B (0 = brak podpisu)
  * @param {Uint8Array} bitstream
@@ -836,7 +838,7 @@ export function buildDeleteInner(counters) {
  */
 export function buildVoiceInner(codecId, durationMs, caption, bitstream) {
     if (!VOICE_KNOWN_CODECS.includes(codecId)) {
-        throw new Error("VOICE: codec_id nieznany (0-3 Codec2, 4 Opus)");
+        throw new Error("VOICE: codec_id nieznany (0-2 Codec2, 6 Opus/diet)");
     }
     if (!Number.isInteger(durationMs) || durationMs < 1 || durationMs > VOICE_MAX_DURATION_MS) {
         throw new Error("VOICE: duration_ms poza zakresem 1..10000 (V2)");

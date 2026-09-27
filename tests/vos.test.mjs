@@ -60,10 +60,12 @@ describe("trim ciszy (16.6 pkt 2)", () => {
 describe("drabinka auto-doboru kodeka (16.5)", () => {
     test("twardy stop 10 s i stale", () => {
         assert.equal(VOICE_HARD_STOP_MS, 10000);
-        assert.equal(CODEC_LABELS[4], "komunikatorowa");
+        assert.equal(CODEC_LABELS[6], "komunikatorowa");
         assert.equal(CODEC_LABELS[0], "dobra radiowa");
         assert.equal(CODEC_LABELS[1], "radiowa");
         assert.equal(CODEC_LABELS[2], "radiowa taktyczna");
+        // W7 (3.8.0): legacy WebM (4) wyciety - zero kompatybilnosci wstecznej
+        assert.equal(CODEC_LABELS[4], undefined);
     });
 
     test("codec2Bytes: ramki x bajty (3200: 8B/20ms, 2400: 6B/20ms, 1300: 7B/40ms)", () => {
@@ -73,58 +75,62 @@ describe("drabinka auto-doboru kodeka (16.5)", () => {
         assert.equal(codec2Bytes(2, 1020), 26 * 7); // sufit ramek
     });
 
-    test("Opus na szczycie: <=2.5 s i miesci sie w budzecie i peer bit3=1", () => {
-        // webm 1500 B, caption 0 -> budzet 2305: Opus
-        assert.equal(pickCodec({ durationMs: 2000, captionLen: 0, webmBytes: 1500, peerCaps: 0x09 }), 4);
+    test("diet na szczycie: peer bit5=1 i bitstream diet miesci sie w budzecie", () => {
+        assert.equal(pickCodec({ durationMs: 2000, captionLen: 0, dietBytes: 1300, peerCaps: 0x21 }), 6);
     });
 
-    test("peer bez bit3 -> drabinka zaczyna sie od Codec2 3200", () => {
+    test("W7: sam bit3 (legacy) NIE daje juz Opusa - spada na Codec2", () => {
         // 2000 ms @3200: 100 ramek x 8 B = 800 B <= 2305
-        assert.equal(pickCodec({ durationMs: 2000, captionLen: 0, webmBytes: 1500, peerCaps: 0x01 }), 0);
+        assert.equal(pickCodec({ durationMs: 2000, captionLen: 0, dietBytes: 1300, peerCaps: 0x09 }), 0);
     });
 
-    test("Opus za duzy (webm > budzet) -> spadek na Codec2 3200", () => {
-        assert.equal(pickCodec({ durationMs: 2400, captionLen: 0, webmBytes: 2400, peerCaps: 0x09 }), 0);
+    test("peer bez bit5 -> drabinka zaczyna sie od Codec2 3200", () => {
+        assert.equal(pickCodec({ durationMs: 2000, captionLen: 0, dietBytes: 1300, peerCaps: 0x01 }), 0);
+    });
+
+    test("diet za duzy (> budzet) -> spadek na Codec2 3200", () => {
+        assert.equal(pickCodec({ durationMs: 2400, captionLen: 0, dietBytes: 2400, peerCaps: 0x21 }), 0);
     });
 
     test("5.7 s -> 3200 (285 x 8 = 2280 <= 2305); caption 100 B zjada budzet -> 2400", () => {
-        assert.equal(pickCodec({ durationMs: 5700, captionLen: 0, webmBytes: null, peerCaps: 0x09 }), 0);
+        assert.equal(pickCodec({ durationMs: 5700, captionLen: 0, dietBytes: null, peerCaps: 0x21 }), 0);
         // budzet 2205: 3200 nie miesci (2280), 2400: 285 x 6 = 1710 OK
-        assert.equal(pickCodec({ durationMs: 5700, captionLen: 100, webmBytes: null, peerCaps: 0x09 }), 1);
+        assert.equal(pickCodec({ durationMs: 5700, captionLen: 100, dietBytes: null, peerCaps: 0x21 }), 1);
     });
 
     test("8 s -> 2400 nie miesci (400 x 6 = 2400 > 2305) -> 1300 (200 x 7 = 1400)", () => {
-        assert.equal(pickCodec({ durationMs: 8000, captionLen: 0, webmBytes: null, peerCaps: 0x09 }), 2);
+        assert.equal(pickCodec({ durationMs: 8000, captionLen: 0, dietBytes: null, peerCaps: 0x21 }), 2);
     });
 
     test("10 s -> 1300 (250 x 7 = 1750); ponad 10 s -> null", () => {
-        assert.equal(pickCodec({ durationMs: 10000, captionLen: 0, webmBytes: null, peerCaps: 0x09 }), 2);
-        assert.equal(pickCodec({ durationMs: 10001, captionLen: 0, webmBytes: null, peerCaps: 0x09 }), null);
+        assert.equal(pickCodec({ durationMs: 10000, captionLen: 0, dietBytes: null, peerCaps: 0x21 }), 2);
+        assert.equal(pickCodec({ durationMs: 10001, captionLen: 0, dietBytes: null, peerCaps: 0x21 }), null);
     });
 
-    test("brak webm (brak kandydata Opus) -> Codec2 wg dlugosci", () => {
-        assert.equal(pickCodec({ durationMs: 1000, captionLen: 0, webmBytes: null, peerCaps: 0x09 }), 0);
+    test("brak diet (brak kandydata Opus) -> Codec2 wg dlugosci", () => {
+        assert.equal(pickCodec({ durationMs: 1000, captionLen: 0, dietBytes: null, peerCaps: 0x21 }), 0);
     });
 });
 
 describe("multicast: warianty per odbiorca (16.6 pkt 6, decyzja 26)", () => {
-    test("podzial na dwie grupy wg bit3; bit0=0 pomijany z powodem", () => {
+    test("podzial: diet (bit5) vs Codec2; W7: sam bit3 leci na Codec2", () => {
         const r = planMulticastVariants({
             durationMs: 2000,
             captionLen: 0,
-            webmBytes: 1500,
+            dietBytes: 1300,
             recipients: [
-                { name: "Bob", caps: 0x09 },   // VoS + Opus
+                { name: "Bob", caps: 0x21 },   // VoS + diet
                 { name: "Ewa", caps: 0x01 },   // VoS bez Opus
-                { name: "Cel", caps: 0x08 },   // Opus bez VoS (bez bit0!) -> pomijany
+                { name: "Fran", caps: 0x09 },  // W7: legacy wyciety -> Codec2
+                { name: "Cel", caps: 0x20 },   // diet bez VoS (bez bit0!) -> pomijany
                 { name: "Daga", caps: 0x00 },  // stara wersja -> pomijana
             ],
         });
         assert.equal(r.variants.length, 2);
-        const opus = r.variants.find((v) => v.codecId === 4);
+        const diet = r.variants.find((v) => v.codecId === 6);
         const c2 = r.variants.find((v) => v.codecId === 0);
-        assert.deepEqual(opus.names, ["Bob"]);
-        assert.deepEqual(c2.names, ["Ewa"]);
+        assert.deepEqual(diet.names, ["Bob"]);
+        assert.deepEqual(c2.names.sort(), ["Ewa", "Fran"]);
         assert.deepEqual(
             r.skipped.map((s) => s.name).sort(),
             ["Cel", "Daga"]
@@ -132,20 +138,20 @@ describe("multicast: warianty per odbiorca (16.6 pkt 6, decyzja 26)", () => {
         assert.ok(r.skipped.every((s) => s.reason.includes("głosu") || s.reason.includes("VoS")));
     });
 
-    test("jedna grupa gdy wszyscy z bit3; Opus za duzy -> wszyscy na Codec2", () => {
+    test("jedna grupa gdy wszyscy z bit5; diet za duzy -> wszyscy na Codec2", () => {
         const r = planMulticastVariants({
             durationMs: 2000,
             captionLen: 0,
-            webmBytes: 1500,
-            recipients: [{ name: "Bob", caps: 0x09 }, { name: "Ewa", caps: 0x09 }],
+            dietBytes: 1300,
+            recipients: [{ name: "Bob", caps: 0x21 }, { name: "Ewa", caps: 0x21 }],
         });
         assert.equal(r.variants.length, 1);
-        assert.equal(r.variants[0].codecId, 4);
+        assert.equal(r.variants[0].codecId, 6);
         const big = planMulticastVariants({
             durationMs: 2000,
             captionLen: 0,
-            webmBytes: 2400, // > budzet
-            recipients: [{ name: "Bob", caps: 0x09 }, { name: "Ewa", caps: 0x09 }],
+            dietBytes: 2400, // > budzet
+            recipients: [{ name: "Bob", caps: 0x21 }, { name: "Ewa", caps: 0x21 }],
         });
         assert.equal(big.variants[0].codecId, 0);
     });
@@ -154,9 +160,9 @@ describe("multicast: warianty per odbiorca (16.6 pkt 6, decyzja 26)", () => {
         const r = planMulticastVariants({
             durationMs: 9000,
             captionLen: 0,
-            webmBytes: null,
+            dietBytes: null,
             recipients: [
-                { name: "Bob", caps: 0x09 },
+                { name: "Bob", caps: 0x21 },
                 { name: "Ewa", caps: 0x01 },
                 { name: "Cel", caps: 0x09 },
             ],

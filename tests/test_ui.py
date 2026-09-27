@@ -893,9 +893,11 @@ class TestU4aEngineV3Static(unittest.TestCase):
         cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
 
     def test_our_caps(self):
-        # U5: bit1+bit2 (IoS+AVIF); U6c: bit4 (reakcje); W6: bit5 (Opus-diet)
-        self.assertIn("OUR_CAPS = 0x3f", self.ts,
-                      "plugin oglasia VoS + Opus + IoS + AVIF + reakcje + diet")
+        # U5: bit1+bit2 (IoS+AVIF); U6c: bit4 (reakcje); W6: bit5 (Opus-diet);
+        # W7 (3.8.0): bit3 (legacy WebM) wyciety - zero kompatybilnosci wstecznej
+        self.assertIn("OUR_CAPS = 0x37", self.ts,
+                      "plugin oglasia VoS + IoS + AVIF + reakcje + diet (bez bit3)")
+        self.assertNotIn("OUR_CAPS = 0x3f", self.ts, "bit3 (legacy) ma byc wyciety")
 
     def test_mic_tooltips(self):
         # W3c: domyslny tooltip mic = "Wiadomość głosowa — nagrywanie"
@@ -948,7 +950,7 @@ class TestU6Static(unittest.TestCase):
                   "arkszept-reactions", "REACTION_EMOJIS", "sendReaction",
                   "toggleReactionLocal", "reactionIncoming"]:
             self.assertIn(s, self.ts, f"brak reakcji: {s}")
-        self.assertIn("OUR_CAPS = 0x3f", self.ts, "caps z bit4 (reakcje) i bit5 (diet)")
+        self.assertIn("OUR_CAPS = 0x37", self.ts, "caps z bit4 (reakcje) i bit5 (diet), bez bit3")
 
 class TestU7InterlockStatic(unittest.TestCase):
     """Straznik U7a: interlock szyfrowania - przy encryptOut OFF dostepne
@@ -1195,3 +1197,19 @@ class TestW3cdStatic(unittest.TestCase):
         self.assertIn("Automatyczne odtwarzanie wiadomości głosowych od ", self.ts)
         self.assertNotIn("Wycisz autoplay głosówek od ", self.ts)
         self.assertNotIn("Włącz autoplay głosówek od ", self.ts)
+
+
+class TestW7MenuLabelStatic(unittest.TestCase):
+    """Straznik W7: klawisz menu klienta otwierajacy/zamykajacy okienko
+    pluginu nazywa sie ArkSzept (dawniej "Szyfrowane szepty" - nazwa ze
+    starego working title Secret Whisper)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def test_menu_label(self):
+        self.assertIn('addPopupMenuEntry("ArkSzept"', self.ts,
+                      "klawisz menu ma sie nazywac ArkSzept")
+        self.assertNotIn('addPopupMenuEntry("Szyfrowane szepty"', self.ts,
+                         "stara nazwa menu do usuniecia")

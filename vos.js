@@ -10,9 +10,7 @@ import { VOICE_MAX_BODY } from "./wire.js";
 export const VOICE_HARD_STOP_MS = 10000; // V2: twardy stop nagrywania
 
 // etykiety jakosci do podgladu (16.5: "jakosc: dobra radiowa" itd.)
-// 6 (diet) = ten sam Opus co 4 — ta sama etykieta
 export const CODEC_LABELS = {
-    4: "komunikatorowa",
     6: "komunikatorowa",
     0: "dobra radiowa",
     1: "radiowa",
@@ -80,21 +78,21 @@ export function codec2Bytes(codecId, durationMs) {
 /**
  * Drabinka auto-doboru (16.5): najlepszy kodek, ktory sie miesci.
  * budzet_audio = 2305 - caption_len; Opus diet (codec 6) gdy peer ma
- * bit5 (0x20) i bitrstream diet istnieje i miesci sie w budzecie;
- * fallback: legacy Opus/WebM (codec 4, caps bit3) dla starszych peerow;
+ * bit5 (0x20) i bitstream diet istnieje i miesci sie w budzecie;
  * potem Codec2 3200 -> 2400 -> 1300. Ponad 10 s -> null (twardy stop).
  * 700C (id 3) odrzucone na zawsze decyzja ownera 2026-09-26: 1300
  * miesci pelny limit 10 s, wiec 700C nigdy nie wygranoby wyboru.
+ * W7 (3.8.0): legacy Opus/WebM (codec 4, caps bit3) wyciety - zero
+ * kompatybilnosci wstecznej (decyzja ownera 2026-09-27, brak userow);
+ * peer ze starym caps 0x08 dostaje po prostu Codec2.
  * @param {{durationMs: number, captionLen: number,
- *   webmBytes: number|null, dietBytes?: number|null,
- *   peerCaps: number}} arg
+ *   dietBytes?: number|null, peerCaps: number}} arg
  * @returns {number|null} codec_id albo null (nie miesci sie)
  */
-export function pickCodec({ durationMs, captionLen, webmBytes, dietBytes = null, peerCaps }) {
+export function pickCodec({ durationMs, captionLen, dietBytes = null, peerCaps }) {
     if (durationMs > VOICE_HARD_STOP_MS) return null;
     const budget = VOICE_MAX_BODY - captionLen;
     if ((peerCaps & 0x20) !== 0 && dietBytes !== null && dietBytes <= budget) return 6;
-    if ((peerCaps & 0x08) !== 0 && webmBytes !== null && webmBytes <= budget) return 4;
     for (const id of [0, 1, 2]) {
         if (codec2Bytes(id, durationMs) <= budget) return id;
     }
@@ -160,15 +158,15 @@ export function cutVoiceCap(pcm, sampleRate) {
 /**
  * Multicast z doborem kodeka per odbiorca (decyzja 26): drabinka liczona
  * osobno wg caps kazdego odbiorcy; odbiorcy grupowani wg wariantu (co
- * najwyzej dwa: Opus i Codec2). Odbiorcy bez caps bit0 (stara wersja,
- * brak glosu) pomijani z powodem (spec 16.4).
- * @param {{durationMs: number, captionLen: number, webmBytes: number|null,
+ * najwyzej dwa: Opus-diet i Codec2). Odbiorcy bez caps bit0 (stara
+ * wersja, brak glosu) pomijani z powodem (spec 16.4).
+ * @param {{durationMs: number, captionLen: number,
  *   dietBytes?: number|null,
  *   recipients: {name: string, caps: number}[]}} arg
  * @returns {{variants: {codecId: number, names: string[]}[],
  *   skipped: {name: string, reason: string}[]}}
  */
-export function planMulticastVariants({ durationMs, captionLen, webmBytes, dietBytes = null, recipients }) {
+export function planMulticastVariants({ durationMs, captionLen, dietBytes = null, recipients }) {
     const skipped = [];
     const byCodec = new Map();
     for (const r of recipients) {
@@ -176,7 +174,7 @@ export function planMulticastVariants({ durationMs, captionLen, webmBytes, dietB
             skipped.push({ name: r.name, reason: "starsza wersja — brak głosu (VoS)" });
             continue;
         }
-        const codecId = pickCodec({ durationMs, captionLen, webmBytes, dietBytes, peerCaps: r.caps });
+        const codecId = pickCodec({ durationMs, captionLen, dietBytes, peerCaps: r.caps });
         if (codecId === null) {
             skipped.push({ name: r.name, reason: "nagranie nie mieści się w budżecie" });
             continue;

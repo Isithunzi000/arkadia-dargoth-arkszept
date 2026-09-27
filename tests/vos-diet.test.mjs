@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { packOpusDiet, unpackOpusDiet, muxOpusWebM, demuxOpusWebM } from "../webm.js";
 import { pickCodec, planMulticastVariants, CODEC_LABELS } from "../vos.js";
-import { buildVoiceInner, parseVoiceInner, buildPairOfferFrame } from "../wire.js";
+import { buildVoiceInner, parseVoiceInner, buildPairOfferFrame, VOICE_KNOWN_CODECS } from "../wire.js";
 
 function pkt(...bytes) {
     return new Uint8Array(bytes);
@@ -55,42 +55,39 @@ test("diet: webm -> demux -> diet -> unpack == te same pakiety", () => {
     packets.forEach((p, i) => assert.deepEqual([...out.packets[i]], [...p]));
 });
 
-test("drabinka: diet (6) wygrywa z WebM (4) gdy peer ma bit5", () => {
-    // webm mniejszy od diet jest nierealne; testujemy priorytet: oba mieszcza
-    // sie, peer 0x29 (bit0+bit3+bit5) -> wybieramy 6
+test("drabinka: diet (6) wygrywa gdy peer ma bit5", () => {
     assert.equal(
-        pickCodec({ durationMs: 2000, captionLen: 0, webmBytes: 1500, dietBytes: 1300, peerCaps: 0x29 }),
+        pickCodec({ durationMs: 2000, captionLen: 0, dietBytes: 1300, peerCaps: 0x29 }),
         6
     );
 });
 
-test("drabinka: brak bit5 -> legacy WebM (4) jak dotychczas", () => {
+test("W7: brak bit5 -> NIE legacy (4 wyciety), spadek na Codec2", () => {
     assert.equal(
-        pickCodec({ durationMs: 2000, captionLen: 0, webmBytes: 1500, dietBytes: 1300, peerCaps: 0x09 }),
-        4
-    );
-});
-
-test("drabinka: bit5 ale brak bitrstreamu diet -> legacy WebM (4)", () => {
-    assert.equal(
-        pickCodec({ durationMs: 2000, captionLen: 0, webmBytes: 1500, dietBytes: null, peerCaps: 0x29 }),
-        4
-    );
-});
-
-test("drabinka: diet za duzy, WebM sie nie liczy (nierealne) -> codec2", () => {
-    // oba powyzej budzetu 2305
-    assert.equal(
-        pickCodec({ durationMs: 2000, captionLen: 0, webmBytes: 5000, dietBytes: 4000, peerCaps: 0x29 }),
+        pickCodec({ durationMs: 2000, captionLen: 0, dietBytes: 1300, peerCaps: 0x09 }),
         0
     );
 });
 
-test("multicast: grupowanie per kodek z diet (0x29 vs 0x09)", () => {
+test("W7: bit5 ale brak bitstreamu diet -> spadek na Codec2 (nie legacy)", () => {
+    assert.equal(
+        pickCodec({ durationMs: 2000, captionLen: 0, dietBytes: null, peerCaps: 0x29 }),
+        0
+    );
+});
+
+test("drabinka: diet za duzy -> codec2", () => {
+    // powyzej budzetu 2305
+    assert.equal(
+        pickCodec({ durationMs: 2000, captionLen: 0, dietBytes: 4000, peerCaps: 0x29 }),
+        0
+    );
+});
+
+test("multicast: grupowanie per kodek z diet; W7: sam bit3 (0x09) laduje w Codec2", () => {
     const plan = planMulticastVariants({
         durationMs: 2000,
         captionLen: 0,
-        webmBytes: 1500,
         dietBytes: 1300,
         recipients: [
             { name: "Ala", caps: 0x29 },
@@ -99,12 +96,25 @@ test("multicast: grupowanie per kodek z diet (0x29 vs 0x09)", () => {
     });
     const byCodec = new Map(plan.variants.map((v) => [v.codecId, v.names]));
     assert.deepEqual(byCodec.get(6), ["Ala"]);
-    assert.deepEqual(byCodec.get(4), ["Bolek"]);
+    assert.deepEqual(byCodec.get(0), ["Bolek"]);
+    assert.equal(byCodec.get(4), undefined, "variant 4 nie istnieje (legacy wyciety)");
     assert.equal(plan.skipped.length, 0);
 });
 
-test("etykiety: 6 ma jakosc komunikatorowa (jak Opus)", () => {
+test("etykiety: 6 ma jakosc komunikatorowa (jak Opus); 4 bez etykiety (W7)", () => {
     assert.equal(CODEC_LABELS[6], "komunikatorowa");
+    assert.equal(CODEC_LABELS[4], undefined);
+});
+
+test("W7: kodek 4 (legacy WebM) wyciety - build rzuca, parse zwraca null", () => {
+    // zero kompatybilnosci wstecznej (decyzja ownera 2026-09-27): ramki
+    // codec_id 4 sa dla nas nieznanym kodekiem, tak jak MELP (5)
+    assert.ok(!VOICE_KNOWN_CODECS.includes(4), "4 spoza VOICE_KNOWN_CODECS");
+    assert.throws(() => buildVoiceInner(4, 2000, new Uint8Array(0), new Uint8Array([1, 2, 3])));
+    const ok6 = buildVoiceInner(6, 2000, new Uint8Array(0), new Uint8Array([1, 2, 3]));
+    const crafted = new Uint8Array(ok6);
+    crafted[1] = 4; // podmiana codec_id po budowie
+    assert.equal(parseVoiceInner(crafted), null, "parse: codec_id 4 odrzucany");
 });
 
 test("wire: VOICE codec_id 6 przechodzi build/parse, 5 odrzucane", () => {

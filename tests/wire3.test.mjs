@@ -152,9 +152,9 @@ describe("engine v3: ramka VOICE (pkt 16.2, TV-V1)", () => {
     });
 
     test("caption pusty (caption_len = 0) i maksymalny (100 B)", () => {
-        const noCap = parseVoiceInner(buildVoiceInner(4, 500, new Uint8Array(0), bitstream));
+        const noCap = parseVoiceInner(buildVoiceInner(6, 500, new Uint8Array(0), bitstream));
         assert.equal(noCap.caption.length, 0);
-        assert.equal(noCap.codecId, 4); // Opus WebM
+        assert.equal(noCap.codecId, 6); // Opus diet
         const maxCap = new Uint8Array(100).fill(0x61);
         const rec = parseVoiceInner(buildVoiceInner(0, 500, maxCap, bitstream));
         assert.equal(rec.caption.length, 100);
