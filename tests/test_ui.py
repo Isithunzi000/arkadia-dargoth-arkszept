@@ -334,11 +334,18 @@ class TestF9Disappearing(unittest.TestCase):
         # nieprzeczytanych nigdy powyzej dlugosci historii.
         self.assertIn("function sweepExpired", self.ts, "F9: sweep wygaslonych")
         i = self.ts.index("function sweepExpired")
-        # W8 fala B: sweep dostal revoke blob URL (F-4c), wiec clamp siedzi
-        # dalej niz 800 znakow; guard nadal kotwiczy na funkcji sweepExpired
+        # W9 (audyt): kotwica na GRANICY CIALA funkcji (do nastepnej
+        # funkcji top-level), nie na stalym oknie znakow — clamp i revoke
+        # musza siedziec WEWNATRZ sweepExpired
+        nxt = re.search(r"\nfunction ", self.ts[i + 10:])
+        end = i + 10 + nxt.start() if nxt else len(self.ts)
+        body = self.ts[i:end]
         self.assertIn("Math.min(c.unseenCount, c.history.length)",
-                      self.ts[i:i + 1200],
+                      body,
                       "F9: clamp unseenCount po usunieciu wygaslonych")
+        self.assertIn("revokeImageUrl(e)",
+                      body,
+                      "F9: sweep zwalnia blob URL wygaslych wpisow")
         self.assertIn("window.setInterval(sweepExpired, 1000)", self.ts,
                       "F9: sweep podpiety w init (1 s)")
 

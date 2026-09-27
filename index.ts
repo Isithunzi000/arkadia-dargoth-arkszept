@@ -62,7 +62,7 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "3.8.1";
+const PLUGIN_VERSION = "3.8.2";
 const PLUGIN_BUILD_DATE = "27-09-2026";
 
 const TAG = "arkszept";
@@ -5479,6 +5479,10 @@ let vosRecording: { tickTimer: number; stopTimer: number; startedAt: number } | 
 // F-4a (audyt W8): id interwalu sweep + URL podgladu obrazu do teardown
 let sweepTimerId: number | null = null;
 let iosPreviewUrl: string | null = null;
+// W9 (audyt): klon blob URL na czas zycia overlayu zoomu — wpis moze
+// dostac revoke (sweep TTL / ewiccja) POD OTWARTYM overlayem; klon
+// przezywa i jest zwalniany przy zamknieciu/destroy
+let iosOverlayUrl: string | null = null;
 // bezpiecznik blur (alt-tab nie dostarcza keyupu) — named, zdejmowalny
 function onWindowBlur(): void {
     if (vosRecording) void finishVosRecording();
@@ -6493,11 +6497,19 @@ function iosOpenOverlay(e: HistoryEntry): void {
     const ov = document.createElement("div");
     ov.className = "arkszept-img-overlay";
     const img = document.createElement("img");
-    // F-4c: ten sam URL co miniatura (jeden na wpis), bez revoke przy zamknieciu
-    img.src = imageUrlFor(e);
+    // W9 (audyt): klon URL na czas zycia overlayu — stary kod dzielil URL
+    // z wpisem i sweep TTL/ewiccja zabieral obraz spod otwartego zoomu
+    if (!iosOverlayUrl) iosOverlayUrl = ios.createImageUrl(e.image.bytes, e.image.format);
+    img.src = iosOverlayUrl;
     img.alt = e.text;
     ov.appendChild(img);
-    ov.addEventListener("click", () => ov.remove());
+    ov.addEventListener("click", () => {
+        ov.remove();
+        if (iosOverlayUrl) {
+            try { URL.revokeObjectURL(iosOverlayUrl); } catch { /* jsdom: brak revoke */ }
+            iosOverlayUrl = null;
+        }
+    });
     ui.root.appendChild(ov);
 }
 
@@ -7240,6 +7252,12 @@ export async function init(api: PluginApi): Promise<PluginInfo> {
         TAG
     );
 
+    // W9 (audyt): init bez destroy (bug klienta) nie moze dokleic sweepa —
+    // ta sama klasa wycieku co F-4a; listenery deduplikuje addEventListener
+    if (sweepTimerId !== null) {
+        window.clearInterval(sweepTimerId);
+        sweepTimerId = null;
+    }
     // znikajace wiadomosci (F9): sweep wygaslonych wpisow co 1 s
     // F-4a (audyt W8): id zapamietane — destroy() musi zatrzymac interwal,
     // inaczej kazdy restart pluginu dokleja kolejny sweep
@@ -7341,6 +7359,11 @@ export async function destroy(): Promise<void> {
     if (iosPreviewUrl) {
         try { URL.revokeObjectURL(iosPreviewUrl); } catch { /* ignore */ }
         iosPreviewUrl = null;
+    }
+    // W9 (audyt): klon URL otwartego overlayu zoomu
+    if (iosOverlayUrl) {
+        try { URL.revokeObjectURL(iosOverlayUrl); } catch { /* ignore */ }
+        iosOverlayUrl = null;
     }
 
     // stan silnika NIE jest kasowany - snapshoty w localStorage pozwalaja
