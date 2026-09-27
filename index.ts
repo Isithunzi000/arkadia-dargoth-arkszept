@@ -62,7 +62,7 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "3.8.0";
+const PLUGIN_VERSION = "3.8.1";
 const PLUGIN_BUILD_DATE = "27-09-2026";
 
 const TAG = "arkszept";
@@ -6364,7 +6364,6 @@ async function sendIosPreview(): Promise<void> {
     const p = iosPreview;
     const capBytes = new TextEncoder().encode(p.caption);
     if (capBytes.length > 100) return; // straznik (przycisk disabled)
-    iosCooldownStart(); // PRZED pierwszym fragmentem (decyzja 28)
     const ttlSec = loadTtlSec(c.name);
     let inner: Uint8Array;
     try {
@@ -6381,6 +6380,15 @@ async function sendIosPreview(): Promise<void> {
         setStatus("Błąd przygotowania obrazu", "error");
         return;
     }
+    // F-1 (audyt W8 2026-09-27): preset dobrany w iosProcessBytes z capLen=0;
+    // caption doklejony w podgladzie moze przepchnac ramke ponad 6 linii —
+    // odbiorca odrzucal ja wtedy notka "Obraz nie dotarl" (dispatchInner).
+    // Estymator ten sam co przy telepatii (2586), spojny z odbiorca.
+    if (estimateMsgLines(inner.length, ttlSec !== null) > 6) {
+        setStatus("Obraz z podpisem przekracza limit 6 linii — zmniejsz obraz lub usuń podpis", "error");
+        return;
+    }
+    iosCooldownStart(); // PRZED pierwszym fragmentem (decyzja 28), ALE po pelnej walidacji ramki (F-7: odrzut nie moze spalic cooldownu)
     const entry: HistoryEntry = {
         ts: Date.now(),
         dir: "out",
