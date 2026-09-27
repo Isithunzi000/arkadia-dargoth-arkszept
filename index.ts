@@ -62,8 +62,8 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "3.7.0";
-const PLUGIN_BUILD_DATE = "26-09-2026";
+const PLUGIN_VERSION = "3.8.0";
+const PLUGIN_BUILD_DATE = "27-09-2026";
 
 const TAG = "arkszept";
 const POPUP_ID = "arkszept";
@@ -5464,8 +5464,13 @@ let vosRecording: { tickTimer: number; stopTimer: number; startedAt: number } | 
 // spada na Codec2 (W7: legacy codec 4 wyciety).
 function dietFromWebm(webm: Uint8Array | null): Uint8Array | null {
     if (!webm) return null;
+    // W7: adapter moze zwrocic bufor z innego realmu (inny Uint8Array
+    // global) - demux daje wtedy pakiety, ktore packOpusDiet odrzuci
+    // (instanceof). Normalizacja do lokalnego realmu przez kopiujacy
+    // konstruktor (wejsciowo ~1-2 KB, koszt pomijalny).
+    const local = new Uint8Array(webm);
     try {
-        return packOpusDiet(demuxOpusWebM(webm).packets);
+        return packOpusDiet(demuxOpusWebM(local).packets);
     } catch {
         return null;
     }

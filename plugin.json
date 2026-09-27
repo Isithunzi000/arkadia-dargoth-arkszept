@@ -3,7 +3,7 @@
   "entryPoint": "index.ts",
   "metadata": {
     "name": "arkszept",
-    "version": "3.7.0",
+    "version": "3.8.0",
     "author": "Isithunzi000",
     "description": "Prywatne, szyfrowane szepty między graczami — serwer gry nie widzi treści"
   },
