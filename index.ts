@@ -6838,7 +6838,10 @@ function buildContent(): HTMLElement {
     audioInput.accept = "audio/*";
     audioInput.className = "arkszept-audio-input arkszept-hidden";
     audioInput.addEventListener("change", () => {
-        // W10-MUTACJA-RED: handler wylaczony na czas dowodu red
+        const f = audioInput.files && audioInput.files[0];
+        if (f) {
+            void f.arrayBuffer().then((b) => vosProcessAudioFile(new Uint8Array(b), f.name));
+        }
     });
     textarea.addEventListener("paste", (ev) => {
         const items = (ev as ClipboardEvent).clipboardData?.items;
