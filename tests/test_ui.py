@@ -334,8 +334,10 @@ class TestF9Disappearing(unittest.TestCase):
         # nieprzeczytanych nigdy powyzej dlugosci historii.
         self.assertIn("function sweepExpired", self.ts, "F9: sweep wygaslonych")
         i = self.ts.index("function sweepExpired")
+        # W8 fala B: sweep dostal revoke blob URL (F-4c), wiec clamp siedzi
+        # dalej niz 800 znakow; guard nadal kotwiczy na funkcji sweepExpired
         self.assertIn("Math.min(c.unseenCount, c.history.length)",
-                      self.ts[i:i + 800],
+                      self.ts[i:i + 1200],
                       "F9: clamp unseenCount po usunieciu wygaslonych")
         self.assertIn("window.setInterval(sweepExpired, 1000)", self.ts,
                       "F9: sweep podpiety w init (1 s)")

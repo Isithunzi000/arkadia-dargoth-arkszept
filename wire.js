@@ -208,12 +208,15 @@ export function bufferKey(sender, msgId) {
  * @param {number} cap
  * @returns {number} liczba odrzuconych najstarszych wpisow
  */
-export function pushCapped(arr, entry, cap) {
+export function pushCapped(arr, entry, cap, onEvict) {
     arr.push(entry);
     let dropped = 0;
     while (arr.length > cap) {
-        arr.shift();
+        const evicted = arr.shift();
         dropped += 1;
+        // F-4c (audyt W8): hook na ewiccje (np. revoke blob URL obrazu);
+        // callback NIE moze przerwac czyszczenia capa
+        if (onEvict) { try { onEvict(evicted); } catch { /* ignore */ } }
     }
     return dropped;
 }

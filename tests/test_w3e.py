@@ -139,13 +139,17 @@ class TestW3eInterlocki(unittest.TestCase):
                       "brak guarda na przytrzymany klawisz")
 
     def test_g3_blur_stop_nagrywania(self):
-        self.assertIn('window.addEventListener("blur"', self.ts,
-                      "brak nasluchu blur")
+        # W8 fala B: handler blur jest named (onWindowBlur) — zdejmowalny
+        # w destroy(); guard pilnuje kontraktu, nie ksztaltu inline arrow
+        self.assertIn('window.addEventListener("blur", onWindowBlur);', self.ts,
+                      "brak nasluchu blur (named handler)")
         m = re.search(
-            r'window\.addEventListener\("blur"[\s\S]*?\}\);', self.ts)
-        self.assertIsNotNone(m, "brak handlera blur")
+            r'function onWindowBlur\(\)[\s\S]*?\n\}', self.ts)
+        self.assertIsNotNone(m, "brak definicji onWindowBlur")
         self.assertIn("vosRecording", m.group(0),
                       "blur nie stopuje nagrywania")
+        self.assertIn("finishVosRecording", m.group(0),
+                      "blur nie wywoluje finishVosRecording")
 
     def test_ptt_tryb(self):
         # opcja w Ustawieniach + preferencja + obsluga keyup

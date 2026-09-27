@@ -185,7 +185,7 @@ type HistoryEntry = {
     voice?: { codecId: number; durationMs: number; caption: string; bitstream: Uint8Array };
     // IoS (U5): obraz z wpisem historii (RAM sesji, jak reszta historii);
     // TTL jak tekst (15.6 pkt 3) - pola ttlSec/revealed/expiresAt wspolne
-    image?: { format: number; width: number; height: number; caption: string; bytes: Uint8Array };
+    image?: { format: number; width: number; height: number; caption: string; bytes: Uint8Array; url?: string };
     // U6c: reakcje emoji (RAM-only jak historia); from = "ja" albo nazwa
     // kontaktu; toggle: ta sama emotka od tej samej osoby zdejmuje
     reactions?: { emoji: number; from: string }[];
@@ -307,6 +307,9 @@ type VosAdapter = {
     // + kandydat Opus czysto z WASM (bez MediaRecorder/WebCodecs)
     decodeAudioFile(bytes: Uint8Array): Promise<Int16Array>; // 8 kHz mono
     encodeOpusWebm(pcm8k: Int16Array): Promise<Uint8Array>;
+    // F-4b (audyt W8): teardown przy destroy pluginu — zamyka konteksty
+    // audio i odcinki mikrofonu, ktore inaczej wisialy do konca sesji strony
+    close?(): Promise<void>;
 };
 
 // binaria WASM z base64 bundle'a; strictna wersja b64ToBytes (istnieje
@@ -565,6 +568,15 @@ function createWebVosAdapter(): VosAdapter {
             M._free(pcmPtr);
             M._free(outPtr);
             return muxOpusWebM(packets);
+        },
+        async close() {
+            // F-4b (audyt W8): best-effort teardown przy destroy pluginu;
+            // stop() zwykle zdazy to samo, ale destroy moze przyjsc
+            // w trakcie nagrywania albo po samym odtwarzaniu (playCtx)
+            try { if (recorder && recorder.state !== "inactive") recorder.stop(); } catch { /* ignore */ }
+            if (stream) { for (const t of stream.getTracks()) t.stop(); stream = null; }
+            if (ctx) { await ctx.close().catch(() => undefined); ctx = null; }
+            if (playCtx) { await playCtx.close().catch(() => undefined); playCtx = null; }
         },
     };
 }
@@ -3055,7 +3067,7 @@ function renderHistory(): void {
                 body.textContent = e.text;
                 const img = document.createElement("img");
                 img.className = "arkszept-img-thumb";
-                img.src = ios.createImageUrl(e.image.bytes, e.image.format);
+                img.src = imageUrlFor(e);
                 img.alt = e.text;
                 img.addEventListener("click", (ev) => {
                     ev.stopPropagation();
@@ -3229,9 +3241,14 @@ function sweepExpired(): void {
         const hasTimed = c.history.some((e) => e.expiresAt !== undefined && e.expiresAt !== null);
         if (!hasTimed) continue;
         const before = c.history.length;
-        c.history = c.history.filter(
-            (e) => e.expiresAt === undefined || e.expiresAt === null || e.expiresAt > now
-        );
+        const expired: HistoryEntry[] = [];
+        c.history = c.history.filter((e) => {
+            const dead = e.expiresAt !== undefined && e.expiresAt !== null && e.expiresAt <= now;
+            if (dead) expired.push(e);
+            return !dead;
+        });
+        // F-4c: TTL zabiera wpis — zwalniamy jego blob URL
+        for (const e of expired) revokeImageUrl(e);
         if (c.history.length !== before) {
             c.unseenCount = Math.min(c.unseenCount, c.history.length);
             if (c.name === activeContactName) activeTouched = true;
@@ -3248,7 +3265,8 @@ function sweepExpired(): void {
 
 function appendHistory(contact: Contact, entry: HistoryEntry): void {
     // cap RAM: po przekroczeniu HISTORY_CAP najstarsze wpisy znikaja z popupu
-    pushCapped(contact.history, entry, HISTORY_CAP);
+    // F-4c: ewiccja zwalnia blob URL ewictowanego wpisu (obraz)
+    pushCapped(contact.history, entry, HISTORY_CAP, revokeImageUrl);
     const open = isWindowOpen();
     const isActive = activeContactName !== null && contact.name === activeContactName;
 
@@ -5458,6 +5476,28 @@ async function sendMulticast(host: Contact, m: string): Promise<void> {
 // ---------------------------------------------------------------------------
 
 let vosRecording: { tickTimer: number; stopTimer: number; startedAt: number } | null = null;
+// F-4a (audyt W8): id interwalu sweep + URL podgladu obrazu do teardown
+let sweepTimerId: number | null = null;
+let iosPreviewUrl: string | null = null;
+// bezpiecznik blur (alt-tab nie dostarcza keyupu) — named, zdejmowalny
+function onWindowBlur(): void {
+    if (vosRecording) void finishVosRecording();
+}
+
+// F-4c (audyt W8): URL obrazu pamietany na wpisie (jeden na wpis zamiast
+// nowego co renderHistory) i zwalniany przy ewiccji/TTL/destroy — stary
+// kod tworzyl nowy blob URL przy kazdym renderze i nigdy nie revokowal
+function imageUrlFor(e: HistoryEntry): string {
+    if (!e.image) return "";
+    if (!e.image.url) e.image.url = ios.createImageUrl(e.image.bytes, e.image.format);
+    return e.image.url;
+}
+function revokeImageUrl(e: HistoryEntry): void {
+    if (e.image && e.image.url) {
+        try { URL.revokeObjectURL(e.image.url); } catch { /* jsdom: brak revoke */ }
+        e.image.url = undefined;
+    }
+}
 // W6: diet-Opus (codec_id 6) - suchy kontener zamiast WebM. Pakiety
 // identyczne jak w webm, wiec demux + repack wystarcza; awaria demux
 // (MediaRecorder dal cos dziwnego) = diet null i drabinka normalnie
@@ -6280,7 +6320,9 @@ function renderIosPreview(): void {
 
     const img = document.createElement("img");
     img.className = "arkszept-ios-img";
-    img.src = ios.createImageUrl(iosPreview.encoded, iosPreview.format);
+    // F-4c: jeden URL na sesje podgladu; revoke w iosAbort/send/destroy
+    if (!iosPreviewUrl) iosPreviewUrl = ios.createImageUrl(iosPreview.encoded, iosPreview.format);
+    img.src = iosPreviewUrl;
     img.alt = "Podgląd obrazu po kompresji";
     view.appendChild(img);
 
@@ -6401,9 +6443,14 @@ async function sendIosPreview(): Promise<void> {
         entry.revealed = true;
         entry.expiresAt = Date.now() + ttlSec * 1000;
     }
-    pushCapped(c.history, entry, HISTORY_CAP);
+    // F-4c: ewiccja przez HISTORY_CAP zwalnia blob URL wpisu
+    pushCapped(c.history, entry, HISTORY_CAP, revokeImageUrl);
     c.unseenCount = 0;
     iosPreview = null;
+    if (iosPreviewUrl) {
+        try { URL.revokeObjectURL(iosPreviewUrl); } catch { /* jsdom: brak revoke */ }
+        iosPreviewUrl = null;
+    }
     if (isWindowOpen() && ui) {
         renderHistory();
         scrollHistoryToBottom();
@@ -6425,6 +6472,11 @@ async function sendIosPreview(): Promise<void> {
 // porzucenie podgladu obrazu (przelaczenie rozmowy, inny widok modalny)
 function iosAbort(): void {
     iosPreview = null;
+    // F-4c (audyt W8): URL podgladu obrazu do zwolnienia (byl bez revoke)
+    if (iosPreviewUrl) {
+        try { URL.revokeObjectURL(iosPreviewUrl); } catch { /* jsdom: brak revoke */ }
+        iosPreviewUrl = null;
+    }
 }
 
 // overlay powiekszenia obrazu (15.6 pkt 2): klik miniaturki otwiera,
@@ -6435,7 +6487,8 @@ function iosOpenOverlay(e: HistoryEntry): void {
     const ov = document.createElement("div");
     ov.className = "arkszept-img-overlay";
     const img = document.createElement("img");
-    img.src = ios.createImageUrl(e.image.bytes, e.image.format);
+    // F-4c: ten sam URL co miniatura (jeden na wpis), bez revoke przy zamknieciu
+    img.src = imageUrlFor(e);
     img.alt = e.text;
     ov.appendChild(img);
     ov.addEventListener("click", () => ov.remove());
@@ -6908,9 +6961,9 @@ function buildContent(): HTMLElement {
     // klawisza poza oknem (alt-tab) nie dostarczy keyupu, wiec bez
     // tego nagrywanie pobiegloby do recznego stopu
     window.addEventListener("keyup", onVoiceBindKeyup);
-    window.addEventListener("blur", () => {
-        if (vosRecording) void finishVosRecording();
-    });
+    // F-4a (audyt W8): named handler — anonymous arrow nie dawal sie
+    // zdjac w destroy(), wiec kazdy cykl init/destroy doklejal listener
+    window.addEventListener("blur", onWindowBlur);
     // domysl desktop; ResizeObserver przestawia na zywo (harness: domyslne two)
     root.classList.add("arkszept-two-pane");
     root.dataset.layout = "two";
@@ -7182,7 +7235,9 @@ export async function init(api: PluginApi): Promise<PluginInfo> {
     );
 
     // znikajace wiadomosci (F9): sweep wygaslonych wpisow co 1 s
-    window.setInterval(sweepExpired, 1000);
+    // F-4a (audyt W8): id zapamietane — destroy() musi zatrzymac interwal,
+    // inaczej kazdy restart pluginu dokleja kolejny sweep
+    sweepTimerId = window.setInterval(sweepExpired, 1000);
 
     return {
         name: "arkszept",
@@ -7255,6 +7310,31 @@ export async function destroy(): Promise<void> {
         noticedEchoes.clear();
     } catch {
         // ignore
+    }
+
+    // F-4a/b/c (audyt W8): teardown cyklu zycia — bez tego kazdy restart
+    // pluginu doklejal sweep/listenery, a nagrywanie i blob URL wisiably
+    if (sweepTimerId !== null) {
+        window.clearInterval(sweepTimerId);
+        sweepTimerId = null;
+    }
+    window.removeEventListener("keydown", onRootKeydown, true);
+    window.removeEventListener("keyup", onVoiceBindKeyup);
+    window.removeEventListener("blur", onWindowBlur);
+    if (vosRecording) {
+        window.clearInterval(vosRecording.tickTimer);
+        window.clearTimeout(vosRecording.stopTimer);
+        vosRecording = null;
+        try { await vos.stop(); } catch { /* ignore */ }
+        renderVosRecIndicator();
+    }
+    try { await vos.close?.(); } catch { /* ignore */ }
+    for (const c of contacts.values()) {
+        for (const e of c.history) revokeImageUrl(e);
+    }
+    if (iosPreviewUrl) {
+        try { URL.revokeObjectURL(iosPreviewUrl); } catch { /* ignore */ }
+        iosPreviewUrl = null;
     }
 
     // stan silnika NIE jest kasowany - snapshoty w localStorage pozwalaja
