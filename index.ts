@@ -5719,6 +5719,12 @@ async function sendVosPreview(): Promise<void> {
             if (rc) legsAll.push({ rc, leg: { name, status: "pending" }, codecId: v.codecId });
         }
     }
+    // F-6: odbiorca mogl zniknac ze stanu w trakcie enkodowania (np. usuniety
+    // kontakt) — bez guarda TypeError na pierwszym elemencie pustej listy
+    if (legsAll.length === 0) {
+        setStatus("Odbiorcy niedostępni — wiadomość głosowa nie wysłana", "error");
+        return;
+    }
     const firstBits = bitsByCodec.get(legsAll[0].codecId) as Uint8Array;
     const entry: HistoryEntry = {
         ts: Date.now(),

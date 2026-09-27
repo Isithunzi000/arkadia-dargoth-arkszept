@@ -18,7 +18,9 @@ function vintSize(n) {
     return 8;
 }
 
-function writeVint(out, n) {
+export function writeVint(out, n) {
+    // F-3 (W8 fala C): ebml wymaga rozmiaru >= 1; n <= 0 = uszkodzony element
+    if (n <= 0) throw new Error("writeVint: rozmiar musi być > 0");
     const w = vintSize(n);
     const v = n | (1 << (7 * w)); // marker dlugosci w pierwszym bajcie
     for (let i = w - 1; i >= 0; i--) out.push((v >> (8 * i)) & 0xff); // MSB first

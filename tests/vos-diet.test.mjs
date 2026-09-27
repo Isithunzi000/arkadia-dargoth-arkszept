@@ -136,3 +136,17 @@ test("wire: caps 0x3f akceptowane (bit5 = diet), 0x40 odrzucane", () => {
     assert.equal(f[33], 0x3f);
     assert.throws(() => buildPairOfferFrame(new Uint8Array(32), 0x40));
 });
+
+
+// --- W8 fala C (F-3): writeVint odrzuca niepoprawne rozmiary ---
+test("F-3: writeVint eksportowany, n <= 0 odrzucane", async () => {
+    const { writeVint } = await import("../webm.js");
+    assert.equal(typeof writeVint, "function", "writeVint musi byc eksportowany");
+    assert.throws(() => writeVint([], 0), /rozmiar/, "n = 0 odrzucane");
+    assert.throws(() => writeVint([], -5), /rozmiar/, "n < 0 odrzucane");
+    // poprawne rozmiary nietknięte
+    const out = [];
+    writeVint(out, 1);
+    assert.equal(out.length, 1);
+    assert.equal(out[0], 0x81);
+});

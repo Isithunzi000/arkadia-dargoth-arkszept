@@ -210,3 +210,40 @@ describe("U4c: tor plikowy - downmix/resample/cap", () => {
         assert.equal(r2.pcm.length, short_.length);
     });
 });
+
+
+// --- W8 fala C (F-10): twarde ograniczenie planu do 2 wariantow ---
+describe("W8 fala C (F-10): twardy cap 2 wariantow kodeka", () => {
+    test("pickCodecFn zwracajacy 3 kodeki -> wyjatek zamiast cichego planu", () => {
+        // symulacja regresji drabinki: trzy rozne kodeki per odbiorca
+        const fakePick = ({ peerCaps }) => (peerCaps & 0x02 ? 6 : peerCaps & 0x04 ? 0 : 2);
+        assert.throws(
+            () => planMulticastVariants({
+                durationMs: 2000,
+                captionLen: 0,
+                dietBytes: 1300,
+                recipients: [
+                    { name: "Bob", caps: 0x23 },
+                    { name: "Ewa", caps: 0x25 },
+                    { name: "Cel", caps: 0x21 },
+                ],
+                pickCodecFn: fakePick,
+            }),
+            /warianty kodeka/
+        );
+    });
+
+    test("bez pickCodecFn zachowanie bez zmian (<= 2 warianty)", () => {
+        const r = planMulticastVariants({
+            durationMs: 9000,
+            captionLen: 0,
+            dietBytes: null,
+            recipients: [
+                { name: "Bob", caps: 0x21 },
+                { name: "Ewa", caps: 0x01 },
+                { name: "Cel", caps: 0x09 },
+            ],
+        });
+        assert.ok(r.variants.length <= 2);
+    });
+});

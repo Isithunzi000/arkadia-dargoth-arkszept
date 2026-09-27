@@ -27,4 +27,4 @@ jobs:
           node-version: "24"
 
       - name: Run wire logic tests (node:test)
-        run: node --test tests/wire.test.mjs
+        run: node --test tests/*.test.mjs

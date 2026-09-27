@@ -166,7 +166,7 @@ export function cutVoiceCap(pcm, sampleRate) {
  * @returns {{variants: {codecId: number, names: string[]}[],
  *   skipped: {name: string, reason: string}[]}}
  */
-export function planMulticastVariants({ durationMs, captionLen, dietBytes = null, recipients }) {
+export function planMulticastVariants({ durationMs, captionLen, dietBytes = null, recipients, pickCodecFn = pickCodec }) {
     const skipped = [];
     const byCodec = new Map();
     for (const r of recipients) {
@@ -174,7 +174,7 @@ export function planMulticastVariants({ durationMs, captionLen, dietBytes = null
             skipped.push({ name: r.name, reason: "starsza wersja — brak głosu (VoS)" });
             continue;
         }
-        const codecId = pickCodec({ durationMs, captionLen, dietBytes, peerCaps: r.caps });
+        const codecId = pickCodecFn({ durationMs, captionLen, dietBytes, peerCaps: r.caps });
         if (codecId === null) {
             skipped.push({ name: r.name, reason: "nagranie nie mieści się w budżecie" });
             continue;
@@ -182,6 +182,9 @@ export function planMulticastVariants({ durationMs, captionLen, dietBytes = null
         if (!byCodec.has(codecId)) byCodec.set(codecId, []);
         byCodec.get(codecId).push(r.name);
     }
+    // F-10 (W8 fala C): twardy cap 2 wariantow (decyzja 26) — regresja
+    // drabinki kodekow = wyjatek zamiast cichego planu 3+ wariantow
+    if (byCodec.size > 2) throw new Error("planMulticastVariants: więcej niż 2 warianty kodeka (decyzja 26)");
     const variants = [...byCodec.entries()].map(([codecId, names]) => ({ codecId, names }));
     return { variants, skipped };
 }

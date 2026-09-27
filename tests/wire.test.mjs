@@ -287,3 +287,22 @@ test("noticeTelepathyInvalid: niezgodna wiadomość zignorowana", async () => {
     assert.equal(noticeTelepathyInvalid("Ala"), "Telepatia od Ala: niezgodna wiadomość (zignorowano)");
     assert.equal(noticeTelepathyInvalid("bob"), "Telepatia od bob: niezgodna wiadomość (zignorowano)");
 });
+
+
+// --- W8 fala C: pushCapped onEvict (F-4c) ---
+test("pushCapped: onEvict zglasza ewictowany wpis; wyjatek w onEvict nie psuje", async () => {
+    const { pushCapped, HISTORY_CAP } = await import("../wire.js");
+    const arr = [];
+    const evicted = [];
+    for (let i = 0; i < HISTORY_CAP; i++) {
+        assert.equal(pushCapped(arr, { i }, HISTORY_CAP, (e) => evicted.push(e.i)), 0);
+    }
+    assert.equal(pushCapped(arr, { i: HISTORY_CAP }, HISTORY_CAP, (e) => evicted.push(e.i)), 1);
+    assert.deepEqual(evicted, [0], "ewictowany wpis zglasza callback");
+    assert.equal(arr.length, HISTORY_CAP);
+    assert.equal(arr[0].i, 1, "najstarszy wypadl");
+    // wyjatek w callbacku nie przerywa sweepu historii
+    assert.equal(pushCapped(arr, { i: HISTORY_CAP + 1 }, HISTORY_CAP, () => { throw new Error("boom"); }), 1);
+    assert.equal(arr.length, HISTORY_CAP);
+    assert.equal(arr[arr.length - 1].i, HISTORY_CAP + 1);
+});
