@@ -1355,6 +1355,32 @@ export async function decryptMsg2(kRecv, counter, ctTag, crypt = defaultCrypt) {
         kRecv, nonceFromCounter2(counter), aadFromCounter2(counter), ctTag);
 }
 
+/**
+ * Limit twardego boundu kosztu odtworzenia lancucha po stronie odbiorcy
+ * (ARKSZEPT-v2.md pkt 6.7.6): ponad MAX_SKIP krokow SHA256 — odrzut ramki.
+ */
+export const MAX_SKIP = 4096;
+
+/**
+ * Ratchet symetryczny (ARKSZEPT-v2 pkt 6.7.1): steps-krotne zastosowanie
+ * SHA256 do klucza (k_{n+1} = SHA256(k_n)). Funkcja czysta i bezstanowa —
+ * bez limitu (limit MAX_SKIP egzekwuje Session2.open przed wywolaniem),
+ * bez wiedzy o licznikach. Pierwsza wiadomosc kierunku (licznik 0)
+ * uzywa k_0 = klucza z deriveSessionKeys2 — bit-identycznosc z v1 (6.8.7).
+ * @param {Uint8Array} key 32B klucz biezacy
+ * @param {number} steps >= 0, calkowite; 0 = identycznosc
+ * @param {object} [crypt] adapter krypto (domyslnie WebCrypto)
+ * @returns {Promise<Uint8Array>} klucz steps krokow dalej w lancuchu
+ */
+export async function ratchetForward(key, steps, crypt = defaultCrypt) {
+    if (!Number.isSafeInteger(steps) || steps < 0) {
+        throw new Error("ratchet: liczba krokow musi byc nieujemna liczba calkowita");
+    }
+    let k = key;
+    for (let i = 0; i < steps; i++) k = await crypt.sha256(k);
+    return k;
+}
+
 // ---------------------------------------------------------------------------
 // Sesja MSG v2 (WIRE-v2 pkt. 5.4-5.6, 11): twarde liczniki, zapis przed
 // wysylka, okno grace na stary klucz odbiorczy (RAM, glebokosc 1, 120 s).
@@ -1387,7 +1413,7 @@ export class Session2 {
         this.clearTimeoutFn = opts.clearTimeoutFn || ((id) => clearTimeout(id));
         this.crypt = opts.crypt || defaultCrypt;
         this.graceMs = opts.graceMs ?? GRACE_MS;
-        /** @type {{kRecv: Uint8Array, lastRecv: number, timerId: any} | null} */
+        /** @type {{kRecv: Uint8Array, lastRecv: number, timerId: any, token: object} | null} */
         this.grace = null;
     }
 
@@ -1410,8 +1436,10 @@ export class Session2 {
     }
 
     /**
-     * Zaszyfruj i zbuduj ramke MSG. Licznik inkrementowany i ZAPISANY przed
-     * wyslaniem; awaria zapisu przerywa wysylke i cofa licznik (pkt. 5.4).
+     * Zaszyfruj i zbuduj ramke MSG. Ratchet v2 (ARKSZEPT-v2 pkt 6.7.4):
+     * szyfrowanie kluczem kSend (k_{nextSend}), potem advance klucza
+     * (kSend <- SHA256(kSend)) i licznika, ZAPIS przed wysylka; awaria
+     * zapisu cofa oba pola i przerywa wysylke (reguly 6.4 v1 + 6.8.4 v2).
      * @param {Uint8Array} inner ramka wewnetrzna
      * @returns {Promise<{ok: true, frame: Uint8Array} | {ok: false, reason: string}>}
      */
@@ -1421,18 +1449,28 @@ export class Session2 {
             return { ok: false, reason: "przepelnienie licznika wysylkowego" };
         }
         const counter = this.nextSend;
+        const kSend = this.kSend;
+        const ctTag = await encryptMsg2(kSend, counter, inner, this.crypt);
+        this.kSend = await this.crypt.sha256(kSend);
         this.nextSend = counter + 1;
         if (!this.persist()) {
-            this.nextSend = counter; // nic nie wyslano — licznik wolny do uzycia
+            this.kSend = kSend; // nic nie wyslano — klucz i licznik wolne
+            this.nextSend = counter;
             return { ok: false, reason: "awaria zapisu stanu — wysylka przerwana" };
         }
-        const ctTag = await encryptMsg2(this.kSend, counter, inner, this.crypt);
         return { ok: true, frame: buildMsgFrame(counter, ctTag) };
     }
 
     /**
-     * Odszyfruj ramke MSG: najpierw klucz biezacy, przy zlym tagu — grace
-     * (z wlasnym licznikiem, pkt. 5.6). Akceptacja tylko counter > lastRecv.
+     * Odszyfruj ramke MSG z ratchetem v2 (ARKSZEPT-v2 pkt 6.7.5): dup
+     * wylacznie po liczniku (counter <= lastRecv → dup, bez deszyfracji,
+     * regula 6.8.3); luka steps = counter - max(lastRecv, 0) nadrobiona
+     * ratchetForward, ponad MAX_SKIP → badtag (6.7.6); klucz kRecv trzyma
+     * klucz ostatnio zaakceptowanego licznika (dla lastRecv = -1: k_0),
+     * wiec dla lastRecv >= 0 kroki = counter - lastRecv, a na starcie
+     * lancucha = counter. Commit stanu wylacznie po zweryfikowanym tagu
+     * (6.8.5). Przy zlym tagu — grace z wlasna koncowka lancucha (6.7.7),
+     * wind forward RAM-only, bez zapisu.
      * @param {Uint8Array} frameBytes
      * @returns {Promise<{kind: "ok", inner: Uint8Array, counter: number, via?: "grace"}
      *   | {kind: "dup"} | {kind: "badtag"} | {kind: "badframe"}>}
@@ -1443,19 +1481,28 @@ export class Session2 {
         if (frame.type !== "msg") return { kind: "badframe" };
 
         if (this.kRecv) {
-            const pt = await decryptMsg2(this.kRecv, frame.counter, frame.ctTag, this.crypt);
+            if (frame.counter <= this.lastRecv) return { kind: "dup" };
+            const steps = frame.counter - Math.max(this.lastRecv, 0);
+            if (steps > MAX_SKIP) return { kind: "badtag" };
+            const candidate = await ratchetForward(this.kRecv, steps, this.crypt);
+            const pt = await decryptMsg2(candidate, frame.counter, frame.ctTag, this.crypt);
             if (pt !== null) {
-                if (frame.counter <= this.lastRecv) return { kind: "dup" };
+                this.kRecv = candidate;
                 this.lastRecv = frame.counter;
-                this.persist(); // recv_counter po akceptacji (pkt. 11)
+                this.persist(); // stan po akceptacji (pkt. 11)
                 return { kind: "ok", inner: pt, counter: frame.counter };
             }
         }
         if (this.grace) {
-            const pt = await decryptMsg2(this.grace.kRecv, frame.counter, frame.ctTag, this.crypt);
+            if (frame.counter <= this.grace.lastRecv) return { kind: "dup" };
+            const steps = frame.counter - Math.max(this.grace.lastRecv, 0);
+            if (steps > MAX_SKIP) return { kind: "badtag" };
+            const candidate = await ratchetForward(this.grace.kRecv, steps, this.crypt);
+            const pt = await decryptMsg2(candidate, frame.counter, frame.ctTag, this.crypt);
             if (pt !== null) {
-                if (frame.counter <= this.grace.lastRecv) return { kind: "dup" };
-                this.grace.lastRecv = frame.counter; // grace RAM-only, bez zapisu
+                // grace RAM-only: wind forward koncowki lancucha, bez zapisu
+                this.grace.kRecv = candidate;
+                this.grace.lastRecv = frame.counter;
                 return { kind: "ok", inner: pt, counter: frame.counter, via: "grace" };
             }
         }
@@ -1468,10 +1515,13 @@ export class Session2 {
         if (this.grace) this.clearTimeoutFn(this.grace.timerId); // glebokosc 1
         const kRecv = this.kRecv;
         const lastRecv = this.lastRecv;
+        // token zamiast porownania kRecv: wind forward (6.7.7) podmienia
+        // koncowke lancucha, ale okno grace zyje nadal do konca graceMs
+        const token = {};
         const timerId = this.setTimeoutFn(() => {
-            if (this.grace && this.grace.kRecv === kRecv) this.grace = null;
+            if (this.grace && this.grace.token === token) this.grace = null;
         }, this.graceMs);
-        this.grace = { kRecv, lastRecv, timerId };
+        this.grace = { kRecv, lastRecv, timerId, token };
     }
 
     /**

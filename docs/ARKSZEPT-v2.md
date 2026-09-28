@@ -45,10 +45,15 @@ dokładnie jak w v1 (pkt 6.7.2).
 5. **Odbiorca (open).** `licznik ≤ lastRecv` → **dup, bez
    deszyfracji** (klasyfikacja wyłącznie po liczniku — reguła twarda,
    inaczej niż w v1, gdzie dup wykrywano po sukcesie deszyfracji).
-   `licznik − lastRecv > MAX_SKIP` → odrzut (badtag). W przeciwnym
-   razie kandydat = `SHA256^(licznik − lastRecv)(kRecv)`; deszyfruj
-   kandydatem; sukces → `kRecv ← kandydat`, `lastRecv ← licznik`,
-   PERSIST; porażka → badtag bez zmiany stanu.
+   Klucz `kRecv` trzyma klucz **ostatnio zaakceptowanego** licznika
+   (po akceptacji `c`: `kRecv = k_c`; dla `lastRecv = −1` jest to
+   `k_0` licznika 0). Liczba kroków odtworzenia:
+   `steps = licznik − max(lastRecv, 0)` (na starcie łańcucha, gdy
+   jeszcze nic nie zaakceptowano: `steps = licznik`).
+   `steps > MAX_SKIP` → odrzut (badtag). W przeciwnym razie kandydat =
+   `SHA256^steps(kRecv)`; deszyfruj kandydatem; sukces →
+   `kRecv ← kandydat`, `lastRecv ← licznik`, PERSIST; porażka → badtag
+   bez zmiany stanu.
 6. **MAX_SKIP = 4096.** Licznik jest jawny w ramce, więc koszt
    nadrobienia luki jest ograniczony z góry i ponosi go wyłącznie
    odbiorca jednym wywołaniem ratchetForward; ponad limit — odrzut.
@@ -77,7 +82,8 @@ dokładnie jak w v1 (pkt 6.7.2).
 
 1. Ratchet obowiązkowy i bezwarunkowy — zero negocjacji, zero
    fallbacku do v1.
-2. `MAX_SKIP = 4096` — luka ponad limit = odrzut (badtag), nigdy
+2. `MAX_SKIP = 4096` — liczba kroków odtworzenia
+   (`licznik − max(lastRecv, 0)`) ponad limit = odrzut (badtag), nigdy
    próba odtworzenia dłuższego łańcucha.
 3. Dup klasyfikowany wyłącznie po liczniku (`licznik ≤ lastRecv` →
    dup, bez deszyfracji).

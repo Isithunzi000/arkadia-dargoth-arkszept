@@ -94,14 +94,26 @@ Wymagane prymitywy (wszystkie wywołania **wyłącznie wewnątrz wire.js**):
 | Prymityw | Miejsce | Wywołania |
 |---|---|---|
 | HMAC-SHA256 | wire.js:1152–1156 | hkdf (1204–1237) |
-| AES-256-GCM seal/open | wire.js:1338–1352 | maszyna: 1429, 1446, 1455 |
-| SHA-256 | wire.js:1191 | pula entropii: 1861, 1879 |
-| HKDF-SHA256 | wire.js:1204–1237 | `deriveSessionKeys2` (1244–1259; wywołania 1642, 1657, 1682) |
+| AES-256-GCM seal/open | wire.js:1338–1360 | sesja: 1453, 1488, 1501 |
+| SHA-256 | wire.js:1191 | pula entropii: 1911, 1929; **ratchet: 1454, 1487, 1500** |
+| HKDF-SHA256 | wire.js:1204–1237 | `deriveSessionKeys2` (1244–1259; wywołania 1692, 1707, 1732) |
 
 Poza tym rdzeń jest czysty: X25519 (RFC 7748) zaimplementowane ręcznie
 w JS (wire.js:482, 644, 658–660), SAS z odcisku (wire.js:1287).
 
-Adapter krypto (v3.8.3): `createWebCryptoCrypt` (wire.js:1145–1197) to
+**Ratchet v2 (3.9.0, ARKSZEPT-v2.md):** `ratchetForward` (wire.js:1375)
+to czysta pętla `SHA256` po kluczu — w porcie Lua jedna funkcja obok
+`sha256.lua`; stała `MAX_SKIP = 4096` (wire.js:1362). Cała logika
+łańcucha siedzi w `Session2.seal/open` (1446, 1478): `kSend = klucz
+licznika nextSend`, `kRecv = klucz ostatnio zaakceptowanego licznika`
+(dla `lastRecv = −1`: `k_0`), kroki odtworzenia
+`steps = licznik − max(lastRecv, 0)`. Snapshot storage bez zmian —
+portujący nie rusza serializacji. Grace trzyma końcówk łańcucha
+`{kRecv, lastRecv}` i wije się naprzód w RAM (wind forward, token
+wygaszania zamiast porównania klucza, demoteRecvToGrace 1513).
+
+Adapter krypto (v3.8.3; 3.9.0 bez zmian interfejsu — ratchet używa
+istniejącego `sha256`): `createWebCryptoCrypt` (wire.js:1145–1197) to
 jedyny punkt dotykający `crypto.subtle`; wstrzyknięcie własnego adaptera
 przez `opts.crypt` w `Session2`/`ContactMachine2`/`EntropyPool2` albo
 globalnie przez `setDefaultCrypt` (wire.js:1136). Port na Mudlet podmienia
