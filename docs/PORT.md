@@ -1,7 +1,7 @@
 # PORT — mapa powierzchni portowej ArkSzept
 
 Wersja dokumentu: 1.0 (2026-09-28)
-Stan kodu: plugin v3.8.2 (HEAD `40f3cd83`) — wszystkie odwołania `plik:linia`
+Stan kodu: plugin v3.8.3 (HEAD `7e615e89`) — wszystkie odwołania `plik:linia`
 zweryfikowane względem tego drzewa.
 Cel: kompletna lista zależności platformowych potrzebna do portu pluginu
 na inny klient (docelowo Mudlet), z podziałem na trzy klasy:
@@ -74,14 +74,14 @@ ciała funkcji i stałe kluczy:
   (ios.js:11, 6171–6181).
 
 Uwaga: maszyna i pula entropii przyjmują `persist`/`snapshot` jako
-wstrzykiwane funkcje (konstruktor `ContactMachine2`, wire.js:1454–1469;
+wstrzykiwane funkcje (konstruktor `ContactMachine2`, wire.js:1523–1543;
 `EntropyPool2`, index.ts:7176–7180) — stan protokołu nie jest zależny
 od localStorage.
 
 ## 5. Timery
 
 - Silnik: `setTimeoutFn` / `clearTimeoutFn` wstrzykiwane do maszyny
-  (wire.js:1467–1468), domyślnie globalne `setTimeout`/`clearTimeout`.
+  (wire.js:1538–1539), domyślnie globalne `setTimeout`/`clearTimeout`.
 - UI: `window.setTimeout` — 10 miejsc w index.ts (cooldowny IoS, TTL
   wiadomości, odpytki sesji).
 
@@ -93,13 +93,19 @@ Wymagane prymitywy (wszystkie wywołania **wyłącznie wewnątrz wire.js**):
 
 | Prymityw | Miejsce | Wywołania |
 |---|---|---|
-| HMAC-SHA256 | wire.js:1124–1134 | hkdf (1136–1183) |
-| AES-256-GCM seal/open | wire.js:1267–1300 | maszyna: 1363, 1380, 1389 |
-| SHA-256 | wire.js:1750–1751 | pula entropii: 1792, 1810 |
-| HKDF-SHA256 | wire.js:1136–1183 | `deriveSessionKeys2` (1174–1189; wywołania 1572, 1587, 1612) |
+| HMAC-SHA256 | wire.js:1152–1156 | hkdf (1204–1237) |
+| AES-256-GCM seal/open | wire.js:1338–1352 | maszyna: 1429, 1446, 1455 |
+| SHA-256 | wire.js:1191 | pula entropii: 1861, 1879 |
+| HKDF-SHA256 | wire.js:1204–1237 | `deriveSessionKeys2` (1244–1259; wywołania 1642, 1657, 1682) |
 
 Poza tym rdzeń jest czysty: X25519 (RFC 7748) zaimplementowane ręcznie
-w JS (wire.js:482, 639–654), SAS z odcisku (wire.js:1217).
+w JS (wire.js:482, 644, 658–660), SAS z odcisku (wire.js:1287).
+
+Adapter krypto (v3.8.3): `createWebCryptoCrypt` (wire.js:1145–1197) to
+jedyny punkt dotykający `crypto.subtle`; wstrzyknięcie własnego adaptera
+przez `opts.crypt` w `Session2`/`ContactMachine2`/`EntropyPool2` albo
+globalnie przez `setDefaultCrypt` (wire.js:1136). Port na Mudlet podmienia
+tylko ten adapter — logika HKDF, ramki i maszyny bez zmian.
 
 Entropia: `randomBytesCsprng` (index.ts:821–830) — `crypto.getRandomValues`
 z zapasową parą kluczy z puli (`makeKeygen2`, index.ts:7180, 832–833).
@@ -107,7 +113,7 @@ z zapasową parą kluczy z puli (`makeKeygen2`, index.ts:7180, 832–833).
 Referencja czysto-Lua: `docs/f0-spike/x25519.lua` w repo testów
 (arkadia-dargoth-testy), zweryfikowana na wektorach (WIRE-v2.md:155).
 
-## 7. Caps — bajt możliwości (0x00–0x3F, wire.js:680–706)
+## 7. Caps — bajt możliwości (0x00–0x3F, wire.js:681–717)
 
 | Bit | Wartość | Znaczenie | Miejsce |
 |---|---|---|---|
@@ -119,7 +125,7 @@ Referencja czysto-Lua: `docs/f0-spike/x25519.lua` w repo testów
 | 5 | 0x20 | VoS-Opus-diet | index.ts:147, vos.js:81–95 |
 
 Własny bajt: `OUR_CAPS = 0x37` (index.ts:151, przekazanie do maszyny
-index.ts:1820). Bity 6–7 niedostępne (walidacja wire.js:680–681).
+index.ts:1820). Bity 6–7 niedostępne (walidacja wire.js:681).
 Klient bez dekodera (Mudlet) deklaruje caps bez bitów 0/1/2 — protokół
 degraduje się czysto (nadawca pomija głos z powodem, wysyła WebP).
 

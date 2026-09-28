@@ -1113,28 +1113,96 @@ export function matchHeader2(rawText) {
 }
 
 // ---------------------------------------------------------------------------
-// Krypto sesji v2: HKDF-SHA256 (RFC 5869) na WebCrypto HMAC + AES-256-GCM
-// (WIRE-v2 pkt. 5, 8). Async, bo WebCrypto jest async.
+// Krypto sesji v2: HKDF-SHA256 (RFC 5869) na HMAC + AES-256-GCM
+// (WIRE-v2 pkt. 5, 8). Async, bo domyslny adapter (WebCrypto) jest async.
+// Prymitywy za wspolnym interfejsem `crypt` - seam pod platformy bez
+// WebCrypto: opts.crypt w maszynie / sesji / puli albo setDefaultCrypt()
+// dla funkcji eksportowanych. Bez wstrzykniecia dziala domyslny adapter
+// WebCrypto (zachowanie bajt-w-bajt zgodne z kodem sprzed seamu).
 // ---------------------------------------------------------------------------
 
 function strBytes(s) {
     return new TextEncoder().encode(s);
 }
 
-async function hmacSha256(keyBytes, data) {
-    const key = await crypto.subtle.importKey(
-        "raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-    return new Uint8Array(await crypto.subtle.sign("HMAC", key, data));
+let defaultCrypt = createWebCryptoCrypt();
+
+/**
+ * Podmiana domyslnej implementacji krypto dla funkcji eksportowanych
+ * (wywolywanych bez jawnego opts.crypt). Uzywac tylko w testach/alternatywnych
+ * srodowiskach; instancje (maszyna/sesja/pula) preferuja opts.crypt.
+ * @param {object} crypt {hmacSha256, aesGcmEncrypt, aesGcmDecrypt, sha256}
+ */
+export function setDefaultCrypt(crypt) {
+    defaultCrypt = crypt;
+}
+
+/**
+ * Domyslny adapter krypto: WebCrypto. Sekwencje crypto.subtle identyczne
+ * z kodem sprzed wprowadzenia seamu - zero zmian zachowania na www.
+ * @returns {object}
+ */
+export function createWebCryptoCrypt() {
+    return {
+        /**
+         * @param {Uint8Array} keyBytes
+         * @param {Uint8Array} data
+         * @returns {Promise<Uint8Array>} 32B HMAC-SHA256
+         */
+        async hmacSha256(keyBytes, data) {
+            const key = await crypto.subtle.importKey(
+                "raw", keyBytes, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+            return new Uint8Array(await crypto.subtle.sign("HMAC", key, data));
+        },
+        /**
+         * @param {Uint8Array} rawKey 32B klucz AES-256
+         * @param {Uint8Array} iv 12B nonce GCM
+         * @param {Uint8Array} aad dodatkowe dane uwierzytelniane
+         * @param {Uint8Array} plaintext
+         * @returns {Promise<Uint8Array>} ct || tag(16B) jak w ramce
+         */
+        async aesGcmEncrypt(rawKey, iv, aad, plaintext) {
+            const key = await crypto.subtle.importKey("raw", rawKey, { name: "AES-GCM" }, false, ["encrypt"]);
+            const ct = await crypto.subtle.encrypt(
+                { name: "AES-GCM", iv, additionalData: aad }, key, plaintext);
+            return new Uint8Array(ct); // WebCrypto dokleja tag na koncu
+        },
+        /**
+         * @param {Uint8Array} rawKey 32B klucz AES-256
+         * @param {Uint8Array} iv 12B nonce GCM
+         * @param {Uint8Array} aad dodatkowe dane uwierzytelniane
+         * @param {Uint8Array} ctTag ct || tag(16B)
+         * @returns {Promise<Uint8Array|null>} plaintext albo null przy zlym tagu
+         */
+        async aesGcmDecrypt(rawKey, iv, aad, ctTag) {
+            try {
+                const key = await crypto.subtle.importKey("raw", rawKey, { name: "AES-GCM" }, false, ["decrypt"]);
+                const pt = await crypto.subtle.decrypt(
+                    { name: "AES-GCM", iv, additionalData: aad }, key, ctTag);
+                return new Uint8Array(pt);
+            } catch {
+                return null; // OperationError = nieudana weryfikacja GCM
+            }
+        },
+        /**
+         * @param {Uint8Array} bytes
+         * @returns {Promise<Uint8Array>} 32B SHA-256
+         */
+        async sha256(bytes) {
+            return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+        },
+    };
 }
 
 /**
  * HKDF-Extract(salt, ikm) = HMAC-SHA256(salt, ikm) — RFC 5869 pkt. 2.2.
  * @param {Uint8Array} salt
  * @param {Uint8Array} ikm
+ * @param {object} [crypt] adapter krypto (domyslnie WebCrypto)
  * @returns {Promise<Uint8Array>} PRK (32B)
  */
-export async function hkdfExtract2(salt, ikm) {
-    return hmacSha256(salt, ikm);
+export async function hkdfExtract2(salt, ikm, crypt = defaultCrypt) {
+    return crypt.hmacSha256(salt, ikm);
 }
 
 /**
@@ -1142,9 +1210,10 @@ export async function hkdfExtract2(salt, ikm) {
  * @param {Uint8Array} prk 32 bajty
  * @param {Uint8Array} info
  * @param {number} length 1..8160 (255 blokow SHA-256)
+ * @param {object} [crypt] adapter krypto (domyslnie WebCrypto)
  * @returns {Promise<Uint8Array>}
  */
-export async function hkdfExpand2(prk, info, length) {
+export async function hkdfExpand2(prk, info, length, crypt = defaultCrypt) {
     if (!Number.isInteger(length) || length < 1 || length > 255 * 32) {
         throw new Error("HKDF-Expand: dlugosc musi byc w zakresie 1..8160 (255 blokow)");
     }
@@ -1156,7 +1225,7 @@ export async function hkdfExpand2(prk, info, length) {
         input.set(t, 0);
         input.set(info, t.length);
         input[t.length + info.length] = i;
-        t = await hmacSha256(prk, input);
+        t = await crypt.hmacSha256(prk, input);
         out.set(t.subarray(0, Math.min(32, length - offset)), offset);
         offset += 32;
     }
@@ -1169,18 +1238,19 @@ export async function hkdfExpand2(prk, info, length) {
  * @param {Uint8Array} privOwn 32B
  * @param {Uint8Array} pubOwn 32B
  * @param {Uint8Array} pubPeer 32B
+ * @param {object} [crypt] adapter krypto (domyslnie WebCrypto)
  * @returns {Promise<{role: "lo"|"hi", kSend: Uint8Array, kRecv: Uint8Array, fp8: Uint8Array}>}
  */
-export async function deriveSessionKeys2(privOwn, pubOwn, pubPeer) {
+export async function deriveSessionKeys2(privOwn, pubOwn, pubPeer, crypt = defaultCrypt) {
     const shared = x25519(privOwn, pubPeer);
     const loFirst = compareBytes(pubOwn, pubPeer) < 0;
     const pubLO = loFirst ? pubOwn : pubPeer;
     const pubHI = loFirst ? pubPeer : pubOwn;
     const ctx = concatBytes(strBytes("AS2"), pubLO, pubHI);
-    const prk = await hkdfExtract2(new Uint8Array(32), shared); // sol = 32 zera
-    const kLO2HI = await hkdfExpand2(prk, concatBytes(ctx, strBytes("lo2hi")), 32);
-    const kHI2LO = await hkdfExpand2(prk, concatBytes(ctx, strBytes("hi2lo")), 32);
-    const fp8 = await hkdfExpand2(prk, concatBytes(ctx, strBytes("verify")), 8);
+    const prk = await hkdfExtract2(new Uint8Array(32), shared, crypt); // sol = 32 zera
+    const kLO2HI = await hkdfExpand2(prk, concatBytes(ctx, strBytes("lo2hi")), 32, crypt);
+    const kHI2LO = await hkdfExpand2(prk, concatBytes(ctx, strBytes("hi2lo")), 32, crypt);
+    const fp8 = await hkdfExpand2(prk, concatBytes(ctx, strBytes("verify")), 8, crypt);
     return {
         role: loFirst ? "lo" : "hi",
         kSend: loFirst ? kLO2HI : kHI2LO,
@@ -1262,14 +1332,13 @@ export function aadFromCounter2(counter) {
  * @param {Uint8Array} kSend 32B
  * @param {number} counter
  * @param {Uint8Array} inner ramka wewnetrzna (plaintext)
+ * @param {object} [crypt] adapter krypto (domyslnie WebCrypto)
  * @returns {Promise<Uint8Array>}
  */
-export async function encryptMsg2(kSend, counter, inner) {
-    const key = await crypto.subtle.importKey("raw", kSend, { name: "AES-GCM" }, false, ["encrypt"]);
-    const ct = await crypto.subtle.encrypt(
-        { name: "AES-GCM", iv: nonceFromCounter2(counter), additionalData: aadFromCounter2(counter) },
-        key, inner);
-    return new Uint8Array(ct); // WebCrypto dokleja tag na koncu — zgodnie z ramka
+export async function encryptMsg2(kSend, counter, inner, crypt = defaultCrypt) {
+    // adapter dostaje surowe prymitywy; logika nonce/AAD zostaje w rdzeniu
+    return crypt.aesGcmEncrypt(
+        kSend, nonceFromCounter2(counter), aadFromCounter2(counter), inner);
 }
 
 /**
@@ -1278,18 +1347,12 @@ export async function encryptMsg2(kSend, counter, inner) {
  * @param {Uint8Array} kRecv 32B
  * @param {number} counter
  * @param {Uint8Array} ctTag ct || tag(16B)
+ * @param {object} [crypt] adapter krypto (domyslnie WebCrypto)
  * @returns {Promise<Uint8Array|null>}
  */
-export async function decryptMsg2(kRecv, counter, ctTag) {
-    try {
-        const key = await crypto.subtle.importKey("raw", kRecv, { name: "AES-GCM" }, false, ["decrypt"]);
-        const pt = await crypto.subtle.decrypt(
-            { name: "AES-GCM", iv: nonceFromCounter2(counter), additionalData: aadFromCounter2(counter) },
-            key, ctTag);
-        return new Uint8Array(pt);
-    } catch {
-        return null; // OperationError = nieudana weryfikacja GCM
-    }
+export async function decryptMsg2(kRecv, counter, ctTag, crypt = defaultCrypt) {
+    return crypt.aesGcmDecrypt(
+        kRecv, nonceFromCounter2(counter), aadFromCounter2(counter), ctTag);
 }
 
 // ---------------------------------------------------------------------------
@@ -1311,6 +1374,8 @@ export class Session2 {
      * @param {(cb: () => void, ms: number) => any} [opts.setTimeoutFn]
      * @param {(id: any) => void} [opts.clearTimeoutFn]
      * @param {number} [opts.graceMs] dlugosc okna grace (testy)
+     * @param {object} [opts.crypt] adapter krypto {hmacSha256, aesGcmEncrypt,
+     *   aesGcmDecrypt, sha256} — domyslnie WebCrypto
      */
     constructor(opts) {
         this.kSend = opts.kSend || null;
@@ -1320,6 +1385,7 @@ export class Session2 {
         this.persistFn = opts.persist;
         this.setTimeoutFn = opts.setTimeoutFn || ((cb, ms) => setTimeout(cb, ms));
         this.clearTimeoutFn = opts.clearTimeoutFn || ((id) => clearTimeout(id));
+        this.crypt = opts.crypt || defaultCrypt;
         this.graceMs = opts.graceMs ?? GRACE_MS;
         /** @type {{kRecv: Uint8Array, lastRecv: number, timerId: any} | null} */
         this.grace = null;
@@ -1360,7 +1426,7 @@ export class Session2 {
             this.nextSend = counter; // nic nie wyslano — licznik wolny do uzycia
             return { ok: false, reason: "awaria zapisu stanu — wysylka przerwana" };
         }
-        const ctTag = await encryptMsg2(this.kSend, counter, inner);
+        const ctTag = await encryptMsg2(this.kSend, counter, inner, this.crypt);
         return { ok: true, frame: buildMsgFrame(counter, ctTag) };
     }
 
@@ -1377,7 +1443,7 @@ export class Session2 {
         if (frame.type !== "msg") return { kind: "badframe" };
 
         if (this.kRecv) {
-            const pt = await decryptMsg2(this.kRecv, frame.counter, frame.ctTag);
+            const pt = await decryptMsg2(this.kRecv, frame.counter, frame.ctTag, this.crypt);
             if (pt !== null) {
                 if (frame.counter <= this.lastRecv) return { kind: "dup" };
                 this.lastRecv = frame.counter;
@@ -1386,7 +1452,7 @@ export class Session2 {
             }
         }
         if (this.grace) {
-            const pt = await decryptMsg2(this.grace.kRecv, frame.counter, frame.ctTag);
+            const pt = await decryptMsg2(this.grace.kRecv, frame.counter, frame.ctTag, this.crypt);
             if (pt !== null) {
                 if (frame.counter <= this.grace.lastRecv) return { kind: "dup" };
                 this.grace.lastRecv = frame.counter; // grace RAM-only, bez zapisu
@@ -1463,12 +1529,15 @@ export class ContactMachine2 {
      * @param {(id: any) => void} [opts.clearTimeoutFn]
      * @param {object} [opts.snapshot] stan z persist (restart)
      * @param {number} [opts.caps] wlasny bajt mozliwosci (ArkSzept v1 pkt. 5)
+     * @param {object} [opts.crypt] adapter krypto {hmacSha256, aesGcmEncrypt,
+     *   aesGcmDecrypt, sha256} — domyslnie WebCrypto (seam pod porty)
      */
     constructor(opts) {
         this.generateKeyPair = opts.generateKeyPair;
         this.persistFn = opts.persist;
         this.setTimeoutFn = opts.setTimeoutFn || ((cb, ms) => setTimeout(cb, ms));
         this.clearTimeoutFn = opts.clearTimeoutFn || ((id) => clearTimeout(id));
+        this.crypt = opts.crypt || defaultCrypt;
         // v3: wlasne caps osadzane w ramkach PAIR_*, caps peera zapamietane
         // z oferty/akceptacji (persist w snapshocie)
         this.caps = opts.caps ?? 0;
@@ -1492,6 +1561,7 @@ export class ContactMachine2 {
             persist: () => this.persist(),
             setTimeoutFn: this.setTimeoutFn,
             clearTimeoutFn: this.clearTimeoutFn,
+            crypt: this.crypt,
         });
     }
 
@@ -1569,7 +1639,7 @@ export class ContactMachine2 {
             }
             // HI akceptuje skrzyzowana oferte pubem z wlasnej oferty
             this.pending.pop();
-            const keys = await deriveSessionKeys2(own.priv, own.pub, this.incoming);
+            const keys = await deriveSessionKeys2(own.priv, own.pub, this.incoming, this.crypt);
             const frame = buildPairAcceptFrame(own.pub, this.incoming.slice(0, 8), this.caps);
             this.session.rekey(keys.kSend, keys.kRecv);
             this.fp8 = keys.fp8;
@@ -1584,7 +1654,7 @@ export class ContactMachine2 {
         if (bytesEqual(kp.pub, this.incoming)) {
             return { ok: false, reason: "self-pair zakazany" }; // zero ramki
         }
-        const keys = await deriveSessionKeys2(kp.priv, kp.pub, this.incoming);
+        const keys = await deriveSessionKeys2(kp.priv, kp.pub, this.incoming, this.crypt);
         const frame = buildPairAcceptFrame(kp.pub, this.incoming.slice(0, 8), this.caps);
         this.session.rekey(keys.kSend, keys.kRecv); // w P: re-pair; w N: swieza sesja
         this.fp8 = keys.fp8;
@@ -1609,7 +1679,7 @@ export class ContactMachine2 {
         if (bytesEqual(offer.pub, pub)) return { kind: "ignored" }; // self-pair
         this.pending.splice(idx, 1);
         this.peerCaps = caps; // v3: mozliwosci peera z ramki akceptacji
-        const keys = await deriveSessionKeys2(offer.priv, offer.pub, pub);
+        const keys = await deriveSessionKeys2(offer.priv, offer.pub, pub, this.crypt);
         const wasRepaired = this.state === "sparowany";
         this.session.rekey(keys.kSend, keys.kRecv);
         this.fp8 = keys.fp8;
@@ -1747,10 +1817,6 @@ export class ContactMachine2 {
 /** Minimalna liczba niezaleznych zdarzen czasowych przed pierwszym poborem. */
 export const ENTROPY_MIN_EVENTS = 64;
 
-async function sha256(bytes) {
-    return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-}
-
 /**
  * Pula entropii (fallback): addytywna, niedestrukcyjna.
  * Zdarzenie: pula = SHA-256(pula || skladnik). Pobor: SHA-256(pula ||
@@ -1762,6 +1828,8 @@ export class EntropyPool2 {
      * @param {object} opts
      * @param {(snapshot: object) => boolean} opts.persist
      * @param {object} [opts.snapshot] stan z persist (restart)
+     * @param {object} [opts.crypt] adapter krypto (uzywa sha256);
+     *   domyslnie WebCrypto
      */
     constructor(opts) {
         const snap = opts.snapshot;
@@ -1769,6 +1837,7 @@ export class EntropyPool2 {
         this.events = snap ? snap.events : 0;
         this.draws = snap ? snap.draws : 0;
         this.persistFn = opts.persist;
+        this.crypt = opts.crypt || defaultCrypt;
     }
 
     canDraw() {
@@ -1789,7 +1858,7 @@ export class EntropyPool2 {
      * @param {Uint8Array} ingredient
      */
     async addEvent(ingredient) {
-        this.pool = await sha256(concatBytes(this.pool, ingredient));
+        this.pool = await this.crypt.sha256(concatBytes(this.pool, ingredient));
         this.events++;
         this.persist();
     }
@@ -1807,7 +1876,7 @@ export class EntropyPool2 {
             num[i] = v % 256;
             v = Math.floor(v / 256);
         }
-        const out = await sha256(concatBytes(this.pool, num));
+        const out = await this.crypt.sha256(concatBytes(this.pool, num));
         this.persist();
         return out;
     }
