@@ -1,8 +1,11 @@
 # PORT — mapa powierzchni portowej ArkSzept
 
-Wersja dokumentu: 1.0 (2026-09-28)
-Stan kodu: plugin v3.8.3 (HEAD `7e615e89`) — wszystkie odwołania `plik:linia`
-zweryfikowane względem tego drzewa.
+Wersja dokumentu: 1.1 (2026-09-28)
+Stan kodu: plugin v3.9.0 (kod fali W2, `a3ee207`) — wszystkie odwołania
+`plik:linia` zweryfikowane względem tego drzewa. Fala A1 (2026-09-28)
+dotknęła wyłącznie dokumentacji i artefaktu `dist/arkszept.zip`
+(bajtowo zgodnego z assetem release v3.9.0), nie zmieniła numeracji
+linii kodu.
 Cel: kompletna lista zależności platformowych potrzebna do portu pluginu
 na inny klient (docelowo Mudlet), z podziałem na trzy klasy:
 **PRZENOŚNE** (logika czysta, przenosi się niemal 1:1),
@@ -74,14 +77,14 @@ ciała funkcji i stałe kluczy:
   (ios.js:11, 6171–6181).
 
 Uwaga: maszyna i pula entropii przyjmują `persist`/`snapshot` jako
-wstrzykiwane funkcje (konstruktor `ContactMachine2`, wire.js:1523–1543;
+wstrzykiwane funkcje (konstruktor `ContactMachine2`, wire.js:1585–1611;
 `EntropyPool2`, index.ts:7176–7180) — stan protokołu nie jest zależny
 od localStorage.
 
 ## 5. Timery
 
 - Silnik: `setTimeoutFn` / `clearTimeoutFn` wstrzykiwane do maszyny
-  (wire.js:1538–1539), domyślnie globalne `setTimeout`/`clearTimeout`.
+  (wire.js:1588–1589), domyślnie globalne `setTimeout`/`clearTimeout`.
 - UI: `window.setTimeout` — 10 miejsc w index.ts (cooldowny IoS, TTL
   wiadomości, odpytki sesji).
 

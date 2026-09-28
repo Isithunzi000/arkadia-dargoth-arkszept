@@ -82,7 +82,7 @@ class TestArkSzeptV2Ratchet(unittest.TestCase):
         first = self.t.splitlines()[0]
         self.assertIn("ArkSzept v2", first)
         head = "\n".join(self.t.splitlines()[:8])
-        self.assertIn("Wersja dokumentu: 1.0", head)
+        self.assertIn("Wersja dokumentu: 1.1", head)
         self.assertIn("Status: normatywny", head)
         self.assertIn("Stan implementacji", head, "brak jawnego stanu implementacji")
         self.assertIn("3.9.0", head, "stan musi wskazywac wersje docelowa 3.9.0")

@@ -1,16 +1,20 @@
 # ArkSzept v2 — ratchet symetryczny (PFS per wiadomość)
 
-Wersja dokumentu: 1.0 (2026-09-28)
+Wersja dokumentu: 1.1 (2026-09-28)
 Status: normatywny — zatwierdzony 2026-09-28 (decyzja ownera: zero
 kompatybilności wstecznej, ratchet twardo obowiązkowy).
 
-**Stan implementacji (2026-09-28):** spec zatwierdzony, spięty pinem
-w `tests/test_docs_audit.py`. Implementacja: fala W2 (plugin 3.9.0)
-— `ratchetForward` + Session2.seal/open w wire.js; wektory ratcheta
-w Lua (mirror `arkadia-dargoth-testy`) w fali W3. Do zamknięcia W2
-plugin 3.8.3 działa wedle v1 (bez ratcheta) — różnica świadoma,
-czasowa i udokumentowana tutaj. ArkSzept v1 (`docs/ARKSZEPT-v1.md`)
-pozostaje zamrożony jako opis stanu do pluginu 3.8.3.
+**Stan implementacji (2026-09-28):** zrealizowane i zwolnione — fale
+W1–W4 zamknięte: rdzeń ratcheta w wire.js (plugin 3.9.0, rp `a3ee207`),
+mirror `arkadia-dargoth-testy` + wektory ratcheta w Lua (32/32),
+release v3.9.0, macierz e2e 5/5 (chromium, firefox, webkit-a/b).
+ArkSzept v1 (`docs/ARKSZEPT-v1.md`) pozostaje zamrożony jako opis
+stanu do pluginu 3.8.3.
+
+Zmiany v1.1 (2026-09-28, fala A1 — korekty z audytu przyrostowego):
+stan implementacji zaktualizowany po zamknięciu W2–W4; w pkt 6.7.5
+i 6.8.2 doprecyzowana jawna formuła kroków odtworzenia
+(`steps = licznik − max(lastRecv, 0)`).
 
 ## 0. Zakres i relacja do v1
 
