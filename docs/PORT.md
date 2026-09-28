@@ -168,6 +168,9 @@ caps bit0 odcina ten tor zgodnie z protokołem (pkt. 7).
 
 1. Prymitywy krypto w Lua (HMAC-SHA256, SHA-256, AES-256-GCM) na
    wspólnych wektorach z wire.js — bez tego dalsze kroki nie mają sensu.
+   **GOTOWE** (F2, 2026-09-28): `docs/f0-spike/` w arkadia-dargoth-testy
+   (`sha256.lua`, `hmac.lua`, `hkdf.lua`, `aes_gcm.lua` obok `x25519.lua`),
+   24/24 wektorów wspólnych z wire.js w rt CI (`tests/f0-crypto-lua.test.mjs`).
 2. X25519 — gotowe (spike w repo testów).
 3. wire.js + vos.js + ios.js + emoji.js — translacja logiki 1:1.
 4. Transport: alias/triggery/send z pkt. 2.
