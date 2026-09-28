@@ -1,0 +1,97 @@
+# ArkSzept v2 — ratchet symetryczny (PFS per wiadomość)
+
+Wersja dokumentu: 1.0 (2026-09-28)
+Status: normatywny — zatwierdzony 2026-09-28 (decyzja ownera: zero
+kompatybilności wstecznej, ratchet twardo obowiązkowy).
+
+**Stan implementacji (2026-09-28):** spec zatwierdzony, spięty pinem
+w `tests/test_docs_audit.py`. Implementacja: fala W2 (plugin 3.9.0)
+— `ratchetForward` + Session2.seal/open w wire.js; wektory ratcheta
+w Lua (mirror `arkadia-dargoth-testy`) w fali W3. Do zamknięcia W2
+plugin 3.8.3 działa wedle v1 (bez ratcheta) — różnica świadoma,
+czasowa i udokumentowana tutaj. ArkSzept v1 (`docs/ARKSZEPT-v1.md`)
+pozostaje zamrożony jako opis stanu do pluginu 3.8.3.
+
+## 0. Zakres i relacja do v1
+
+ArkSzept v2 = ArkSzept v1 + jedna zmiana kryptograficzna: **ratchet
+symetryczny (hash-chain) na kluczach kierunkowych sesji**. Zmieniają
+się wyłącznie reguły życia klucza w warstwie sesji (`seal` nadawcy,
+`open` odbiorcy). Format ramki MSG, HKDF, X25519, SAS, caps, storage
+i UX pozostają bez zmian. Funkcje wolne `encryptMsg2`/`decryptMsg2`
+NIE ulegają zmianie — każdy wektor złoty v1 (TV) pozostaje ważny,
+bo wiadomość o liczniku 0 szyfrowana jest kluczem wyprowadzonym
+dokładnie jak w v1 (pkt 6.7.2).
+
+## 6.7. Ratchet symetryczny — reguły (normatywne)
+
+1. **Definicja.** `k_0` = klucz kierunkowy z pkt 6.2 v1 (kLO2HI albo
+   kHI2LO). Każdy kolejny: `k_{n+1} = SHA256(k_n)`. Ratchet idzie
+   niezależnie w każdym kierunku.
+2. **Bit-identyczność startu.** Wiadomość o liczniku `n` szyfrowana
+   jest kluczem `k_n`. Zatem pierwsza wiadomość kierunku (licznik 0)
+   jest bit-identyczna z v1 — wektory złote v1 zostają w mocy, a
+   para sparowanych klientów v2 wymienia pierwszą wiadomość tak,
+   jak gdyby oboje byli na v1.
+3. **Lokalizacja.** Ratchet żyje wyłącznie w Session2: `seal` po
+   stronie nadawcy, `open` po stronie odbiorcy. `encryptMsg2` /
+   `decryptMsg2` pozostają czyste i bezstanowe — biorą klucz
+   bieżący jako argument, nie wiedzą o łańcuchu.
+4. **Nadawca (seal).** Szyfruj bieżącym kSend; potem
+   `kSend ← SHA256(kSend)`, `nextSend ← nextSend + 1`; PERSIST
+   obu pól przed wysyłką; przy błędzie zapisu rollback obu pól
+   i przerwij wysyłkę (reguła 6.4 v1 zostaje w mocy, rozszerzona
+   o klucz).
+5. **Odbiorca (open).** `licznik ≤ lastRecv` → **dup, bez
+   deszyfracji** (klasyfikacja wyłącznie po liczniku — reguła twarda,
+   inaczej niż w v1, gdzie dup wykrywano po sukcesie deszyfracji).
+   `licznik − lastRecv > MAX_SKIP` → odrzut (badtag). W przeciwnym
+   razie kandydat = `SHA256^(licznik − lastRecv)(kRecv)`; deszyfruj
+   kandydatem; sukces → `kRecv ← kandydat`, `lastRecv ← licznik`,
+   PERSIST; porażka → badtag bez zmiany stanu.
+6. **MAX_SKIP = 4096.** Licznik jest jawny w ramce, więc koszt
+   nadrobienia luki jest ograniczony z góry i ponosi go wyłącznie
+   odbiorca jednym wywołaniem ratchetForward; ponad limit — odrzut.
+   To jedyny kosztowny punkt odbioru i jest twardo boundowany.
+7. **Grace × ratchet.** Grace (pkt 6.6 v1) przechowuje końcówkę
+   poprzedniego łańcucha jako parę `{kRecv, lastRecv}`. Odebrana
+   MSG: najpierw reguły bieżącego łańcucha (pkt 5); przy złym tagu —
+   próba w grace z własnym lastRecv. Sukces w grace winduje łańcuch
+   grace do przodu w RAM, bez persistu i bez aktualizacji bieżącego
+   lastRecv. Po restarcie klienta grace nie istnieje (jak w v1).
+8. **Forward secrecy.** Kompromitacja `k_n` nie odsłania wiadomości
+   o licznikach `< n` (jednokierunkowość SHA256). Brak future secrecy
+   (Double Ratchet) — świadomie odłożony; model zagrożeń z pkt 1 v1
+   (pasywny czytelnik serwera) pozostaje w mocy bez zmian.
+9. **Bezwarunkowość.** Ratchet obowiązuje zawsze: brak negocjacji, brak bitu caps, brak fallbacku.
+   Wartość caps pozostaje 0x37
+   (bit6 niewykorzystany) — v2 nie zmienia parowania.
+10. **Co się nie zmienia.** Format ramki MSG (`licznik(8B BE) ‖ ct ‖
+    tag(16B)`), nonce i AAD z pkt 6.3 v1, snapshot storage
+    `{kSend, kRecv, nextSend, lastRecv}` — zero migracji danych.
+    `rekey`/`retireKeys` z democją odbiorczego klucza do grace
+    (pkt 6.6 v1) zostają; grace trzyma końcówkę łańcucha, nie surowy
+    klucz.
+
+## 6.8. Twarde reguły v2 (normatywne, każda testowana)
+
+1. Ratchet obowiązkowy i bezwarunkowy — zero negocjacji, zero
+   fallbacku do v1.
+2. `MAX_SKIP = 4096` — luka ponad limit = odrzut (badtag), nigdy
+   próba odtworzenia dłuższego łańcucha.
+3. Dup klasyfikowany wyłącznie po liczniku (`licznik ≤ lastRecv` →
+   dup, bez deszyfracji).
+4. Nadawca: persist przed wysyłką obejmuje klucz i licznik; błąd
+   zapisu = rollback obu pól + przerwana wysyłka.
+5. Odbiorca: commit stanu (`kRecv`, `lastRecv`) wyłącznie po
+   zweryfikowanym tagu; porażka deszyfracji nie zmienia stanu.
+6. Grace: RAM-only, głębokość 1, 120 s; wind forward bez persistu;
+   brak grace po restarcie.
+7. Pierwsza wiadomość kierunku (licznik 0) bit-identyczna z v1 —
+   wektory złote v1 (TV) pozostają ważne bez przeliczania.
+8. `encryptMsg2`/`decryptMsg2` bezstanowe — cała logika łańcucha w
+   Session2; funkcje wolne nie wiedzą o ratchecie.
+9. Storage: kształt snapshotu bez zmian (`kSend`, `kRecv`,
+   `nextSend`, `lastRecv`) — zero migracji danych.
+10. Własność bezpieczeństwa: kompromitacja bieżącego klucza kierunku
+    nie odsłania wcześniejszych wiadomości tego kierunku.
