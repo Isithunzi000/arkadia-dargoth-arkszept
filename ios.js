@@ -44,12 +44,41 @@ export function imageBudgetBytes(lines) {
 
 /**
  * Drabinka auto-doboru (15.4): pary [maxDim, quality] od najlepszej;
- * tabele z pomiarow 2026-09-19 (screenshot 1080x2408). Iteracja po
- * kolei, pierwszy wariant mieszczacy sie w budzecie wygrywa.
+ * iteracja po kolei, pierwszy wariant mieszczacy sie w budzecie wygrywa.
+ *
+ * Tabele koloru (color) przemierzone 2026-09-29 prawdziwym enkoderem
+ * ravif-WASM z repozytorium (subsample 1 = yuv420p — wczesniejszy pomiar
+ * z 2026-09-19 byl subsample 0 = GRAYSCALE i dlatego obraz kolorowy
+ * schodzil w szarosci; A1 wyrzucilo szarosc, A2 przemierzylo drabine).
+ * Fixture: foto 1080x2408 (gradient + bloby + szum), screenshot 1080x2408
+ * (plaskie bloki + paski 1px), noise 1080x2408 (gorny limit entropii).
+ * Rozmiary rung (noise, najgorszy przypadek) sa scisle malejace, ostatni
+ * rung miesci sie w 6 liniach nawet dla szumu (11275 <= 13944 B).
+ *
+ * Tabele gray startuja z tych samych rung — enkod szary (AVIF subsample 0,
+ * WebP z filtru grayscale) jest zawsze <= kolorowi przy tych parametrach
+ * (pomiar: foto -24..-37%, screenshot -2..-13%), wiec ta sama drabinka
+ * daje gray co najmniej taki sam dobor; struktura .color/.gray zostaje
+ * rozdzielona, zeby przyszle strojenie moglo je rozjechac.
  */
 export const IOS_PRESETS = {
-    avif: [[800, 30], [720, 30], [800, 20], [640, 30], [560, 30], [480, 30], [400, 30]],
-    webp: [[640, 30], [640, 20], [480, 40], [480, 30], [400, 40], [320, 40]],
+    avif: {
+        color: [
+            [1024, 40], [1024, 30], [960, 30], [900, 30], [840, 30],
+            [800, 30], [720, 20], [640, 20], [560, 20], [480, 20],
+        ],
+        gray: [
+            [1024, 40], [1024, 30], [960, 30], [900, 30], [840, 30],
+            [800, 30], [720, 20], [640, 20], [560, 20], [480, 20],
+        ],
+    },
+    webp: {
+        // kolor: pomiar natywny canvas.toBlob 2026-09-19 (screenshot
+        // 1080x2408) — toBlob zawsze enkodowal kolor, wiec tabela
+        // pozostaje w mocy; gray startuje z tych samych rung (patrz wyzej)
+        color: [[640, 30], [640, 20], [480, 40], [480, 30], [400, 40], [320, 40]],
+        gray: [[640, 30], [640, 20], [480, 40], [480, 30], [400, 40], [320, 40]],
+    },
 };
 
 /**

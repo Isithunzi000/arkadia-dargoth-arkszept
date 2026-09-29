@@ -62,7 +62,7 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "3.9.0";
+const PLUGIN_VERSION = "3.9.1";
 const PLUGIN_BUILD_DATE = "27-09-2026";
 
 const TAG = "arkszept";
@@ -89,6 +89,8 @@ const VOICE_AUTOPLAY_DEFAULT = true;
 // PTT = przytrzymaj klawisz: keydown start, keyup stop (tylko bind
 // klawiszowy; mysz zawsze przelacznik)
 const LS_VOICE_PTT_KEY = "arkszept.voice_ptt";
+// A3 (1a): preferencja skali szarosci IoS, persist per postac
+const LS_IOS_GRAY_KEY = "arkszept.v3.ios.gray";
 const VOICE_PTT_DEFAULT = false;
 const LS_CURRENT_CHAR_KEY = "currentCharacter";
 // stan silnika v2 per kontakt (WIRE-v2 pkt. 11) i pula entropii per postac
@@ -596,7 +598,7 @@ type IosDecoded = { rgba: Uint8Array; width: number; height: number };
 
 type IosAdapter = {
     decodeImage(bytes: Uint8Array): Promise<IosDecoded>;
-    encodeImage(d: IosDecoded, maxDim: number, quality: number, format: number): Promise<Uint8Array>;
+    encodeImage(d: IosDecoded, maxDim: number, quality: number, format: number, gray?: boolean): Promise<Uint8Array>;
     createImageUrl(bytes: Uint8Array, format: number): string;
 };
 
@@ -631,7 +633,7 @@ function createWebIosAdapter(): IosAdapter {
                 height: bmpH,
             };
         },
-        async encodeImage(d, maxDim, quality, format) {
+        async encodeImage(d, maxDim, quality, format, gray) {
             // downscale do maxDim (dluzsza krawedz), potem re-encode
             const scale = Math.min(1, maxDim / Math.max(d.width, d.height));
             const w = Math.max(1, Math.round(d.width * scale));
@@ -660,14 +662,38 @@ function createWebIosAdapter(): IosAdapter {
                 const g2 = scaled.getContext("2d");
                 if (!g2) throw new Error("brak canvas 2d");
                 const px = g2.getImageData(0, 0, outW, outH);
+                // ravif subsample: 0 = GRAYSCALE (konwersja RGB -> luma
+                // Rec.601 — celowo TYLKO dla trybu gray, nigdy dla koloru!),
+                // 1 = yuv420p, 2 = yuv422p, 3 = yuv444p.
                 const out = M.encode(new Uint8Array(px.data.buffer), outW, outH, {
                     quality, qualityAlpha: quality, denoiseLevel: 0,
-                    tileRowsLog2: 0, tileColsLog2: 0, speed: 8, subsample: 0,
+                    tileRowsLog2: 0, tileColsLog2: 0, speed: 8,
+                    subsample: gray ? 0 : 1,
                     chromaDeltaQ: false, sharpness: 0, enableSharpYUV: false,
                     tune: 0, bitDepth: 8,
                 });
                 if (!out) throw new Error("AVIF encode zwrocil null");
                 return out;
+            }
+            if (gray) {
+                // A3 (1a): WebP w skali szarosci — preferowany filtr CSS
+                // (jeden pass GPU), fallback reczna luma Rec.601 (Safari
+                // bez ctx.filter, stary Chromium)
+                const g3 = scaled.getContext("2d");
+                if (!g3) throw new Error("brak canvas 2d");
+                if ("filter" in g3) {
+                    g3.filter = "grayscale(1)";
+                    g3.drawImage(src, 0, 0, outW, outH);
+                    g3.filter = "none";
+                } else {
+                    const id = g3.getImageData(0, 0, outW, outH);
+                    const d = id.data;
+                    for (let i = 0; i < d.length; i += 4) {
+                        const l = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000;
+                        d[i] = d[i + 1] = d[i + 2] = l;
+                    }
+                    g3.putImageData(id, 0, 0);
+                }
             }
             const blob = await new Promise<Blob | null>((r) =>
                 scaled.toBlob(r, "image/webp", quality / 100));
@@ -2076,6 +2102,24 @@ function loadVoicePtt(): boolean {
     }
 }
 
+// A3 (1a): preferencja skali szarosci IoS — domyslnie kolor (false)
+function loadIosGray(): boolean {
+    try {
+        const raw = localStorage.getItem(charPrefix() + LS_IOS_GRAY_KEY);
+        return raw === "1";
+    } catch {
+        return false;
+    }
+}
+
+function saveIosGray(v: boolean): void {
+    try {
+        localStorage.setItem(charPrefix() + LS_IOS_GRAY_KEY, v ? "1" : "0");
+    } catch {
+        // ignore
+    }
+}
+
 function saveVoicePtt(v: boolean): void {
     try {
         localStorage.setItem(charPrefix() + LS_VOICE_PTT_KEY, v ? "1" : "0");
@@ -2314,6 +2358,7 @@ const STYLE_CSS =
     ".arkszept-ios-preview{display:flex;flex-direction:column;gap:0.5rem;padding:0.5rem;}" +
     ".arkszept-ios-img{max-width:100%;border-radius:0.4rem;align-self:center;}" +
     ".arkszept-ios-meta{color:var(--arkszept-dim);font-size:12px;}" +
+    ".arkszept-ios-grayrow{display:flex;align-items:center;gap:0.35rem;font-size:12px;color:var(--arkszept-text);cursor:pointer;}" +
     ".arkszept-ios-caption{flex:1;background:var(--arkszept-surface);color:var(--arkszept-text);border:1px solid var(--arkszept-surface-2);border-radius:0.3rem;padding:0.25rem 0.4rem;}" +
     ".arkszept-ios-capcount{font-size:11px;color:var(--arkszept-dim);}" +
     ".arkszept-ios-recipients{font-size:12px;color:var(--arkszept-dim);}" +
@@ -2792,7 +2837,7 @@ function renderContactList(): void {
 }
 
 // podwidok SAS (UI-v2 par. 4): strzalka wstecz + 4 grupy po 4 cyfry (mono,
-// duzy kroj) + CTA "Porownaj z rozmowca" tylko gdy niezweryfikowany (klik w
+// duzy kroj) + CTA "Potwierdz zgodnosc" tylko gdy niezweryfikowany (klik w
 // stan 2); stan 3 = podglad bez CTA
 function renderSasView(c: Contact): void {
     if (!ui || !c.machine.fp8) return;
@@ -2805,6 +2850,7 @@ function renderSasView(c: Contact): void {
     back.addEventListener("click", () => {
         sasViewOpen = false;
         renderHistory();
+        applyScrollForActive(); // 1c: przywroc pozycje scrolla po modalu
         renderBanner();
     });
     view.appendChild(back);
@@ -2824,7 +2870,7 @@ function renderSasView(c: Contact): void {
     if (!c.machine.verified) {
         const cta = makeButton(
             "arkszept-btn",
-            "Porównaj z rozmówcą",
+            "Potwierdź zgodność",
             "Potwierdź, że kody zgadzają się u obu stron"
         );
         cta.addEventListener("click", () => {
@@ -3184,9 +3230,13 @@ function buildMcStatus(e: HistoryEntry): HTMLElement {
 function renderNewBelow(): void {
     if (!ui) return;
     const c = activeContactName !== null ? contacts.get(activeContactName) || null : null;
-    const show = !!(c && c.unseenCount > 0);
+    // 1c: pill pokazuje sie tez po zwyklym odsunieciu od dolu (user jest
+    // wyzej i nowe wiadomosci moga przemknac niezauwazone) — wtedy sama
+    // strzalka bez licznika; podczas modali (historia zastapiona) schowany
+    const show = !!c && !historyModalOpen() && (c.unseenCount > 0 || !atBottom(ui.history));
     ui.newBelow.style.display = show ? "inline-flex" : "none";
-    if (show && c) ui.newBelowCount.textContent = String(c.unseenCount);
+    ui.newBelowCount.style.display = c && c.unseenCount > 0 ? "" : "none";
+    if (c && c.unseenCount > 0) ui.newBelowCount.textContent = String(c.unseenCount);
 }
 
 // U1 (UI-v3 pkt 9): sumaryczny badge nieprzeczytanych z pozostalych
@@ -3293,11 +3343,31 @@ function appendHistory(contact: Contact, entry: HistoryEntry): void {
     }
 }
 
+// 1c: widoki modalne podmieniaja strefe historii i ustawiaja scrollTop=0
+// (renderHistory) — zdarzenie scroll wtedy nadpisywaloby zapamietana
+// pozycje rozmowy zerem. Guard: dopoki modal zastepuje historie, nie
+// persistujemy scrollTop.
+function historyModalOpen(): boolean {
+    const c = activeContactName !== null ? contacts.get(activeContactName) || null : null;
+    return (
+        settingsOpen ||
+        helpOpen ||
+        ttlMenuOpen ||
+        sasViewOpen ||
+        inlineMode !== null ||
+        (c !== null && (vosPreview !== null || iosPreview !== null))
+    );
+}
+
 function onHistoryScroll(): void {
     if (!ui || activeContactName === null) return;
+    if (historyModalOpen()) return; // 1c: scroll modala nie nadpisuje pozycji
     const c = contacts.get(activeContactName);
     if (!c) return;
     c.scrollTop = ui.history.scrollTop;
+    // 1c: pill odswiezamy przy KAZDYM evencie scrolla (zejscie = schowaj,
+    // odejscie od dolu = pokaz strzalke) — render jest tani
+    renderNewBelow();
     if (atBottom(ui.history)) {
         c.unseenCount = 0;
         renderNewBelow();
@@ -3630,6 +3700,12 @@ function onMenuBtn(): void {
         return;
     }
     // W3b: bez kontaktu klik otwiera Pomoc od razu (bez menu)
+    // 1b: drugi klik zamyka Pomoc (przycisk dziala jako przelacznik)
+    if (helpOpen) {
+        helpOpen = false;
+        renderHistory();
+        return;
+    }
     settingsOpen = false;
     helpOpen = true;
     renderHistory();
@@ -3790,6 +3866,7 @@ function renderHelpView(): void {
     back.addEventListener("click", () => {
         helpOpen = false;
         renderHistory();
+        applyScrollForActive(); // 1c: przywroc pozycje scrolla po modalu
     });
     view.appendChild(back);
 
@@ -3845,6 +3922,7 @@ function renderTtlView(c: Contact): void {
     back.addEventListener("click", () => {
         ttlMenuOpen = false;
         renderHistory();
+        applyScrollForActive(); // 1c: przywroc pozycje scrolla po modalu
     });
     head.appendChild(back);
     const h = document.createElement("h3");
@@ -4640,6 +4718,7 @@ function closeSettingsView(): void {
         renderPaneVisibility();
     }
     renderHistory();
+    applyScrollForActive(); // 1c: przywroc pozycje scrolla po modalu
 }
 
 // U1 (UI-v3 pkt 2): otwarcie okna - nieprzeczytane wygrywaja (rozmowa z
@@ -4700,6 +4779,7 @@ function cancelInline(): void {
     updateControlsEnabled();
     // W3b: add/edit to widoki w strefie historii - trzeba przerysowac
     renderHistory();
+    applyScrollForActive(); // 1c: przywroc pozycje scrolla po modalu
 }
 
 function enterInline(mode: Exclude<InlineMode, null>): void {
@@ -5784,6 +5864,7 @@ async function sendVosPreview(): Promise<void> {
 function cancelVosPreview(): void {
     vosPreview = null;
     renderHistory();
+    applyScrollForActive(); // 1c: przywroc pozycje scrolla po modalu
     setStatus("Wiadomość głosowa anulowana", "info");
 }
 
@@ -6162,6 +6243,7 @@ let iosPreview: {
     maxDim: number;
     caption: string;
     lines: number;
+    gray: boolean; // A3 (1a): enkod w skali szarosci
 } | null = null;
 let iosCooldownTimer: number | null = null;
 
@@ -6254,12 +6336,14 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
     }
     // I5: format na drucie wg caps bit2 peera (1 -> AVIF, 0 -> WebP)
     const format = (c.machine.peerCaps & 4) !== 0 ? IMAGE_FORMAT_AVIF : IMAGE_FORMAT_WEBP;
-    const presets = IOS_PRESETS[format === IMAGE_FORMAT_AVIF ? "avif" : "webp"];
+    // A3 (1a): skala szarosci wg persistu per postac; drabinka .gray/.color
+    const gray = loadIosGray();
+    const presets = IOS_PRESETS[format === IMAGE_FORMAT_AVIF ? "avif" : "webp"][gray ? "gray" : "color"];
     const capLen = 0; // caption dopiero w podgladzie; budzet liczony z zapasem
     let chosen: { encoded: Uint8Array; maxDim: number; quality: number } | null = null;
     try {
         for (const [maxDim, quality] of presets) {
-            const encoded = await ios.encodeImage(decoded, maxDim, quality, format);
+            const encoded = await ios.encodeImage(decoded, maxDim, quality, format, gray);
             // I1: budzet = frame 25 B + naglowek + caption + bytes <= 6 linii
             if (imageFits(25 + 8 + capLen + encoded.length)) {
                 chosen = { encoded, maxDim, quality };
@@ -6286,6 +6370,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         maxDim: chosen.maxDim,
         caption: "",
         lines: imageLines(25 + 8 + capLen + chosen.encoded.length),
+        gray,
     };
     settingsOpen = false;
     helpOpen = false;
@@ -6317,6 +6402,49 @@ function iosEta(lines: number): string {
     return "~" + Math.max(1, Math.round(lines * 0.65)) + " s";
 }
 
+// A3 (1a): przełączenie skali szarosci w podglądzie = ponowny przejazd
+// drabinki z flaga gray; stary URL podgladu zwalniamy (F-4c)
+async function iosReencodeGray(gray: boolean): Promise<void> {
+    if (!iosPreview) return;
+    const p = iosPreview;
+    const presets = IOS_PRESETS[p.format === IMAGE_FORMAT_AVIF ? "avif" : "webp"][gray ? "gray" : "color"];
+    let chosen: { encoded: Uint8Array; maxDim: number; quality: number } | null = null;
+    try {
+        for (const [maxDim, quality] of presets) {
+            const encoded = await ios.encodeImage(p.decoded, maxDim, quality, p.format, gray);
+            if (imageFits(25 + 8 + new TextEncoder().encode(p.caption).length + encoded.length)) {
+                chosen = { encoded, maxDim, quality };
+                break;
+            }
+        }
+    } catch (err) {
+        console.error("arkszept ios reencode error:", err);
+        setStatus("Błąd kompresji obrazu", "error");
+        return;
+    }
+    if (!chosen) {
+        setStatus("W tej skali obraz nie mieści się w limicie linii", "error");
+        return;
+    }
+    if (iosPreviewUrl) {
+        try { URL.revokeObjectURL(iosPreviewUrl); } catch { /* jsdom: brak revoke */ }
+        iosPreviewUrl = null;
+    }
+    const scale = Math.min(1, chosen.maxDim / Math.max(p.decoded.width, p.decoded.height));
+    iosPreview = {
+        ...p,
+        encoded: chosen.encoded,
+        quality: chosen.quality,
+        maxDim: chosen.maxDim,
+        width: Math.max(1, Math.round(p.decoded.width * scale)),
+        height: Math.max(1, Math.round(p.decoded.height * scale)),
+        lines: imageLines(25 + 8 + new TextEncoder().encode(p.caption).length + chosen.encoded.length),
+        gray,
+    };
+    saveIosGray(gray);
+    if (isWindowOpen() && ui) renderHistory();
+}
+
 function renderIosPreview(): void {
     if (!ui || !iosPreview) return;
     const c = activeContact();
@@ -6342,8 +6470,23 @@ function renderIosPreview(): void {
     meta.textContent =
         iosPreview.lines + " linii, " + iosEta(iosPreview.lines) + " · " +
         fmtName + " " + iosPreview.maxDim + " px q" + iosPreview.quality +
-        " · " + iosPreview.width + "×" + iosPreview.height;
+        " · " + iosPreview.width + "×" + iosPreview.height +
+        (iosPreview.gray ? " · skala szarości" : "");
     view.appendChild(meta);
+
+    // A3 (1a): checkbox skali szarosci — przełączenie = re-enkod drabinki
+    const grayRow = document.createElement("label");
+    grayRow.className = "arkszept-ios-grayrow";
+    const grayBox = document.createElement("input");
+    grayBox.type = "checkbox";
+    grayBox.className = "arkszept-ios-gray";
+    grayBox.checked = iosPreview.gray;
+    grayBox.addEventListener("change", () => {
+        void iosReencodeGray(grayBox.checked);
+    });
+    grayRow.appendChild(grayBox);
+    grayRow.appendChild(document.createTextNode(" Wyślij w skali szarości (mniej linii)"));
+    view.appendChild(grayRow);
 
     const capLabel = document.createElement("label");
     capLabel.className = "arkszept-vos-caplabel";
@@ -6396,6 +6539,7 @@ function renderIosPreview(): void {
     cancel.addEventListener("click", () => {
         iosPreview = null;
         renderHistory();
+        applyScrollForActive(); // 1c: przywroc pozycje scrolla po modalu
         setStatus("Obraz anulowany", "info");
     });
     row.appendChild(send);

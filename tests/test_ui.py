@@ -675,7 +675,9 @@ class TestSasViewHidesBanner(unittest.TestCase):
         # przerenderowac baner - inaczej baner zostalby ukryty/widoczny
         # niezgodnie ze stanem
         opens = len(re.findall(r'sasViewOpen = true;\s*\n\s*renderHistory\(\);\s*\n\s*renderBanner\(\);', self.ts))
-        closes = len(re.findall(r'sasViewOpen = false;\s*\n\s*renderHistory\(\);\s*\n\s*renderBanner\(\);', self.ts))
+        # A5/1c: przywrocenie scrolla (applyScrollForActive) moze stac
+        # miedzy renderHistory a renderBanner
+        closes = len(re.findall(r'sasViewOpen = false;\s*\n\s*renderHistory\(\);\s*\n\s*(applyScrollForActive\(\);[^\n]*\n\s*)?renderBanner\(\);', self.ts))
         self.assertEqual(opens, 3, f"otwarcia widoku SAS z renderBanner: {opens}")
         self.assertEqual(closes, 2, f"zamkniecia widoku SAS z renderBanner: {closes}")
 

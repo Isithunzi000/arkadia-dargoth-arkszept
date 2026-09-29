@@ -4,10 +4,12 @@ Wersja dokumentu: 1.1 (2026-09-28)
 Status: normatywny — zatwierdzony 2026-09-28 (decyzja ownera: zero
 kompatybilności wstecznej, ratchet twardo obowiązkowy).
 
-**Stan implementacji (2026-09-28):** zrealizowane i zwolnione — fale
-W1–W4 zamknięte: rdzeń ratcheta w wire.js (plugin 3.9.0, rp `a3ee207`),
-mirror `arkadia-dargoth-testy` + wektory ratcheta w Lua (32/32),
-release v3.9.0, macierz e2e 5/5 (chromium, firefox, webkit-a/b).
+**Stan implementacji (2026-09-28, aktualny plugin 3.9.1):** zrealizowane
+i zwolnione — fale W1–W4 zamknięte: rdzeń ratcheta w wire.js (plugin
+3.9.0, rp `a3ee207`), mirror `arkadia-dargoth-testy` + wektory
+ratcheta w Lua (32/32), release v3.9.0, macierz e2e 5/5 (chromium,
+firefox, webkit-a/b). 3.9.1 (fala A): kolor IoS bez degradacji do
+szarosci + skala szarości jako opcja, regresja e2e rozrzutu kanałów.
 ArkSzept v1 (`docs/ARKSZEPT-v1.md`) pozostaje zamrożony jako opis
 stanu do pluginu 3.8.3.
 

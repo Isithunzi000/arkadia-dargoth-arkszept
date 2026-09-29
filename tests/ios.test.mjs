@@ -99,11 +99,16 @@ describe("budzet linii IoS (15.3): cap 6 linii, narzut raz na wiadomosc", () => 
 });
 
 describe("drabinka presetow (15.4)", () => {
-    test("tabele z pomiarow: AVIF 7 szczebli, WebP 6", () => {
-        assert.equal(IOS_PRESETS.avif.length, 7);
-        assert.equal(IOS_PRESETS.webp.length, 6);
-        assert.deepEqual(IOS_PRESETS.avif[0], [800, 30]);
-        assert.deepEqual(IOS_PRESETS.webp[0], [640, 30]);
+    test("tabele z pomiarow 2026-09-29 (kolor, subsample 1): AVIF 10 szczebli, WebP 6", () => {
+        // A2: struktura .color/.gray; kolor przemierzony po fixie A1
+        // (subsample 0 = GRAYSCALE w ravif — stary pomiar dotyczyl szarosci)
+        assert.equal(IOS_PRESETS.avif.color.length, 10);
+        assert.equal(IOS_PRESETS.avif.gray.length, 10);
+        assert.equal(IOS_PRESETS.webp.color.length, 6);
+        assert.equal(IOS_PRESETS.webp.gray.length, 6);
+        assert.deepEqual(IOS_PRESETS.avif.color[0], [1024, 40]);
+        assert.deepEqual(IOS_PRESETS.avif.gray[0], [1024, 40]);
+        assert.deepEqual(IOS_PRESETS.webp.color[0], [640, 30]);
     });
 });
 

@@ -572,30 +572,54 @@ Plugin iteruje warianty (rozdzielczość × quality) od najlepszego,
 aż zmieści się w budżecie 6 linii. **Drabinka zależy od formatu
 negocjowanego caps bit2** — budżet bajtowy identyczny, tabele
 presetów różne (WebP jest ~40–70% cięższy od AVIF przy tej samej
-rozdzielczości). Rozmiary zmierzone 2026-09-19 na screenshocie
-referencyjnym (1080×2408):
+rozdzielczości). Presety mają strukturę dwupoziomową: **kolor
+(`.color`) i skala szarości (`.gray`)** — użytkownik przełącza
+szarość checkboxem w podglądzie (decyzja A3/1a), wybór trwa w
+localStorage per postać (`arkszept.v3.ios.gray`). Tabela `.gray`
+startuje z tych samych rung: enkod szary (AVIF `subsample: 0`,
+WebP z filtru `grayscale(1)`) jest zawsze ≤ kolorowi przy tych
+parametrach (pomiar 2026-09-29: foto −24…−37%, screenshot −2…−13%),
+więc ta sama drabinka daje szarości co najmniej równie dobór, a
+struktura `.color`/`.gray` pozwala stroić tabele osobno.
 
-| próba | AVIF (bit2 = 1) | WebP (bit2 = 0) | linie |
-|---|---|---|---|
-| 1 | 800 px / q30 (~12,4–13,3 KB) | 640 px / q30 (~12,7 KB) | 6 |
-| 2 | 720 px / q30 (~9,5 KB) | 640 px / q20 (~10,5 KB) | 5 |
-| 3 | 800 px / q20 (~8,3 KB) | 480 px / q40 (~9,0 KB) | 4 |
-| 4 | 640 px / q30 (~7,6 KB) | 480 px / q30 (~7,8 KB) | 4 |
-| 5 | 560 px / q30 (~6,6 KB) | 400 px / q40 (~6,3 KB) | 3 |
-| 6 | 480 px / q30 (~5,1 KB) | 320 px / q40 (~4,4 KB) | 3 / 2 |
-| 7 | 400 px / q30 (~3,5 KB) | — | 2 |
-| 8 | odrzut: „obraz za ciężki" | odrzut | — |
+Rozmiary zmierzone **2026-09-29** na trzech fixture 1080×2408
+(foto: gradient + plamy + szum; screenshot: płaskie bloki UI +
+paski 1px; noise: górny limit entropii, doboru rung) prawdziwym
+enkoderem docelowym (ravif-WASM z repozytorium, speed 8,
+`subsample: 1` = yuv420p):
 
-(Rozmiary WebP i AVIF-presetów 2–7 zmierzone libavif/libwebp przez
-Pillow; preset 1 AVIF skorygowany 2026-09-19 po pomiarze na realnym
-enkoderze docelowym — @jsquash/avif, speed 8: 12,4–13,3 KB, czyli
-6 linii, nie 5. Różnica encoderów AVIF przy tym samym q to
-~15–20% — progi drabinki liczą rozmiar faktycznego wyjścia, tabela
-jest orientacyjna.)
+| próba | AVIF kolor (bit2 = 1) | rozmiar screen / foto | linie | WebP (bit2 = 0) |
+|---|---|---|---|---|
+| 1 | 1024 px / q40 | ~6,5 / ~4,8 KB | 3 | 640 px / q30 |
+| 2 | 1024 px / q30 | ~5,4 / ~3,1 KB | 3 | 640 px / q20 |
+| 3 | 960 px / q30 | ~5,2 / ~2,9 KB | 3 | 480 px / q40 |
+| 4 | 900 px / q30 | ~4,9 / ~2,6 KB | 3 | 480 px / q30 |
+| 5 | 840 px / q30 | ~4,7 / ~2,4 KB | 2 | 400 px / q40 |
+| 6 | 800 px / q30 | ~4,1 / ~2,4 KB | 2 | 320 px / q40 |
+| 7 | 720 px / q20 | ~3,2 / ~1,4 KB | 2 | — |
+| 8 | 640 px / q20 | ~2,9 / ~1,2 KB | 2 | — |
+| 9 | 560 px / q20 | ~2,4 / ~1,1 KB | 2 | — |
+| 10 | 480 px / q20 | ~1,9 / ~1,0 KB | 1 | — |
+| 11 | odrzut: „obraz za ciężki" | | | odrzut |
+
+Rozmiary rung na fixture noise są ściśle malejące (156,7 → 11,3 KB),
+ostatni rung mieści się w 6 liniach nawet dla czystego szumu
+(11 275 B ≤ 13 944 B budżetu obrazu). WebP pozostaje przy tabeli
+z 2026-09-19 (`canvas.toBlob` zawsze enkodował kolor, więc pomiar
+jest w mocy).
+
+**Historia (ważna)**: pomiar z 2026-09-19 był wykonany przy
+`subsample: 0` — w ravif to **GRAYSCALE** (konwersja RGB → luma
+Rec.601), nie yuv420p. Skutek: każdy kolorowy obraz schodził na
+drut w szarości (błąd A1, wykryty e2e 2026-09-29, test regresyjny:
+średni rozrzut kanałów > 60). Po fixie (`subsample: 1`) drabinka
+koloru została przemierzona — stąd wyższe rozdzielczości rung przy
+mniejszej liczbie linii. Tabele 2026-09-19 dotyczą szarości, nie
+koloru.
 
 Użytkownik nie wybiera parametrów ani formatu; podgląd pokazuje
 jakość, liczbę linii i szacowany czas wysyłki. Typowy screen ciemnego
-UI Arkadii ląduje w 3–5 liniach; niższe szczeble są dla fotek i
+UI Arkadii ląduje w 2–3 liniach; niższe szczeble są dla fotek i
 zaszumionego materiału. (Historia: przed pomiarem limitu linii start
 wynosił 480px/q30 przy budżecie 6,7 KB; AVIF wszedł jako format
 podstawowy po porównaniu wizualnym z WebP — 2026-09-19.)

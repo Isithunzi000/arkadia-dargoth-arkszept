@@ -43,7 +43,7 @@ Założenia nadrzędne: spójność z konwencjami nowoczesnych komunikatorów (M
 | # | Stan | Ikona | Kolor | Klik |
 |---|------|-------|-------|------|
 | 1 | brak parowania | kłódka otwarta | szary | → wyjaśnienie + CTA „Sparuj" |
-| 2 | sparowany, niezweryfikowany | tarcza z wykrzyknikiem | amber | → widok SAS z CTA „Porównaj z rozmówcą" |
+| 2 | sparowany, niezweryfikowany | tarcza z wykrzyknikiem | amber | → widok SAS z CTA „Potwierdź zgodność" |
 | 3 | sparowany, zweryfikowany | tarcza z checkiem | zielony | → widok SAS (tylko do podglądu) |
 | 4 | szyfrowanie wstrzymane (checkbox OFF) | kłódka przekreślona | amber | → wyjaśnienie: „szyfrowanie wstrzymane — wiadomości wychodzą jawnie" |
 
@@ -53,7 +53,7 @@ Założenia nadrzędne: spójność z konwencjami nowoczesnych komunikatorów (M
 
 ## 4. Widok SAS (weryfikacja)
 
-- Klik w ikonę stanu → podwidok w miejscu historii (powrót strzałką) z **4 grupami po 4 cyfry, monospace, duży kroj** + CTA „Porównaj z rozmówcą" + tooltip z WIRE-v2 §8.
+- Klik w ikonę stanu → podwidok w miejscu historii (powrót strzałką) z **4 grupami po 4 cyfry, monospace, duży kroj** + CTA „Potwierdź zgodność" + tooltip z WIRE-v2 §8.
 
 ## 5. Kolory i typografia (tokeny — jedna wartość, wszystkie klienty)
 
