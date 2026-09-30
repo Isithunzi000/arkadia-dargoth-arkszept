@@ -40,6 +40,28 @@ def load_patterns() -> list[str]:
     return pats
 
 
+# Binaria i pliki z wbudowanym base64 (skompilowany wasm) maja losowe
+# bajty — dowolny krotki substring typu "qxzz" pojawi sie tam przypadkiem
+# (fala C: aktywna lista 3 imion trafiala w avif_wasm.js 10+ razy). Dla
+# nich wymagamy granicy slowa; dla plikow tekstowych zostaje containment
+# (imie jako substring komentarza/stringa tez sie liczy).
+BINARY_NAMES = {"avif_wasm.js", "vos_wasm.js"}
+
+
+def is_binary_embedded(path: str) -> bool:
+    name = path.rsplit("/", 1)[-1]
+    return name in BINARY_NAMES or path.endswith(".wasm")
+
+
+def contains_pattern(text: str, pat: str, binary: bool) -> bool:
+    if binary:
+        import re
+        return re.search(
+            r"(?<![a-z0-9])" + re.escape(pat) + r"(?![a-z0-9])", text
+        ) is not None
+    return pat in text
+
+
 class TestNameBlocklist(unittest.TestCase):
     def test_no_blocklisted_names_in_tracked_files(self):
         patterns = load_patterns()
@@ -49,6 +71,7 @@ class TestNameBlocklist(unittest.TestCase):
             )
         hits = []
         for f in tracked_files():
+            binary = is_binary_embedded(f)
             try:
                 text = (ROOT / f).read_text(
                     encoding="utf-8", errors="ignore"
@@ -56,7 +79,7 @@ class TestNameBlocklist(unittest.TestCase):
             except OSError:
                 continue
             for pat in patterns:
-                if pat in text:
+                if contains_pattern(text, pat, binary):
                     hits.append(f)
                     break
         self.assertEqual(

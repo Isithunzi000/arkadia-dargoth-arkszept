@@ -192,7 +192,7 @@ type HistoryEntry = {
 
 // U3 (UI-v3 pkt 6): jedna noga multicastu - wlasny tor pending -> echo,
 // niepowodzenie z powodem (offline / zla forma / brak echa)
-type McLeg = { name: string; status: SendStatus; reason?: string; plain?: boolean };
+type McLeg = { name: string; status: SendStatus; reason?: string; plain?: boolean; counter?: number; sessionFp?: string; deleted?: boolean };
 
 type Contact = {
     name: string;
@@ -5483,9 +5483,18 @@ function sendMulticastLeg(
                 return;
             }
             // U6c: wpisy 1:1 (glos/obraz) dostaja licznik ramki + epoke -
-            // cel reakcji i zdalnego kasowania (multicast: licznik per noga
-            // rozny, wpis grupowy celowo bez countera)
-            if (entry.counter === undefined && !entry.recipients) {
+            // cel reakcji i zdalnego kasowania. Multicast: wpis grupowy
+            // celowo bez countera (jedna tresc, wiele ramek o roznych
+            // licznikach - ratchet przesuwa sie per odbiorca), zamiast
+            // tego counter + fp epoki sesji zapisujemy PER NOGA (cel:
+            // reakcje i zdalne kasowanie per odbiorca, fala C)
+            if (entry.recipients) {
+                const fr = parseFrame2(sealed.frame);
+                if (fr && fr.type === "msg") {
+                    leg.counter = fr.counter;
+                    leg.sessionFp = fp8Hex(rc.machine.fp8);
+                }
+            } else if (entry.counter === undefined) {
                 const fr = parseFrame2(sealed.frame);
                 if (fr && fr.type === "msg") {
                     entry.counter = fr.counter;
