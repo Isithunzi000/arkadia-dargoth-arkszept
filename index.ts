@@ -3021,11 +3021,16 @@ function renderHistory(): void {
                 meta.appendChild(chan);
             }
 
+            // 1e: markery strzalek OUT. 1-1: bez znacznika kierunku.
+            // Multicast (wpis z recipients): wlasny dymek = "Ty",
+            // przychodzacy = samo imie nadawcy.
             if (e.dir === "out") {
-                const dir = document.createElement("span");
-                dir.className = "arkszept-dir-out";
-                dir.textContent = "-> ja";
-                meta.appendChild(dir);
+                if (e.recipients) {
+                    const dir = document.createElement("span");
+                    dir.className = "arkszept-dir-out";
+                    dir.textContent = "Ty";
+                    meta.appendChild(dir);
+                }
                 if (e.status === "failed") {
                     const mark = document.createElement("span");
                     mark.className = "arkszept-msg-mark arkszept-c-error";
@@ -3036,7 +3041,7 @@ function renderHistory(): void {
             } else if (e.dir === "in") {
                 const dir = document.createElement("span");
                 dir.className = "arkszept-dir-in";
-                dir.textContent = "<- " + c.name;
+                dir.textContent = c.name;
                 meta.appendChild(dir);
             }
             if ((e.dir === "out" || e.dir === "in") && e.plain) {
