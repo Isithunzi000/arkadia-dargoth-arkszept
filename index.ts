@@ -192,7 +192,7 @@ type HistoryEntry = {
 
 // U3 (UI-v3 pkt 6): jedna noga multicastu - wlasny tor pending -> echo,
 // niepowodzenie z powodem (offline / zla forma / brak echa)
-type McLeg = { name: string; status: SendStatus; reason?: string; plain?: boolean; counter?: number; sessionFp?: string; deleted?: boolean };
+type McLeg = { name: string; status: SendStatus; reason?: string; plain?: boolean; counter?: number; sessionFp?: string; deleted?: boolean; reactions?: { emoji: number; from: string }[] };
 
 type Contact = {
     name: string;
@@ -6939,16 +6939,56 @@ function reactionIncoming(contact: Contact, emoji: number, counter: number): voi
     const target = contact.history.find(
         (e) => e.counter === counter && e.sessionFp === fp
     );
-    if (!target) return;
-    toggleReactionLocal(target, emoji, contact.name);
-    if (isWindowOpen() && ui && activeContactName === contact.name) renderHistory();
+    if (target) {
+        toggleReactionLocal(target, emoji, contact.name);
+        if (isWindowOpen() && ui && activeContactName === contact.name) renderHistory();
+        return;
+    }
+    // C3: multicast — ramka od odbiorcy niesie counter RAMKI, ktora
+    // odbiorca dostal; u nadawcy lookup trafia w NOGE wpisu grupowego
+    // (counter+fp per noga z C1), nie w sam wpis (celowo bez countera)
+    for (const c of contacts.values()) {
+        const e = c.history.find(
+            (h) => h.recipients && h.recipients.some(
+                (l) => l.counter === counter && l.sessionFp === fp
+            )
+        );
+        if (!e || !e.recipients) continue;
+        const leg = e.recipients.find(
+            (l) => l.counter === counter && l.sessionFp === fp
+        );
+        if (!leg) continue;
+        toggleReactionLeg(leg, emoji, contact.name);
+        if (isWindowOpen() && ui && activeContactName === c.name) renderHistory();
+        return;
+    }
+}
+
+// C3: toggle reakcji na nodze multicastu (per odbiorca; agregat w
+// renderReactionsRow sumuje reakcje z nog, „😊 Imię · 👍 Imię2”)
+function toggleReactionLeg(leg: McLeg, emoji: number, from: string): void {
+    const list = leg.reactions || [];
+    const idx = list.findIndex((r) => r.from === from);
+    if (idx >= 0 && list[idx].emoji === emoji) list.splice(idx, 1);
+    else if (idx >= 0) list[idx] = { emoji: emoji, from: from };
+    else list.push({ emoji: emoji, from: from });
+    leg.reactions = list;
 }
 
 function renderReactionsRow(c: Contact, e: HistoryEntry, msg: HTMLElement): void {
-    if (!e.reactions || e.reactions.length === 0) return;
+    // C3: wpis grupowy — agregat = suma reakcji z nóg
+    let items = e.reactions || [];
+    if (e.recipients) {
+        items = [];
+        for (const l of e.recipients) {
+            for (const r of (l.reactions || [])) items.push(r);
+        }
+        if (items.length === 0) return;
+    }
+    if (items.length === 0) return;
     const row = document.createElement("div");
     row.className = "arkszept-reactions";
-    for (const r of e.reactions) {
+    for (const r of items) {
         const s = document.createElement("span");
         s.className = "arkszept-reaction";
         s.textContent = REACTION_EMOJIS[r.emoji] + " " + r.from;
