@@ -750,8 +750,19 @@ const controlEcho = new EchoTracker({
     timeoutMs: SEND_ECHO_TIMEOUT_MS,
     setTimeoutFn: (cb: () => void, ms: number) => window.setTimeout(cb, ms),
     clearTimeoutFn: (id: number) => window.clearTimeout(id),
-    onDelivered: (meta: { kind: string; contactName?: string } | null) => {
-        if (meta && meta.kind === "wipe") {
+    onDelivered: (meta: {
+        kind: string;
+        contactName?: string;
+        hostName?: string;
+        entry?: HistoryEntry;
+        leg?: McLeg;
+        resolve?: (ok: boolean) => void;
+    } | null) => {
+        if (meta && meta.kind === "mc-del-leg") {
+            // C2: echo DELETE nogi = odbiorca dostat zadanie kasowania
+            mcDelLegDelivered(meta);
+            if (meta.resolve) meta.resolve(true);
+        } else if (meta && meta.kind === "wipe") {
             setStatus("Wysłano żądanie wyczyszczenia — dostarczono do serwera", "success");
         } else if (meta && meta.kind === "pair-offer") {
             // echo przychodzi po zakonczeniu doPairClick - komunikat musi
@@ -764,8 +775,16 @@ const controlEcho = new EchoTracker({
             setStatus("Żądanie dostarczone do serwera", "success");
         }
     },
-    onTimeout: (meta: { kind: string; contactName?: string } | null) => {
-        if (meta && meta.kind === "wipe") {
+    onTimeout: (meta: {
+        kind: string;
+        contactName?: string;
+        resolve?: (ok: boolean) => void;
+    } | null) => {
+        if (meta && meta.kind === "mc-del-leg") {
+            // C2: brak echa DELETE nogi — noga nietknieta, status + retry
+            setStatus("Niedoręczono usunięcie: " + (meta.contactName || "?"), "error");
+            if (meta.resolve) meta.resolve(false);
+        } else if (meta && meta.kind === "wipe") {
             setStatus("Wysłano żądanie wyczyszczenia (brak potwierdzenia z serwera)", "info");
         } else if (meta && meta.kind === "pair-offer") {
             setStatus("Wysłano ofertę parowania (brak potwierdzenia z serwera)", "info");
@@ -803,7 +822,13 @@ let inlineGuardAction: (() => void) | null = null;
 // okno kontekstowych bledow wysylki: ostatnia wyslana wiadomosc tekstowa
 // (gra zwraca "Szepnij komu co?" / "Slucham?" bez adresata)
 let lastSentAt = -1e15;
-let lastSentRef: { contactName: string; entry: HistoryEntry; mcLeg?: McLeg } | null = null;
+let lastSentRef: {
+    contactName: string;
+    entry: HistoryEntry;
+    mcLeg?: McLeg;
+    ctrl?: "del-leg";
+    resolve?: (ok: boolean) => void;
+} | null = null;
 
 // ---------------------------------------------------------------------------
 // Small utilities
@@ -1700,7 +1725,18 @@ function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind): AnsiAwa
         const contactName = lastSentRef.contactName;
         const entry = lastSentRef.entry;
         const mcLeg = lastSentRef.mcLeg;
+        const ctrl = lastSentRef.ctrl;
+        const resolve = lastSentRef.resolve;
         lastSentRef = null; // jednorazowe: kolejny blad w oknie = kolejna wysylka
+        if (ctrl === "del-leg") {
+            // C2: blad gry przy DELETE per noga — NIE ruszamy statusu
+            // nogi wysylki (noga zostaje delivered), tylko dedykowany
+            // status; × zostaje do retry
+            setStatus("Niedoręczono usunięcie: " + contactName, "error");
+            if (resolve) resolve(false);
+            if (isWindowOpen() && ui && activeContactName !== null) renderHistory();
+            return null;
+        }
         let viewName = contactName;
         if (mcLeg) {
             // U3: blad dotyczy biezacej nogi (kolejka szeregowa = jedna noga
@@ -3077,8 +3113,9 @@ function renderHistory(): void {
                 meta.appendChild(cd);
             }
             // usuwanie wiadomosci (F10): akcja tylko na wlasnych
-            // szyfrowanych dymkach z licznikiem ramki
-            if (e.dir === "out" && !e.plain && e.counter !== undefined) {
+            // szyfrowanych dymkach - 1:1 z licznikiem ramki, grupowe
+            // z counterami per noga (fala C2)
+            if (e.dir === "out" && !e.plain && (e.counter !== undefined || e.recipients !== undefined)) {
                 const del = document.createElement("button");
                 del.className = "arkszept-msg-del";
                 del.title = "Usuń wiadomość";
@@ -3160,8 +3197,24 @@ function renderHistory(): void {
                 row.appendChild(delLocal);
                 // zdalne kasowanie: tylko wpis biezacej epoki sesji, aktywna
                 // sesja i wlaczone szyfrowanie (U7a: DELETE = ramka
-                // szyfrowana); lokalne "Usun u siebie" bez zmian
-                if (e.sessionFp === fp8Hex(c.machine.fp8) && c.machine.session.active && c.encryptOut) {
+                // szyfrowana); lokalne "Usun u siebie" bez zmian.
+                // Multicast (C2): DELETE szeregowo per dostarczona noga
+                // (counter per noga z C1), wpis znika lokalnie dopiero gdy
+                // wszystkie nogi oznaczono jako usuniete
+                if (e.recipients) {
+                    if (c.machine.session.active && c.encryptOut) {
+                        const delAll = makeButton(
+                            "arkszept-btn arkszept-btn-danger",
+                            "Usuń u wszystkich odbiorców",
+                            "Usuwa wiadomość u Ciebie i u wszystkich odbiorców"
+                        );
+                        delAll.addEventListener("click", () => {
+                            delConfirmEntry = null;
+                            void mcDeleteAll(c, e);
+                        });
+                        row.appendChild(delAll);
+                    }
+                } else if (e.sessionFp === fp8Hex(c.machine.fp8) && c.machine.session.active && c.encryptOut) {
                     const delRemote = makeButton(
                         "arkszept-btn arkszept-btn-danger",
                         "Usuń u obu stron",
@@ -3185,7 +3238,7 @@ function renderHistory(): void {
             }
             // U3 (pkt 6): zwijany wiersz statusu multicast per odbiorca
             if (e.dir === "out" && e.recipients) {
-                msg.appendChild(buildMcStatus(e));
+                msg.appendChild(buildMcStatus(c, e));
             }
             // U6c: rzad istniejacych reakcji + picker
             renderReactionsRow(c, e, msg);
@@ -3210,7 +3263,7 @@ function renderHistory(): void {
 // U3 (UI-v3 pkt 6): wiersz statusu dymka multicast - zwiniety:
 // "✓ dostarczono: A, B · ⏳ C · ✗ D [rozwiń]", rozwiniecie = lista per
 // odbiorca z powodem niepowodzenia
-function buildMcStatus(e: HistoryEntry): HTMLElement {
+function buildMcStatus(host: Contact, e: HistoryEntry): HTMLElement {
     const legs = e.recipients || [];
     const wrap = document.createElement("div");
     const head = document.createElement("div");
@@ -3243,7 +3296,18 @@ function buildMcStatus(e: HistoryEntry): HTMLElement {
             row.className = "arkszept-mc-row";
             const icon = l.status === "delivered" ? "✓" : l.status === "pending" ? "⏳" : "✗";
             row.textContent =
-                icon + " " + l.name + (l.plain ? " (jawnie)" : "") + (l.reason ? " — " + l.reason : "");
+                icon + " " + l.name + (l.plain ? " (jawnie)" : "") +
+                (l.deleted ? " — usunięto u odbiorcy" : l.reason ? " — " + l.reason : "");
+            // C2: zdalne kasowanie per noga (tylko dostarczona, nieusunięta);
+            // DELETE leci na counter nogi (C1)
+            if (l.status === "delivered" && !l.deleted) {
+                const del = makeButton("arkszept-mc-del", "×", "Usuń u odbiorcy");
+                del.addEventListener("click", (ev) => {
+                    ev.stopPropagation();
+                    void mcDeleteLeg(host, e, l);
+                });
+                row.appendChild(del);
+            }
             wrap.appendChild(row);
         }
     }
@@ -5265,6 +5329,85 @@ async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
         console.error("arkszept delete error:", err);
         setStatus("Błąd wysyłki żądania", "error");
     }
+}
+
+// C2: zdalne kasowanie pojedynczej nogi multicastu. DELETE na counter nogi
+// (C1). Sukces = echo ramki (onDelivered mc-del-leg): noga oznaczona
+// "usunięto u odbiorcy"; wpis kasuje dopiero "Usuń u wszystkich
+// odbiorców", gdy wszystkie dostarczone nogi oznaczono. Blad gry lapiemy
+// przez ref ctrl "del-leg" w handleSendError (noga zostaje delivered,
+// status "Niedoręczono usunięcie: Imię", × zostaje do retry); brak echa
+// = timeout kontrolki z tym samym statusem. UWAGA: ramki DELETE maja
+// msgId "AAA" — nadpisuja sie w controlEcho, wiec mcDeleteAll czeka na
+// echo/fail nogi przed wyslka kolejnej (kolejka jak przy wysylce U3).
+async function mcDeleteLeg(host: Contact, entry: HistoryEntry, leg: McLeg): Promise<boolean> {
+    if (!apiRef || leg.counter === undefined || leg.deleted) return false;
+    const rc = contacts.get(leg.name);
+    if (!rc || !rc.machine.session.active) return false;
+    if (!gateForms(rc, "szept", "usunięcie wiadomości")) return false;
+    try {
+        const sealed = await rc.machine.session.seal(buildDeleteInner([leg.counter]));
+        if (!sealed.ok) {
+            setStatus("Błąd szyfrowania: " + humanizeSealReason(sealed.reason), "error");
+            return false;
+        }
+        const msgId = msgIdOfMsgFrame(sealed.frame);
+        return await new Promise<boolean>((res) => {
+            let done = false;
+            const finish = (ok: boolean): void => {
+                if (done) return;
+                done = true;
+                res(ok);
+            };
+            controlEcho.register(msgId, {
+                kind: "mc-del-leg", contactName: rc.name,
+                hostName: host.name, entry: entry, leg: leg, resolve: finish,
+            });
+            lastSentAt = Date.now();
+            lastSentRef = {
+                contactName: rc.name, entry: entry, mcLeg: leg,
+                ctrl: "del-leg", resolve: finish,
+            };
+            void sendFrameLines(rc, sealed.frame, msgId).then((r) => {
+                if (!r.ok) {
+                    controlEcho.discard(msgId);
+                    setStatus("Niedoręczono usunięcie: " + rc.name, "error");
+                    finish(false);
+                }
+            });
+        });
+    } catch (err) {
+        console.error("arkszept mc delete error:", err);
+        setStatus("Błąd wysyłki żądania", "error");
+        return false;
+    }
+}
+
+// C2: "Usuń u wszystkich odbiorców" — DELETE szeregowo per dostarczona
+// noga (jak wysyłka multicastu: jedna świadoma akcja, atrybucja przez
+// kolejkę, noga N+1 dopiero po echu/fail nogi N). Oznaczanie nóg i
+// zniknięcie wpisu dzieje się na echach ramek (mc-del-leg); błąd jednej
+// nogi nie zatrzymuje kolejki (status per noga, retry przez ×).
+async function mcDeleteAll(c: Contact, entry: HistoryEntry): Promise<void> {
+    if (!apiRef || !entry.recipients) return;
+    for (const leg of entry.recipients) {
+        if (leg.status !== "delivered" || leg.deleted || leg.counter === undefined) continue;
+        await mcDeleteLeg(c, entry, leg);
+    }
+}
+
+// C2: po echu DELETE nogi — oznacz noga; jesli wszystkie dostarczone nogi
+// wpisu grupowego oznaczono, wpis znika lokalnie (razem ze statusem).
+function mcDelLegDelivered(meta: { hostName?: string; entry?: HistoryEntry; leg?: McLeg }): void {
+    if (!meta.leg || !meta.entry) return;
+    meta.leg.deleted = true;
+    mcAggregate(meta.entry);
+    const legs = meta.entry.recipients || [];
+    if (legs.every((l) => l.deleted || l.status !== "delivered")) {
+        const host = meta.hostName ? contacts.get(meta.hostName) : null;
+        if (host) removeEntry(host, meta.entry);
+    }
+    if (isWindowOpen() && ui && activeContactName !== null) renderHistory();
 }
 
 // ---------------------------------------------------------------------------

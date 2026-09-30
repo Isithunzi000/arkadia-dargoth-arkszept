@@ -279,6 +279,20 @@ export class EchoTracker {
         return this.pending.has(id);
     }
 
+    /**
+     * Bezwarunkowe wyrejestrowanie (bez onTimeout) — gdy wysylka padla
+     * przed wyruszeniem na drut i echo juz nadejdzie (fala C2: DELETE
+     * per noga multicastu rejestruje pod msgId "AAA", wiec wiszacy wpis
+     * zjadulby echo cudzej kontrolki).
+     * @param {string} id
+     */
+    discard(id) {
+        const p = this.pending.get(id);
+        if (!p) return;
+        this.clearTimeoutFn(p.timer);
+        this.pending.delete(id);
+    }
+
     /** Gasi wszystkie timery (bez onTimeout). */
     clear() {
         for (const p of this.pending.values()) {
