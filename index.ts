@@ -753,26 +753,27 @@ const controlEcho = new EchoTracker({
     timeoutMs: SEND_ECHO_TIMEOUT_MS,
     setTimeoutFn: (cb: () => void, ms: number) => window.setTimeout(cb, ms),
     clearTimeoutFn: (id: number) => window.clearTimeout(id),
-    onDelivered: (meta: { kind: string } | null) => {
+    onDelivered: (meta: { kind: string; contactName?: string } | null) => {
         if (meta && meta.kind === "wipe") {
-            setStatus("Wysłano żądanie wyczyszczenia — dostarczone do serwera", "success");
+            setStatus("Wysłano żądanie wyczyszczenia — dostarczono do serwera", "success");
         } else if (meta && meta.kind === "pair-offer") {
             // echo przychodzi po zakonczeniu doPairClick - komunikat musi
             // niese te sama informacje, bo nadpisuje status po kliku
             setStatus("Wysłano ofertę parowania — dostarczono do serwera", "success");
         } else if (meta && meta.kind === "pair-accept") {
-            setStatus("Sparowano — porównaj kod bezpieczeństwa z rozmówcą", "success");
+            // 1e: wersja z imieniem (jak wpis w historii)
+            setStatus("Sparowano" + (meta.contactName ? ": " + meta.contactName : "") + " — porównaj kod bezpieczeństwa", "success");
         } else {
             setStatus("Żądanie dostarczone do serwera", "success");
         }
     },
-    onTimeout: (meta: { kind: string } | null) => {
+    onTimeout: (meta: { kind: string; contactName?: string } | null) => {
         if (meta && meta.kind === "wipe") {
             setStatus("Wysłano żądanie wyczyszczenia (brak potwierdzenia z serwera)", "info");
         } else if (meta && meta.kind === "pair-offer") {
             setStatus("Wysłano ofertę parowania (brak potwierdzenia z serwera)", "info");
         } else if (meta && meta.kind === "pair-accept") {
-            setStatus("Sparowano — porównaj kod bezpieczeństwa (brak potwierdzenia z serwera)", "info");
+            setStatus("Sparowano" + (meta.contactName ? ": " + meta.contactName : "") + " — porównaj kod bezpieczeństwa (brak potwierdzenia z serwera)", "info");
         } else {
             setStatus("Żądanie wysłane (brak potwierdzenia z serwera)", "info");
         }
@@ -2602,6 +2603,27 @@ function makeButton(cls: string, label: string, title?: string): HTMLButtonEleme
     return b;
 }
 
+// ---------------------------------------------------------------------------
+// 1e: warstwa komunikatow UI — surowe powody z wire.js nigdy wprost na ekran
+// ---------------------------------------------------------------------------
+const SEAL_REASON_HUMAN: Record<string, string> = {
+    "sesja zamknieta": "sesja została zamknięta",
+    "przepelnienie licznika wysylkowego": "przekroczono limit wiadomości sesji — napraw szyfrowanie",
+    "awaria zapisu stanu — wysylka przerwana": "nie udało się zapisać stanu sesji — spróbuj ponownie",
+    "brak oferty do akceptacji": "rozmówca nie wysłał oferty parowania",
+    "self-pair zakazany": "nie możesz sparować kontaktu z samym sobą",
+    "pierwszenstwo strony LO — czekaj na akceptacje wlasnej oferty":
+        "jednocześnie wysłaliście oferty parowania — poczekaj chwilę i spróbuj ponownie",
+};
+function humanizeSealReason(reason: string | null | undefined): string {
+    if (!reason) return "nieznany błąd";
+    return SEAL_REASON_HUMAN[reason] || reason;
+}
+// 1e: duplikaty komunikatow do stalych
+const MSG_NO_WEBCRYPTO = "Przeglądarka nie obsługuje szyfrowania (WebCrypto)";
+const MSG_KEYGEN_FAIL = "Nie udało się wygenerować kluczy — napisz coś w grze i spróbuj ponownie";
+const MSG_CRYPTO_ON = "Szyfrowanie szeptów włączone";
+
 function setStatus(text: string, kind: StatusKind = "info"): void {
     if (!ui) return;
     ui.status.textContent = text;
@@ -2800,7 +2822,7 @@ function renderContactList(): void {
             bp.addEventListener("click", (ev) => {
                 ev.stopPropagation();
                 c.encryptOut = true;
-                setStatus("Szyfrowanie szeptów włączone", "success");
+                setStatus(MSG_CRYPTO_ON, "success");
                 renderContactList();
                 if (activeContactName === c.name) {
                     renderEncryptToggle();
@@ -3979,7 +4001,7 @@ async function doPairClick(): Promise<void> {
     // nawet gdy kontakt ma ustawiony nosnik telepatia
     if (!gateForms(c, "szept", "parowanie")) return;
     if (!hasSubtle()) {
-        setStatus("Przeglądarka nie obsługuje szyfrowania (WebCrypto)", "error");
+        setStatus(MSG_NO_WEBCRYPTO, "error");
         return;
     }
     setBusy(true);
@@ -3990,13 +4012,13 @@ async function doPairClick(): Promise<void> {
             frame = c.machine.clickPair().frame;
         } catch (err) {
             console.error("arkszept keygen error:", err);
-            setStatus("Nie udało się wygenerować kluczy — napisz coś w grze i spróbuj ponownie", "error");
+            setStatus(MSG_KEYGEN_FAIL, "error");
             return;
         }
         controlEcho.register("AAA", { kind: "pair-offer", contactName: c.name });
         const r = await sendFrameLines(c, frame, "AAA", "szept");
         if (!r.ok) {
-            setStatus(r.reason || "Błąd wysyłki", "error");
+            setStatus("Błąd wysyłki: " + humanizeSealReason(r.reason), "error");
             return;
         }
         appendHistory(c, {
@@ -4019,7 +4041,7 @@ async function doAcceptClick(): Promise<void> {
     // akceptacja parowania tez szeptem - symetrycznie z oferta
     if (!gateForms(c, "szept", "parowanie")) return;
     if (!hasSubtle()) {
-        setStatus("Przeglądarka nie obsługuje szyfrowania (WebCrypto)", "error");
+        setStatus(MSG_NO_WEBCRYPTO, "error");
         return;
     }
     setBusy(true);
@@ -4030,17 +4052,17 @@ async function doAcceptClick(): Promise<void> {
             r = await c.machine.clickAccept();
         } catch (err) {
             console.error("arkszept keygen error:", err);
-            setStatus("Nie udało się wygenerować kluczy — napisz coś w grze i spróbuj ponownie", "error");
+            setStatus(MSG_KEYGEN_FAIL, "error");
             return;
         }
         if (!r.ok) {
-            setStatus(r.reason, "error");
+            setStatus("Błąd wysyłki: " + humanizeSealReason(r.reason), "error");
             return;
         }
         controlEcho.register("AAA", { kind: "pair-accept", contactName: c.name });
         const sent = await sendFrameLines(c, r.frame, "AAA", "szept");
         if (!sent.ok) {
-            setStatus(sent.reason || "Błąd wysyłki", "error");
+            setStatus("Błąd wysyłki: " + humanizeSealReason(sent.reason), "error");
             return;
         }
         c.desync = false; // akceptacja = nowa sesja, desync przestaje obowiazywac
@@ -4050,7 +4072,7 @@ async function doAcceptClick(): Promise<void> {
             kind: "success",
             text: "Sparowano: " + c.name + " — porównaj kod bezpieczeństwa",
         });
-        setStatus("Sparowano — porównaj kod bezpieczeństwa z rozmówcą", "success");
+        setStatus("Sparowano: " + c.name + " — porównaj kod bezpieczeństwa", "success");
         renderPairZone();
     } finally {
         setBusy(false);
@@ -4073,7 +4095,7 @@ async function doUnpairClick(): Promise<void> {
             controlEcho.register(msgId, { kind: "unpair", contactName: c.name });
             const r = await sendFrameLines(c, frame, msgId);
             if (!r.ok) {
-                setStatus(r.reason || "Błąd wysyłki", "error");
+                setStatus("Błąd wysyłki: " + humanizeSealReason(r.reason), "error");
                 renderPairZone();
                 return;
             }
@@ -4105,7 +4127,7 @@ async function doResetNotifyClick(): Promise<void> {
         controlEcho.register("AAA", { kind: "reset", contactName: c.name });
         const r = await sendFrameLines(c, frame, "AAA");
         if (!r.ok) {
-            setStatus(r.reason || "Błąd wysyłki", "error");
+            setStatus("Błąd wysyłki: " + humanizeSealReason(r.reason), "error");
             renderPairZone();
             return;
         }
@@ -5192,7 +5214,7 @@ async function runWipe(): Promise<void> {
     try {
         const sealed = await c.machine.session.seal(buildWipeHistoryInner());
         if (!sealed.ok) {
-            setStatus(sealed.reason || "Błąd wysyłki żądania", "error");
+            setStatus("Błąd szyfrowania: " + humanizeSealReason(sealed.reason), "error");
             return;
         }
         const msgId = msgIdOfMsgFrame(sealed.frame);
@@ -5200,7 +5222,7 @@ async function runWipe(): Promise<void> {
         controlEcho.register(msgId, { kind: "wipe", contactName: c.name });
         const r = await sendFrameLines(c, sealed.frame, msgId);
         if (!r.ok) {
-            setStatus(r.reason || "Błąd wysyłki żądania", "error");
+            setStatus("Błąd wysyłki żądania: " + humanizeSealReason(r.reason), "error");
         }
     } catch (err) {
         console.error("arkszept wipe error:", err);
@@ -5228,14 +5250,14 @@ async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
     try {
         const sealed = await c.machine.session.seal(buildDeleteInner([e.counter]));
         if (!sealed.ok) {
-            setStatus(sealed.reason || "Błąd wysyłki żądania", "error");
+            setStatus("Błąd szyfrowania: " + humanizeSealReason(sealed.reason), "error");
             return;
         }
         const msgId = msgIdOfMsgFrame(sealed.frame);
         controlEcho.register(msgId, { kind: "del", contactName: c.name });
         const r = await sendFrameLines(c, sealed.frame, msgId);
         if (!r.ok) {
-            setStatus(r.reason || "Błąd wysyłki żądania", "error");
+            setStatus("Błąd wysyłki żądania: " + humanizeSealReason(r.reason), "error");
             return;
         }
         removeEntry(c, e);
@@ -5331,14 +5353,14 @@ async function sendText(): Promise<void> {
         return;
     }
     if (!sealed.ok) {
-        setStatus(sealed.reason || "Błąd szyfrowania", "error");
+        setStatus("Błąd szyfrowania: " + humanizeSealReason(sealed.reason), "error");
         return;
     }
 
     const msgId = msgIdOfMsgFrame(sealed.frame);
     const result = await sendFrameLines(c, sealed.frame, msgId);
     if (!result.ok) {
-        setStatus(result.reason || "Błąd wysyłki", "error");
+        setStatus("Błąd wysyłki: " + humanizeSealReason(result.reason), "error");
         return;
     }
     stirEntropy("send");
@@ -5455,7 +5477,7 @@ function sendMulticastLeg(
             }
             if (!sealed.ok) {
                 leg.status = "failed";
-                leg.reason = sealed.reason || "błąd szyfrowania";
+                leg.reason = sealed.reason ? humanizeSealReason(sealed.reason) : "błąd szyfrowania";
                 mcAggregate(entry);
                 resolve();
                 return;
@@ -5474,7 +5496,7 @@ function sendMulticastLeg(
             const result = await sendFrameLines(rc, sealed.frame, msgId, "szept");
             if (!result.ok) {
                 leg.status = "failed";
-                leg.reason = result.reason || "błąd wysyłki";
+                leg.reason = result.reason ? humanizeSealReason(result.reason) : "błąd wysyłki";
                 mcAggregate(entry);
                 resolve();
                 return;
@@ -5519,7 +5541,7 @@ async function sendMulticast(host: Contact, m: string): Promise<void> {
         setStatus(
             skipped.length === 0
                 ? "Zaznacz co najmniej jednego odbiorcę"
-                : "Pominięto: " + skipped.map((s) => s.name + " (" + s.reason + ")").join(", "),
+                : "Pominięto: " + skipped.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "),
             "error"
         );
         return;
@@ -5584,9 +5606,9 @@ async function sendMulticast(host: Contact, m: string): Promise<void> {
     mcAggregate(entry);
     const parts: string[] = [];
     if (skipped.length)
-        parts.push("Pominięto: " + skipped.map((s) => s.name + " (" + s.reason + ")").join(", "));
+        parts.push("Pominięto: " + skipped.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
     if (failed.length)
-        parts.push("Niedoręczono: " + failed.map((s) => s.name + " (" + s.reason + ")").join(", "));
+        parts.push("Niedoręczono: " + failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
     setStatus(parts.join(" · "), parts.length ? "error" : "info");
     if (isWindowOpen() && ui && activeContactName === host.name) renderHistory();
 }
@@ -5724,7 +5746,14 @@ async function startVosRecording(): Promise<void> {
     }, VOICE_HARD_STOP_MS);
     vosRecording = { tickTimer, stopTimer, startedAt };
     renderVosRecIndicator();
-    setStatus("Nagrywanie… kliknij 🎤 ponownie, aby zakończyć (max 10 s)", "info");
+    // TODO-W3: stringi nagrywania ruszy tier 30 s (W3) — dwie wersje:
+    // przelacznik vs PTT; wybor przez loadVoicePtt()
+    setStatus(
+        loadVoicePtt()
+            ? "Nagrywanie… puść klawisz, aby zakończyć (max 10 s)"
+            : "Nagrywanie… kliknij ponownie 🎤, aby zakończyć (max 10 s)",
+        "info"
+    );
     updateControlsEnabled();
 }
 
@@ -5894,9 +5923,9 @@ async function sendVosPreview(): Promise<void> {
     else entry.status = legsAll[0].leg.status;
     const parts: string[] = [];
     if (plan.skipped.length)
-        parts.push("Pominięto: " + plan.skipped.map((s) => s.name + " (" + s.reason + ")").join(", "));
+        parts.push("Pominięto: " + plan.skipped.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
     if (failed.length)
-        parts.push("Niedoręczono: " + failed.map((s) => s.name + " (" + s.reason + ")").join(", "));
+        parts.push("Niedoręczono: " + failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
     setStatus(parts.join(" · "), parts.length ? "error" : "info");
     if (isWindowOpen() && ui && activeContactName === host.name) renderHistory();
 }
@@ -6057,7 +6086,7 @@ function renderVosPreview(): void {
         const sk = document.createElement("div");
         sk.className = "arkszept-vos-skipped";
         sk.textContent =
-            "Pominięto: " + plan.skipped.map((s) => s.name + " (" + s.reason + ")").join(", ");
+            "Pominięto: " + plan.skipped.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", ");
         view.appendChild(sk);
     }
 
@@ -6594,7 +6623,7 @@ async function sendIosPreview(): Promise<void> {
     const c = activeContact();
     if (!c) return;
     if (iosCooldownLeft() > 0) {
-        setStatus("Kolejny obraz możesz wysłać po zakończeniu odliczania", "error");
+        setStatus("Kolejny obraz możesz wysłać po zakończeniu odliczania", "info");
         return;
     }
     const p = iosPreview;
@@ -6657,7 +6686,7 @@ async function sendIosPreview(): Promise<void> {
     await sendMulticastLeg(c, c, entry, leg, inner);
     entry.status = leg.status;
     if (leg.status === "failed") {
-        setStatus("Niedoręczono: " + c.name + " (" + (leg.reason || "błąd") + ")", "error");
+        setStatus("Niedoręczono: " + c.name + " (" + humanizeSealReason(leg.reason) + ")", "error");
     }
     if (isWindowOpen() && ui && activeContactName === c.name) renderHistory();
     renderImgGate(); // cooldown odswiezony od razu po starcie wysylki
@@ -6740,13 +6769,13 @@ async function sendReaction(c: Contact, e: HistoryEntry, emoji: number): Promise
         return;
     }
     if (!sealed.ok) {
-        setStatus(sealed.reason || "Błąd szyfrowania", "error");
+        setStatus("Błąd szyfrowania: " + humanizeSealReason(sealed.reason), "error");
         return;
     }
     const msgId = msgIdOfMsgFrame(sealed.frame);
     controlEcho.register(msgId, { kind: "react", contactName: c.name });
     const r = await sendFrameLines(c, sealed.frame, msgId);
-    if (!r.ok) setStatus(r.reason || "Błąd wysyłki reakcji", "error");
+    if (!r.ok) setStatus("Błąd wysyłki reakcji: " + humanizeSealReason(r.reason), "error");
     stirEntropy("react");
 }
 
@@ -7284,7 +7313,7 @@ function buildContent(): HTMLElement {
         c.encryptOut = ui.encryptCheck.checked;
         setStatus(
             c.encryptOut
-                ? "Szyfrowanie szeptów włączone"
+                ? MSG_CRYPTO_ON
                 : "Szyfrowanie wyłączone — szepty wychodzą jawnie",
             c.encryptOut ? "success" : "info"
         );
