@@ -884,9 +884,12 @@ class TestU3MulticastStatic(unittest.TestCase):
         for s in ["Zaznacz co najmniej jednego odbiorcę",
                   "Pominięto: ", "niesparowany"]:
             self.assertIn(s, self.ts, f"brak straznika wysylki: {s}")
-        body = self.ts.split("function sendMulticast")[1].split("\n}\n")[0]
-        self.assertIn('"szept"', body,
-                      "nogi multicastu musza wychodzic szeptem (forceBearer)")
+        leg = self.ts.split("function sendMulticastLeg")[1].split("\n}\n")[0]
+        self.assertIn("forceBearer", leg,
+                      "sendMulticastLeg musi przyjmowac forceBearer (B4.2)")
+        self.assertIn("sendFrameLines(rc, sealed.frame, msgId, forceBearer)",
+                      leg, "nogi multicastu: bearer z forceBearer, nie z "
+                      "nosnika odbiorcy (B4.2)")
 
 
 # ---------------------------------------------------------------------------

@@ -114,9 +114,6 @@ const TELEPATHY_REMOTE_RE = /^W twoim umysle rozbrzmiewa glos ([A-Za-z]+): (.+)$
 const TELEPATHY_LOCAL_RE =
     /^([A-Za-z]+) koncentruje sie przez chwile, a w twoim umysle rozbrzmiewa (?:jej|jego) glos: (.+)$/;
 const TELEPATHY_ECHO_RE = /^Myslisz do ([A-Za-z]+): (.+)$/;
-// wygasniecie euforii: linia asynchroniczna (nie zwiazana z wysylka) -
-// zostaje na ekranie, tylko status informacyjny, pendingi nietkniete
-const TELEPATHY_EXPIRED_RE = /^Euforia mija, a twoj umysl znowu zamyka sie w sobie\.$/;
 const ERR_TELEPATHY_RE = /^Slucham\?$/;
 // cel telepatii offline/niedostepny
 const ERR_TELEPATHY_OFFLINE_RE = /^Wydaje sie, ze nikt cie nie uslyszal\.$/;
@@ -1687,13 +1684,13 @@ type SendErrorKind = "generic" | "offline" | "inactive";
 const SEND_ERROR_MSGS: Record<SendErrorKind, string> = {
     generic: "Niedoręczono — sprawdź formy kontaktu (menu ⋮ → Edytuj kontakt) i czy rozmówca jest w grze",
     offline: "Niedoręczono — rozmówca niedostępny (offline?)",
-    inactive: "Niedoręczono — telepatia nieaktywna (euforia wygasła?)",
+    inactive: "Niedoręczono — telepatia nie działa (przełącz nośnik na szept)",
 };
 // U3: krotkie powody do wiersza statusu dymka multicast (per odbiorca)
 const MC_ERROR_REASONS: Record<SendErrorKind, string> = {
     generic: "zła forma albo offline",
     offline: "offline",
-    inactive: "telepatia nieaktywna",
+    inactive: "telepatia nie działa",
 };
 
 function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind): AnsiAwareBuffer | null {
@@ -1737,19 +1734,7 @@ function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind): AnsiAwa
     }
 }
 
-// Wygasniecie euforii ("Euforia mija, ..."): zdarzenie asynchroniczne,
-// NIE jest odpowiedzia na konkretna wysylke - pendingi zostaja, linia
-// zostaje na ekranie, tylko status informacyjny.
-function handleTelepathyExpired(line: AnsiAwareBuffer): AnsiAwareBuffer | null {
-    try {
-        if (!apiRef) return line;
-        setStatus("Telepatia wygasła (euforia minęła) — kolejne telepatie mogą nie dojść", "info");
-        return line;
-    } catch (err) {
-        console.error("arkszept telepathy-expired error:", err);
-        return line;
-    }
-}
+
 
 function noteSent(contactName: string, entry: HistoryEntry, mcLeg?: McLeg): void {
     lastSentAt = Date.now();
@@ -4083,7 +4068,7 @@ async function doUnpairClick(): Promise<void> {
     if (!apiRef) return;
     const c = activeContact();
     if (!c) return;
-    if (!gateForms(c, bearerOf(c), "usunięcie parowania")) return;
+    if (!gateForms(c, "szept", "usunięcie parowania")) return;
     setBusy(true);
     try {
         stirEntropy("unpair");
@@ -4119,7 +4104,7 @@ async function doResetNotifyClick(): Promise<void> {
     if (!apiRef) return;
     const c = activeContact();
     if (!c) return;
-    if (!gateForms(c, bearerOf(c), "naprawa szyfrowania")) return;
+    if (!gateForms(c, "szept", "naprawa szyfrowania")) return;
     setBusy(true);
     try {
         stirEntropy("reset");
@@ -5198,7 +5183,7 @@ async function runWipe(): Promise<void> {
     if (!apiRef || activeContactName === null) return;
     const c = contacts.get(activeContactName);
     if (!c || !c.machine.session.active) return;
-    if (!gateForms(c, bearerOf(c), "wyczyszczenie rozmowy")) return;
+    if (!gateForms(c, "szept", "wyczyszczenie rozmowy")) return;
 
     c.history = [];
     vosPurgeContact(c.name); // U4b: wipe obejmuje glos (16.7)
@@ -5246,7 +5231,7 @@ function removeEntry(c: Contact, e: HistoryEntry): void {
 // Zero auto-send: jedyna ramka wystrzeliwana klikiem uzytkownika.
 async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
     if (!apiRef || e.counter === undefined || !c.machine.session.active) return;
-    if (!gateForms(c, bearerOf(c), "usunięcie wiadomości")) return;
+    if (!gateForms(c, "szept", "usunięcie wiadomości")) return;
     try {
         const sealed = await c.machine.session.seal(buildDeleteInner([e.counter]));
         if (!sealed.ok) {
@@ -5456,7 +5441,8 @@ function sendMulticastLeg(
     rc: Contact,
     entry: HistoryEntry,
     leg: McLeg,
-    inner: Uint8Array
+    inner: Uint8Array,
+    forceBearer?: Bearer
 ): Promise<void> {
     return new Promise((resolve) => {
         void (async () => {
@@ -5493,7 +5479,7 @@ function sendMulticastLeg(
                 }
             }
             const msgId = msgIdOfMsgFrame(sealed.frame);
-            const result = await sendFrameLines(rc, sealed.frame, msgId, "szept");
+            const result = await sendFrameLines(rc, sealed.frame, msgId, forceBearer);
             if (!result.ok) {
                 leg.status = "failed";
                 leg.reason = result.reason ? humanizeSealReason(result.reason) : "błąd wysyłki";
@@ -5600,7 +5586,7 @@ async function sendMulticast(host: Contact, m: string): Promise<void> {
             failed.push({ name: leg.name, reason: leg.reason });
             continue;
         }
-        await sendMulticastLeg(host, rc, entry, leg, mcTextInner(m, ttlSec));
+        await sendMulticastLeg(host, rc, entry, leg, mcTextInner(m, ttlSec), "szept");
         if (leg.status === "failed") failed.push({ name: leg.name, reason: leg.reason || "niedoręczono" });
     }
     mcAggregate(entry);
@@ -5885,6 +5871,7 @@ async function sendVosPreview(): Promise<void> {
         text: voiceLabelText(durationMs, caption),
         status: "pending",
         voice: { codecId: legsAll[0].codecId, durationMs, caption, bitstream: firstBits },
+        bearer: legsAll.length === 1 ? bearerOf(legsAll[0].rc) : "szept"
     };
     if (legsAll.length > 1) entry.recipients = legsAll.map((l) => l.leg);
     pushCapped(host.history, entry, HISTORY_CAP);
@@ -5916,7 +5903,7 @@ async function sendVosPreview(): Promise<void> {
             continue;
         }
         const inner = buildVoiceInner(codecId, durationMs, capBytes, bits);
-        await sendMulticastLeg(host, rc, entry, leg, inner);
+        await sendMulticastLeg(host, rc, entry, leg, inner, legsAll.length === 1 ? undefined : "szept");
         if (leg.status === "failed") failed.push({ name: leg.name, reason: leg.reason || "niedoręczono" });
     }
     if (entry.recipients) mcAggregate(entry);
@@ -6359,8 +6346,9 @@ function renderImgGate(): void {
         btn.disabled = true;
         btn.title = "Obrazy wymagają szyfrowania — włącz „Szyfruj szepty”";
     } else if (tele) {
-        btn.disabled = true;
-        btn.title = "Obrazy tylko szeptem — rozmówca musi być na lokacji";
+        // 1f: IoS przez telepatię dozwolony - drabinka capuje do 2 linii
+        btn.disabled = busy;
+        btn.title = "Przez telepatię: max 2 linie";
     } else if (left > 0) {
         btn.disabled = true;
         const s = Math.ceil(left / 1000);
@@ -6409,12 +6397,13 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
     const gray = loadIosGray();
     const presets = IOS_PRESETS[format === IMAGE_FORMAT_AVIF ? "avif" : "webp"][gray ? "gray" : "color"];
     const capLen = 0; // caption dopiero w podgladzie; budzet liczony z zapasem
+    const teleCap = bearerOf(c) === "telepatia"; // 1f: IoS tele dozwolony, cap 2 linie
     let chosen: { encoded: Uint8Array; maxDim: number; quality: number } | null = null;
     try {
         for (const [maxDim, quality] of presets) {
             const encoded = await ios.encodeImage(decoded, maxDim, quality, format, gray);
             // I1: budzet = frame 25 B + naglowek + caption + bytes <= 6 linii
-            if (imageFits(25 + 8 + capLen + encoded.length)) {
+            if (imageFits(25 + 8 + capLen + encoded.length) && (!teleCap || imageLines(25 + 8 + capLen + encoded.length) <= TELEPATHY_MAX_LINES)) {
                 chosen = { encoded, maxDim, quality };
                 break;
             }
@@ -6645,15 +6634,12 @@ async function sendIosPreview(): Promise<void> {
         setStatus("Błąd przygotowania obrazu", "error");
         return;
     }
-    // F-1 (audyt W8 2026-09-27): preset dobrany w iosProcessBytes z capLen=0;
-    // caption doklejony w podgladzie moze przepchnac ramke ponad 6 linii —
-    // odbiorca odrzucal ja wtedy notka "Obraz nie dotarl" (dispatchInner).
-    // Estymator ten sam co przy telepatii (2586), spojny z odbiorca.
-    if (estimateMsgLines(inner.length, ttlSec !== null) > 6) {
-        setStatus("Obraz z podpisem przekracza limit 6 linii — zmniejsz obraz lub usuń podpis", "error");
+    // F-1 (audyt W8): estymator identyczny z odbiorca; cap zalezy od nosnika
+    const lineCap = bearerOf(c) === "telepatia" ? TELEPATHY_MAX_LINES : 6;
+    if (estimateMsgLines(inner.length, ttlSec !== null) > lineCap) {
+        setStatus("Obraz z podpisem przekracza limit " + lineCap + " linii" + (lineCap === TELEPATHY_MAX_LINES ? " na telepatię" : "") + " — zmniejsz obraz lub usuń podpis", "error");
         return;
     }
-    iosCooldownStart(); // PRZED pierwszym fragmentem (decyzja 28), ALE po pelnej walidacji ramki (F-7: odrzut nie moze spalic cooldownu)
     const entry: HistoryEntry = {
         ts: Date.now(),
         dir: "out",
@@ -6683,8 +6669,9 @@ async function sendIosPreview(): Promise<void> {
     }
     // IoS 1-do-1: jedna noga, szeptem (telepatia zakazana - v1.4)
     const leg: McLeg = { name: c.name, status: "pending" };
-    await sendMulticastLeg(c, c, entry, leg, inner);
+    await sendMulticastLeg(c, c, entry, leg, inner, bearerOf(c) === "telepatia" ? undefined : "szept");
     entry.status = leg.status;
+    if (leg.status !== "failed") iosCooldownStart(); // 1f: dopiero za pierwszym pomyslnym fragmentem (F-7)
     if (leg.status === "failed") {
         setStatus("Niedoręczono: " + c.name + " (" + humanizeSealReason(leg.reason) + ")", "error");
     }
@@ -7439,12 +7426,7 @@ export async function init(api: PluginApi): Promise<PluginInfo> {
         (line: AnsiAwareBuffer, matches: RegExpMatchArray) => handleIncomingTeleLocal(line, matches),
         TAG
     );
-    api.triggers.register(
-        TELEPATHY_EXPIRED_RE,
-        (line: AnsiAwareBuffer) => handleTelepathyExpired(line),
-        TAG
-    );
-    api.triggers.register(
+        api.triggers.register(
         ERR_WHISPER_RE,
         (line: AnsiAwareBuffer) => handleSendError(line, "generic"),
         TAG
