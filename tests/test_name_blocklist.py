@@ -71,6 +71,8 @@ class TestNameBlocklist(unittest.TestCase):
             )
         hits = []
         for f in tracked_files():
+            if f == "tests/test_name_blocklist.py":
+                continue  # straznik sam zawiera wzorce w komentarzu — wykluczamy siebie
             binary = is_binary_embedded(f)
             try:
                 text = (ROOT / f).read_text(

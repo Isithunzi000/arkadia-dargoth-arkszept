@@ -4,7 +4,7 @@ Wersja dokumentu: 1.1 (2026-09-28)
 Status: normatywny — zatwierdzony 2026-09-28 (decyzja ownera: zero
 kompatybilności wstecznej, ratchet twardo obowiązkowy).
 
-**Stan implementacji (2026-09-30, aktualny plugin 3.9.2):** zrealizowane
+**Stan implementacji (2026-09-30, aktualny plugin 3.9.3):** zrealizowane
 i zwolnione — fale W1–W4 zamknięte: rdzeń ratcheta w wire.js (plugin
 3.9.0, rp `a3ee207`), mirror `arkadia-dargoth-testy` + wektory
 ratcheta w Lua (32/32), release v3.9.0, macierz e2e 5/5 (chromium,
