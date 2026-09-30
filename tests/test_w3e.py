@@ -35,8 +35,8 @@ class TestW3eIkony(unittest.TestCase):
                          "ikona telepatii poza meta wpisu historii")
         self.assertIn('e.bearer === "telepatia"', self.ts,
                       "brak bramki nośnika wpisu")
-        self.assertIn('chan.title = "telepatia"', self.ts,
-                      "brak tooltipu telepatia przy wpisie")
+        self.assertIn('chan.title = "No' + chr(347) + 'nik: telepatia"', self.ts,
+                      "brak tooltipu No\u015bnik: telepatia przy wpisie")
         # definicja pola na typie wpisu
         m = re.search(r"type HistoryEntry = \{[\s\S]*?\n\};", self.ts)
         self.assertIsNotNone(m, "brak typu HistoryEntry")

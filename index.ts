@@ -1980,13 +1980,21 @@ function onVoiceBindKeyup(ev: KeyboardEvent): void {
     if (!loadVoicePtt()) return;
     const bind = loadVoiceBind();
     if (!bind) return;
+    // 1i (B5c): PTT konczy sie na keyupie KAZDEGO skladnika kombinacji.
+    // Stare porownanie modyfikatorow zawieszalo nagrywanie, gdy OS wyslal
+    // keyup glownego klawisza bez trzymanego CTRL (puszczenie CTRL przed V)
+    // albo gdy puszczono modyfikator, a glowny klawisz nadal byl trzymany.
+    if (ev.code === bind.code) {
+        if (vosRecording) void finishVosRecording();
+        return;
+    }
     if (
-        ev.code !== bind.code ||
-        ev.ctrlKey !== bind.ctrl ||
-        ev.altKey !== bind.alt ||
-        ev.shiftKey !== bind.shift
-    ) return;
-    if (vosRecording) void finishVosRecording();
+        (bind.ctrl && (ev.code === "ControlLeft" || ev.code === "ControlRight")) ||
+        (bind.alt && (ev.code === "AltLeft" || ev.code === "AltRight")) ||
+        (bind.shift && (ev.code === "ShiftLeft" || ev.code === "ShiftRight"))
+    ) {
+        if (vosRecording) void finishVosRecording();
+    }
 }
 
 function onRootKeydown(ev: KeyboardEvent): void {
@@ -2029,6 +2037,9 @@ function onRootKeydown(ev: KeyboardEvent): void {
             ev.stopPropagation();
             return;
         }
+        // 1i (B5d): klient zamyka niepiety popup na tym Escape mimo
+        // defaultPrevented — konczymy nagrywanie, zanim okno zniknie
+        if (vosRecording) void finishVosRecording();
     }
     // tryb przechwytywania w Ustawieniach: Esc anuluje, modyfikatory same
     // w sobie ignorowane, kazda inna kombinacja zapisuje bind
@@ -2254,7 +2265,7 @@ const STYLE_CSS =
     ".arkszept-row-spread{display:flex;align-items:center;justify-content:space-between;gap:0.4rem;}" +
     ".arkszept-grow{flex:1;min-width:0;}" +
     ".arkszept-input,.arkszept-search,.arkszept-textarea{padding:0.3rem 0.5rem;border:1px solid var(--arkszept-border);border-radius:0.25rem;background-color:var(--arkszept-surface);color:var(--arkszept-text);font-size:13px;}" +
-    ".arkszept-input::placeholder,.arkszept-textarea::placeholder{color:var(--arkszept-text-dim);}" +
+    ".arkszept-input::placeholder,.arkszept-textarea::placeholder{color:var(--arkszept-text-dim);font-size:10.5px;}" +
     ".arkszept-input:focus,.arkszept-search:focus,.arkszept-textarea:focus{border-color:var(--arkszept-accent);outline:none;}" +
     // U1: dwupanelowy layout z auto-doborem (UI-v3 pkt 2); .arkszept-body
     // musi nadpisac regule .arkszept-root>*{flex:0 0 auto}
@@ -3023,7 +3034,7 @@ function renderHistory(): void {
             if ((e.dir === "out" || e.dir === "in") && e.bearer === "telepatia") {
                 const chan = document.createElement("span");
                 chan.className = "arkszept-msg-chan";
-                chan.title = "telepatia";
+                chan.title = "Nośnik: telepatia";
                 chan.innerHTML = swIcon("telepathy");
                 meta.appendChild(chan);
             }
@@ -4271,6 +4282,9 @@ function goBackToList(): void {
         showInlineGuard(() => goBackToList());
         return;
     }
+    // 1i (B5d): wyjscie z rozmowy (persistent popup zostaje otwarty)
+    // konczy nagrywanie — spojnie ze switchTo, ktory abortuje
+    if (vosRecording) void finishVosRecording();
     cancelInline();
     singlePaneView = "list";
     renderPaneVisibility();
@@ -4942,13 +4956,13 @@ function buildAddInline(host: HTMLElement): void {
     const genitiveInput = document.createElement("input");
     genitiveInput.type = "text";
     genitiveInput.className = "arkszept-input";
-    genitiveInput.placeholder = "Dopełniacz";
+    genitiveInput.placeholder = "Dopełniacz (kogo? czego?)";
     genitiveInput.autocomplete = "off";
 
     const dativeInput = document.createElement("input");
     dativeInput.type = "text";
     dativeInput.className = "arkszept-input";
-    dativeInput.placeholder = "Celownik";
+    dativeInput.placeholder = "Celownik (komu? czemu?)";
     dativeInput.autocomplete = "off";
 
     inputs.appendChild(nameInput);
@@ -5027,14 +5041,14 @@ function buildEditInline(host: HTMLElement): void {
     const genitiveInput = document.createElement("input");
     genitiveInput.type = "text";
     genitiveInput.className = "arkszept-input";
-    genitiveInput.placeholder = "Dopełniacz";
+    genitiveInput.placeholder = "Dopełniacz (kogo? czego?)";
     genitiveInput.autocomplete = "off";
     genitiveInput.value = c.genitive;
 
     const dativeInput = document.createElement("input");
     dativeInput.type = "text";
     dativeInput.className = "arkszept-input";
-    dativeInput.placeholder = "Celownik";
+    dativeInput.placeholder = "Celownik (komu? czemu?)";
     dativeInput.autocomplete = "off";
     dativeInput.value = c.dative;
 
@@ -7346,10 +7360,16 @@ function togglePopup(): void {
             // zostaje, ale pytanie daje jawną decyzje uzytkownika)
             if (inlineMode !== null && inlineDirty) {
                 showInlineGuard(() => {
+                    // 1i (B5d): zamkniecie okna w trakcie nagrywania je
+                    // konczy (persistent popup zyje dalej — po reopen
+                    // wskaznik nagrywania ma byc martwy)
+                    if (vosRecording) void finishVosRecording();
                     if (popup) popup.close();
                 });
                 return;
             }
+            // 1i (B5d): jak wyzej — prosta sciezka zamkniecia
+            if (vosRecording) void finishVosRecording();
             popup.close();
         } else {
             void popup.open();
