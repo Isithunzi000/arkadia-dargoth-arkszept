@@ -4226,6 +4226,7 @@ function switchTo(name: string, openConversation = false): void {
     pickerOpen = false;
     mcMode = "current";
     mcPicked = new Set<string>();
+    mcAutoNote = null; // 1d: notka auto-zaznaczenia ginie z pickerem
     // U4b: podglad/nagrywanie glosowki porzucane przy przelaczeniu rozmowy
     vosAbort();
     iosAbort(); // U5: podglad obrazu tez
@@ -4452,15 +4453,37 @@ function isPaired(c: Contact): boolean {
 
 // auto-zaznaczenie: NIGDY nie wysyla - tylko ustawia zaznaczenie (UI-v3
 // pkt 7.2); wysylka zawsze swiadomym [Wyslij]
+// 1d: GMCP desc to pelny opis postaci (MUD anonimowy), nigdy czyste
+// imie — dopasowanie po normalizacji (lowercase + strip diakrytykow,
+// obie strony) i imieniu jako SLOWIE w opisie (word-boundary).
+function mcNorm(s: string): string {
+    return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+function mcWordRe(name: string): RegExp {
+    const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp("(?:^|\\W)" + esc + "(?:$|\\W)");
+}
+
+// 1d: trwala notka w pickerze po auto-zaznaczeniu z 0 dopasowaniami
+// (cicha porazka zakazana); kasowana przy kazdej recznej zmianie.
+let mcAutoNote: string | null = null;
+
 function mcAutoSelect(names: string[], emptyNote: string): void {
-    const wanted = new Set(names.map((n) => n.toLowerCase()));
+    const wanted = names.map((n) => mcNorm(n));
     mcPicked = new Set(
         mcSortedContacts()
-            .filter((c) => wanted.has(c.name.toLowerCase()) && isPaired(c))
+            .filter((c) => isPaired(c) && wanted.some((w) => w.length > 0 && mcWordRe(mcNorm(c.name)).test(w)))
             .map((c) => c.name)
     );
-    mcMode = "picked";
-    if (mcPicked.size === 0) setStatus(emptyNote, "info");
+    if (mcPicked.size === 0) {
+        // brak imienia w opisie = brak oficjalnego poznania — 0 jest
+        // POPRAWNE; wracamy na Biezacy kontakt i pokazujemy notke
+        mcMode = "current";
+        mcAutoNote = emptyNote.replace(/^(.)/, (m) => m.toUpperCase()) + " — wybrano: 0 (opisy z gry ≠ imiona kontaktów)";
+    } else {
+        mcMode = "picked";
+        mcAutoNote = null;
+    }
     renderPicker();
     renderDoBtn();
 }
@@ -4506,6 +4529,7 @@ function renderPicker(): void {
     radioCurrent.setAttribute("aria-checked", mcMode === "current" ? "true" : "false");
     radioCurrent.addEventListener("click", () => {
         mcMode = "current";
+        mcAutoNote = null; // 1d: reczna zmiana kasuje notke auto-zaznaczenia
         renderPicker();
         renderDoBtn();
     });
@@ -4520,6 +4544,7 @@ function renderPicker(): void {
     radioPicked.setAttribute("aria-checked", mcMode === "picked" ? "true" : "false");
     radioPicked.addEventListener("click", () => {
         mcMode = "picked";
+        mcAutoNote = null; // 1d: reczna zmiana kasuje notke auto-zaznaczenia
         renderPicker();
         renderDoBtn();
     });
@@ -4540,6 +4565,7 @@ function renderPicker(): void {
             if (cb.checked) mcPicked.add(k.name);
             else mcPicked.delete(k.name);
             mcMode = "picked";
+            mcAutoNote = null; // 1d: reczna zmiana kasuje notke auto-zaznaczenia
             renderPicker();
             renderDoBtn();
         });
@@ -4570,8 +4596,16 @@ function renderPicker(): void {
 
     const count = document.createElement("div");
     count.className = "arkszept-pick-count";
-    count.textContent = "wybrano: " + mcPicked.size + " — sparowani i dostępni";
+    count.textContent = "wybrano: " + mcPicked.size + " — sparowani";
     panel.appendChild(count);
+
+    // 1d: trwala notka po auto-zaznaczeniu z 0 dopasowaniami
+    if (mcAutoNote) {
+        const note = document.createElement("div");
+        note.className = "arkszept-picker-note";
+        note.textContent = mcAutoNote;
+        panel.appendChild(note);
+    }
 
     ui.pickerHost.appendChild(panel);
 }
@@ -4748,6 +4782,7 @@ function renderEmptyState(): void {
     pickerOpen = false;
     mcMode = "current";
     mcPicked = new Set<string>();
+    mcAutoNote = null; // 1d: notka auto-zaznaczenia ginie z pickerem
     if (!ui) return;
     renderContactList();
     renderConvName();
