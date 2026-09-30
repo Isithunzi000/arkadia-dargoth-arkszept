@@ -271,7 +271,7 @@ class TestV2UiShield(unittest.TestCase):
             self.assertIn(s, self.ts, f"brak elementu tarczy: {s}")
 
     def test_sas_view(self):
-        for s in ["arkszept-sasview", 'swIcon("arrow-back")', "Potwierdź zgodność",
+        for s in ["arkszept-sasview", 'swIcon("arrow-back")', "Potwierdzam zgodność",
                   "sasViewOpen", "arkszept-sas-back"]:
             self.assertIn(s, self.ts, f"brak elementu widoku SAS: {s}")
 

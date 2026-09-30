@@ -2870,7 +2870,7 @@ function renderSasView(c: Contact): void {
     if (!c.machine.verified) {
         const cta = makeButton(
             "arkszept-btn",
-            "Potwierdź zgodność",
+            "Potwierdzam zgodność",
             "Potwierdź, że kody zgadzają się u obu stron"
         );
         cta.addEventListener("click", () => {
