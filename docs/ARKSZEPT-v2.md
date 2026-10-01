@@ -4,7 +4,7 @@ Wersja dokumentu: 1.1 (2026-09-28)
 Status: normatywny — zatwierdzony 2026-09-28 (decyzja ownera: zero
 kompatybilności wstecznej, ratchet twardo obowiązkowy).
 
-**Stan implementacji (2026-10-01, aktualny plugin 4.0.0):** zrealizowane
+**Stan implementacji (2026-10-01, aktualny plugin 4.0.1):** zrealizowane
 i zwolnione — fale W1–W4 zamknięte: rdzeń ratcheta w wire.js (plugin
 3.9.0, rp `a3ee207`), mirror `arkadia-dargoth-testy` + wektory
 ratcheta w Lua (32/32), release v3.9.0, macierz e2e 5/5 (chromium,
@@ -15,7 +15,10 @@ stanu do pluginu 3.8.3. 4.0.0 (fale W1–W5, spec v1.8 VoS-6linie):
 tiery budżetu głosu 1–6 linii, drabinka z budżetem per tier, cap 30 s
 solo / 10 s multicast (guard V5), cooldown 120 s po wysyłce (V6),
 budżet per noga i plan-wide min(tier, 2) dla solo-tele, złote wektory
-ramki VoS na drucie (4 kodeki × tiery 6/3/2/1).
+ramki VoS na drucie (4 kodeki × tiery 6/3/2/1). 4.0.1: etykieta
+kodeka per odbiorca w podglądzie głosówki — wiersz „Do:" pokazuje
+per wariant „odbiorcy: kodek (N linii/linie/linii)", warianty łączone
+„ · " (plan zbiorczy pkt 2; meta zbiorcza „jakość: ..." bez zmian).
 
 Zmiany v1.1 (2026-09-28, fala A1 — korekty z audytu przyrostowego):
 stan implementacji zaktualizowany po zamknięciu W2–W4; w pkt 6.7.5

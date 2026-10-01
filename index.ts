@@ -66,7 +66,7 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "4.0.0";
+const PLUGIN_VERSION = "4.0.1";
 const PLUGIN_BUILD_DATE = "01-10-2026";
 
 const TAG = "arkszept";
@@ -6056,7 +6056,7 @@ function renderVosRecIndicator(): void {
 
 // warianty kodeka dla biezacego podgladu (caption wchodzi do budzetu,
 // wiec przeliczane przy kazdej edycji)
-function vosPreviewPlan(): ReturnType<typeof planMulticastVariants> & { targets: Contact[] } {
+function vosPreviewPlan(): ReturnType<typeof planMulticastVariants> & { targets: Contact[]; lines: number } {
     const c = activeContact();
     const { targets, skipped } = c
         ? mcVoiceTargets(c)
@@ -6076,7 +6076,14 @@ function vosPreviewPlan(): ReturnType<typeof planMulticastVariants> & { targets:
         recipients: targets.map((t) => ({ name: t.name, caps: t.machine.peerCaps })),
         budgetBytes: voiceBudgetBytes(budgetLines),
     });
-    return { ...plan, skipped: [...skipped, ...plan.skipped], targets };
+    return { ...plan, skipped: [...skipped, ...plan.skipped], targets, lines: budgetLines };
+}
+
+// odmiana licznika linii w etykiecie odbiorcy: 1 linia / 2-4 linie / 5-6 linii
+function voiceLinesWord(lines: number): string {
+    if (lines === 1) return "linia";
+    if (lines >= 2 && lines <= 4) return "linie";
+    return "linii";
 }
 
 // odsłuch ZDEKODOWANEGO bitstreamu (slyszysz to, co uslyszy odbiorca)
@@ -6388,8 +6395,22 @@ function renderVosPreview(): void {
 
     const rec = document.createElement("div");
     rec.className = "arkszept-vos-recipients";
-    const names = plan.variants.map((v) => v.names.join(", ")).join(", ");
-    rec.textContent = "Do: " + (names || "—");
+    // v4.0.1: etykieta per wariant — "Do: Kefir: 3200C, 2 linie · ..." (plan
+    // zbiorczy pkt 2): odbiorcy grupowani wg kodeka, per grupa kodek + liczba
+    // linii budzetu; warianty laczymy " · ", zeby przy rozjazdach bylo jasne,
+    // kto dostaje jaka jakosc (meta zbiorcza "jakość: ..." zostaje).
+    const perVariant = plan.variants.map(
+        (v) =>
+            v.names.join(", ") +
+            ": " +
+            (CODEC_LABELS[v.codecId] || "?") +
+            " (" +
+            plan.lines +
+            " " +
+            voiceLinesWord(plan.lines) +
+            ")"
+    );
+    rec.textContent = "Do: " + (perVariant.join(" · ") || "—");
     view.appendChild(rec);
     if (plan.skipped.length) {
         const sk = document.createElement("div");
