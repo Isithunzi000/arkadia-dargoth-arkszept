@@ -34,6 +34,8 @@ import {
     buildImageInner,
     buildReactionInner,
     REACTION_EMOJIS,
+    VOICE_TIER_MAX_LINES,
+    voiceBudgetBytes,
 } from "./wire.js";
 import {
     IMAGE_FORMAT_AVIF,
@@ -48,11 +50,13 @@ import { AVIF_WASM_B64 } from "./avif_wasm.js";
 import {
     CODEC_LABELS,
     VOICE_HARD_STOP_MS,
+    VOICE_HARD_STOP_SOLO_MS,
     cutVoiceCap,
     downmixToMono,
     planMulticastVariants,
     resampleTo8k,
     trimSilence,
+    voiceTierLines,
 } from "./vos.js";
 import { CODEC2_WASM_B64, OPUS_WASM_B64 } from "./vos_wasm.js";
 import { demuxOpusWebM, muxOpusWebM, packOpusDiet, unpackOpusDiet } from "./webm.js";
@@ -1295,9 +1299,9 @@ function dispatchInner(
 ): void {
     const r = contact.machine.applyInner(inner);
     if (r.kind === "voice") {
-        // V1 (pkt. 16.3): VOICE zawsze partCount = 1; wielofragmentowa
-        // ramka glosu = blad protokolu (notka, zero odpowiedzi)
-        if (lineCount > 1) {
+        // V1 (pkt. 16.3, v1.8): VOICE 1..6 linii (tiery 1->6 ... >=4->1);
+        // ramka na 7+ linii = blad protokolu (notka, zero odpowiedzi)
+        if (lineCount > VOICE_TIER_MAX_LINES) {
             appendHistory(contact, {
                 ts: Date.now(),
                 dir: "info",
@@ -4539,18 +4543,41 @@ function renderMicGate(): void {
           : c && !c.encryptOut
             ? "Wiadomości głosowe wymagają szyfrowania — włącz „Szyfruj szepty”"
             : "";
+    // V6 (spec 16.3, v1.8): cooldown 120 s — jeden licznik na mic+file;
+    // nagrywanie w trakcie nie jest przerywane przez cooldown
+    const vosLeft = vosCooldownLeft();
+    const vosCdTxt = (left: number): string => {
+        const s = Math.ceil(left / 1000);
+        return "Kolejna wiadomość głosowa za " + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+    };
     if (vosRecording) {
         ui.micBtn.disabled = false;
         ui.micBtn.title = "Zatrzymaj nagrywanie";
         ui.micBtn.classList.add("arkszept-tool-active");
     } else {
         ui.micBtn.classList.remove("arkszept-tool-active");
-        ui.micBtn.disabled = !enabled;
-        ui.micBtn.title = reason || "Wiadomość głosowa — nagrywanie";
+        ui.micBtn.disabled = !enabled || vosLeft > 0;
+        ui.micBtn.title = !enabled ? reason : vosLeft > 0 ? vosCdTxt(vosLeft) : "Wiadomość głosowa — nagrywanie";
     }
     // z pliku: nigdy nie blokuje nagrywania w trakcie (to nie start/stop)
-    ui.fileBtn.disabled = !enabled || !!vosRecording;
-    ui.fileBtn.title = reason || "Wiadomość głosowa z pliku";
+    ui.fileBtn.disabled = !enabled || !!vosRecording || vosLeft > 0;
+    ui.fileBtn.title = !enabled ? reason : vosLeft > 0 ? vosCdTxt(vosLeft) : "Wiadomość głosowa z pliku";
+    // odliczanie na ikonach (ten sam styl co .arkszept-img-cd u IoS)
+    const s = Math.ceil(vosLeft / 1000);
+    const cdTxt = vosLeft > 0 ? Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") : "";
+    const micCd = ui.micBtn.querySelector(".arkszept-img-cd");
+    if (micCd) micCd.textContent = cdTxt;
+    const fileCd = ui.fileBtn.querySelector(".arkszept-img-cd");
+    if (fileCd) fileCd.textContent = cdTxt;
+    if (vosLeft > 0 && vosCooldownTimer === null) {
+        vosCooldownTimer = window.setInterval(() => {
+            if (vosCooldownLeft() <= 0 && vosCooldownTimer !== null) {
+                window.clearInterval(vosCooldownTimer);
+                vosCooldownTimer = null;
+            }
+            renderMicGate();
+        }, 1000);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -5837,7 +5864,9 @@ async function sendMulticast(host: Contact, m: string): Promise<void> {
 // U4b: VoS — nagrywanie, podglad, odtwarzanie (spec pkt. 16, UI-v3 pkt 7-8)
 // ---------------------------------------------------------------------------
 
-let vosRecording: { tickTimer: number; stopTimer: number; startedAt: number } | null = null;
+// mode v1.8 (V5): "solo" = jeden odbiorca (cap 30 s), "multi" = wielu
+// (cap 10 s); tryb liczony z pickerow Wybrani w chwili startu nagrywania
+let vosRecording: { tickTimer: number; stopTimer: number; startedAt: number; mode: "solo" | "multi" } | null = null;
 // F-4a (audyt W8): id interwalu sweep + URL podgladu obrazu do teardown
 let sweepTimerId: number | null = null;
 let iosPreviewUrl: string | null = null;
@@ -5897,7 +5926,8 @@ let vosPreview: {
     diet: Uint8Array | null; // W6: kandydat codec_id 6 (null = brak/awaria)
     caption: string;
     sourceName?: string; // U4c: "z pliku: <nazwa>" (nagrywanie = brak)
-    cut?: boolean; // U4c: plik przyciety twardo do 10 s
+    cut?: boolean; // U4c: plik przyciety twardo do capa trybu
+    cutToMs?: number; // v1.8: wartosc capa (10 s multi / 30 s solo) do notki
 } | null = null;
 // kolejka odtwarzania sekwencyjna, cap 4 (anty-spam, pkt. 16.7 pkt 4)
 const vosQueue: { c: Contact; e: HistoryEntry }[] = [];
@@ -5960,18 +5990,20 @@ async function startVosRecording(): Promise<void> {
             el.textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
         }
     }, 500);
-    // V2: twardy stop 10 s z auto-podgladem
+    // V2/V5 (v1.8): twardy stop per tryb — solo 30 s, multi (wielu
+    // odbiorcow) 10 s — z auto-podgladem
+    const mode: "solo" | "multi" = mcVoiceTargets(c).targets.length >= 2 ? "multi" : "solo";
+    const capMs = mode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
     const stopTimer = window.setTimeout(() => {
         void finishVosRecording();
-    }, VOICE_HARD_STOP_MS);
-    vosRecording = { tickTimer, stopTimer, startedAt };
+    }, capMs);
+    vosRecording = { tickTimer, stopTimer, startedAt, mode };
     renderVosRecIndicator();
-    // TODO-W3: stringi nagrywania ruszy tier 30 s (W3) — dwie wersje:
-    // przelacznik vs PTT; wybor przez loadVoicePtt()
+    const maxTxt = mode === "multi" ? "max 10 s — wielu odbiorców" : "max 30 s";
     setStatus(
         loadVoicePtt()
-            ? "Nagrywanie… puść klawisz, aby zakończyć (max 10 s)"
-            : "Nagrywanie… kliknij ponownie 🎤, aby zakończyć (max 10 s)",
+            ? "Nagrywanie… puść klawisz, aby zakończyć (" + maxTxt + ")"
+            : "Nagrywanie… kliknij ponownie 🎤, aby zakończyć (" + maxTxt + ")",
         "info"
     );
     updateControlsEnabled();
@@ -5981,6 +6013,7 @@ async function finishVosRecording(): Promise<void> {
     if (!vosRecording) return;
     window.clearInterval(vosRecording.tickTimer);
     window.clearTimeout(vosRecording.stopTimer);
+    const recMode = vosRecording.mode; // V5: cap per tryb (przed zerowaniem stanu)
     vosRecording = null;
     let res: VosStopResult;
     try {
@@ -5999,7 +6032,7 @@ async function finishVosRecording(): Promise<void> {
     }
     vosPreview = {
         pcm: trimmed.pcm,
-        durationMs: Math.min(trimmed.durationMs, VOICE_HARD_STOP_MS),
+        durationMs: Math.min(trimmed.durationMs, recMode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS),
         diet: dietFromWebm(res.webm),
         caption: "",
     };
@@ -6029,11 +6062,19 @@ function vosPreviewPlan(): ReturnType<typeof planMulticastVariants> & { targets:
         ? mcVoiceTargets(c)
         : { targets: [] as Contact[], skipped: [] as { name: string; reason: string }[] };
     const capLen = new TextEncoder().encode(vosPreview ? vosPreview.caption : "").length;
+    // v1.8: budzet = tier z liczby odbiorcow (1->6, 2->3, 3->2, >=4->1 linii);
+    // VoS po telepatii capuje do 2 linii (pkt 19) — noga tele jest zawsze
+    // solo, wiec plan-wide wystarczy min(tier, 2) dla solo tele
+    const n = targets.length;
+    const soloTele = n === 1 && bearerOf(targets[0]) === "telepatia";
+    const budgetLines =
+        n === 0 ? 1 : soloTele ? Math.min(voiceTierLines(n), TELEPATHY_MAX_LINES) : voiceTierLines(n);
     const plan = planMulticastVariants({
         durationMs: vosPreview ? vosPreview.durationMs : 0,
         captionLen: capLen,
         dietBytes: vosPreview && vosPreview.diet ? vosPreview.diet.length : null,
         recipients: targets.map((t) => ({ name: t.name, caps: t.machine.peerCaps })),
+        budgetBytes: voiceBudgetBytes(budgetLines),
     });
     return { ...plan, skipped: [...skipped, ...plan.skipped], targets };
 }
@@ -6060,13 +6101,30 @@ async function sendVosPreview(): Promise<void> {
     const host = activeContact();
     if (!host) return;
     const plan = vosPreviewPlan();
-    if (plan.variants.length === 0) {
+    if (plan.targets.length === 0) {
+        // multicast tekstowy uzywa tego samego stringa (rt multicast.spec 06)
         setStatus("Zaznacz co najmniej jednego odbiorcę wiadomości głosowej", "error");
         return;
     }
     const capBytes = new TextEncoder().encode(vosPreview.caption);
     const caption = vosPreview.caption;
     const durationMs = vosPreview.durationMs;
+    // V5 (spec 16.3, v1.8): cap czasu multicastu — deterministyczna odmowa
+    // PRZED jakakolwiek ramka; cooldown V6 NIE startuje (nie bylo wysylki)
+    if (plan.targets.length >= 2 && durationMs > VOICE_HARD_STOP_MS) {
+        setStatus("Nagranie ponad 10 s może iść tylko do jednego odbiorcy", "error");
+        return;
+    }
+    if (plan.variants.length === 0) {
+        // cele byly, ale kazdy wypadl w planowaniu (caps/szyfrowanie) —
+        // inny komunikat niz pusta checklista (V3, pkt 16.3)
+        setStatus(
+            "Wszyscy odbiorcy pominięci: " +
+                plan.skipped.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "),
+            "error"
+        );
+        return;
+    }
 
     // enkodowanie per wariant (co najwyzej dwa - decyzja 26)
     const bitsByCodec = new Map<number, Uint8Array>();
@@ -6110,6 +6168,7 @@ async function sendVosPreview(): Promise<void> {
     if (legsAll.length > 1) entry.recipients = legsAll.map((l) => l.leg);
     pushCapped(host.history, entry, HISTORY_CAP);
     host.unseenCount = 0;
+    const vosSrc = vosPreview.sourceName ? "file" : "mic"; // V6: zrodlo do .src
     vosPreview = null;
     if (isWindowOpen() && ui) {
         renderHistory();
@@ -6120,6 +6179,7 @@ async function sendVosPreview(): Promise<void> {
     }
 
     const failed: { name: string; reason: string }[] = [];
+    let vosCdStarted = false;
     for (const { rc, leg, codecId } of legsAll) {
         const bits = bitsByCodec.get(codecId);
         if (!bits) {
@@ -6136,9 +6196,32 @@ async function sendVosPreview(): Promise<void> {
             failed.push({ name: leg.name, reason: leg.reason });
             continue;
         }
-        const inner = buildVoiceInner(codecId, durationMs, capBytes, bits);
+        // v1.8: budzet per noga — tier z liczby odbiorcow, noga telepatii
+        // capowana do 2 linii (pkt 19); plan liczyl to samo, guard na wypadek
+        // rozjazdu (budget throw = noga failed, nie wywala wysylki)
+        const teleLeg = legsAll.length === 1 && bearerOf(rc) === "telepatia";
+        const legLines = teleLeg
+            ? Math.min(voiceTierLines(legsAll.length), TELEPATHY_MAX_LINES)
+            : voiceTierLines(legsAll.length);
+        let inner: Uint8Array;
+        try {
+            inner = buildVoiceInner(codecId, durationMs, capBytes, bits, voiceBudgetBytes(legLines));
+        } catch (err) {
+            console.error("arkszept vos budget error:", err);
+            leg.status = "failed";
+            leg.reason = "przekroczono budżet tieru";
+            mcAggregate(entry);
+            failed.push({ name: leg.name, reason: leg.reason });
+            continue;
+        }
         await sendMulticastLeg(host, rc, entry, leg, inner, legsAll.length === 1 ? undefined : "szept");
         if (leg.status === "failed") failed.push({ name: leg.name, reason: leg.reason || "niedoręczono" });
+        // V6: cooldown globalny 120 s — start PO pierwszej udanej nodze
+        if (leg.status !== "failed" && !vosCdStarted) {
+            vosCdStarted = true;
+            vosCooldownStart(vosSrc);
+            renderMicGate();
+        }
     }
     if (entry.recipients) mcAggregate(entry);
     else entry.status = legsAll[0].leg.status;
@@ -6192,10 +6275,13 @@ async function vosProcessAudioFile(bytes: Uint8Array, name: string): Promise<voi
         setStatus("Za cicho — plik nie zawiera słyszalnego dźwięku", "info");
         return;
     }
-    const capped = cutVoiceCap(trimmed.pcm, 8000);
+    // V5 (v1.8): cap per tryb z pickera Wybrani — solo 30 s, multi 10 s
+    const vosMode = mcVoiceTargets(c).targets.length >= 2 ? "multi" : "solo";
+    const vosCapMs = vosMode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
+    const capped = cutVoiceCap(trimmed.pcm, 8000, vosMode);
     const durationMs = Math.min(
         Math.round((capped.pcm.length / 8000) * 1000),
-        VOICE_HARD_STOP_MS
+        vosCapMs
     );
     // kandydat Opus dla pliku czysto z WASM (bez real-time); liczony tylko
     // gdy nagranie ma szanse wejsc na szczebel Opus (<= ~2,6 s)
@@ -6215,6 +6301,7 @@ async function vosProcessAudioFile(bytes: Uint8Array, name: string): Promise<voi
         caption: "",
         sourceName: "z pliku: " + name,
         cut: capped.cut,
+        cutToMs: vosCapMs,
     };
     settingsOpen = false;
     helpOpen = false;
@@ -6248,7 +6335,8 @@ function renderVosPreview(): void {
     if (vosPreview.cut) {
         const cut = document.createElement("div");
         cut.className = "arkszept-vos-cut";
-        cut.textContent = "Nagranie przycięte do 10 s (maksymalny czas)";
+        const cutSec = Math.round((vosPreview.cutToMs ?? VOICE_HARD_STOP_MS) / 1000);
+        cut.textContent = "Nagranie przycięte do " + cutSec + " s (maksymalny czas)";
         view.appendChild(cut);
     }
 
@@ -6553,6 +6641,33 @@ function iosCooldownStart(): void {
         localStorage.setItem(IOS_COOLDOWN_LS_KEY, String(Date.now()));
     } catch {
         // LS pelny/niedostepny: cooldown tylko w RAM nie ma sensu - fail-open
+    }
+}
+
+// V6 (spec 16.3, v1.8): cooldown wiadomosci glosowej 120 s — globalny
+// (mic + file, jeden licznik), persist w LS jak IoS; .src zapamietuje
+// zrodlo ostatniej wysylki (informacyjnie, do diagnostyki)
+const VOS_COOLDOWN_LS_KEY = "arkszept.v3.vos.cooldown";
+const VOS_COOLDOWN_SRC_LS_KEY = "arkszept.v3.vos.cooldown.src";
+let vosCooldownTimer: number | null = null;
+
+function vosCooldownLeft(): number {
+    let raw: string | null = null;
+    try {
+        raw = localStorage.getItem(VOS_COOLDOWN_LS_KEY);
+    } catch {
+        return 0;
+    }
+    return cooldownRemaining(Date.now(), raw);
+}
+
+// start dopiero PO pierwszej udanej nodze wysylki (spec 16.3 V6)
+function vosCooldownStart(src: string): void {
+    try {
+        localStorage.setItem(VOS_COOLDOWN_LS_KEY, String(Date.now()));
+        localStorage.setItem(VOS_COOLDOWN_SRC_LS_KEY, src);
+    } catch {
+        // fail-open jak IoS
     }
 }
 
@@ -7102,7 +7217,7 @@ function buildComposerTools(): {
     // U4b: nagrywanie VoS - klik start/stop; dostepnosc wg caps peera
     // (spec 16.4): renderMicGate liczy stan i tooltip
     const micBtn = makeButton("arkszept-tool-btn arkszept-tool-mic", "", "Wiadomość głosowa — nagrywanie");
-    micBtn.innerHTML = swIcon("mic");
+    micBtn.innerHTML = swIcon("mic") + "<span class=\"arkszept-img-cd\"></span>";
     micBtn.setAttribute("aria-label", "Nagraj wiadomość głosową");
     micBtn.addEventListener("click", () => {
         if (vosRecording) void finishVosRecording();
@@ -7120,7 +7235,7 @@ function buildComposerTools(): {
 
     // U4c: glosowka z pliku - ten sam gate caps co nagrywanie (renderMicGate)
     const fileBtn = makeButton("arkszept-tool-btn arkszept-tool-file", "", "Wiadomość głosowa z pliku");
-    fileBtn.innerHTML = swIcon("file");
+    fileBtn.innerHTML = swIcon("file") + "<span class=\"arkszept-img-cd\"></span>";
     fileBtn.setAttribute("aria-label", "Wiadomość głosowa z pliku");
     fileBtn.addEventListener("click", () => {
         void vosPickFile();
