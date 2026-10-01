@@ -160,11 +160,13 @@ describe("engine v3: ramka VOICE (pkt 16.2, TV-V1)", () => {
         assert.equal(rec.caption.length, 100);
     });
 
-    test("V2/V3 nadawcze: duration > 10 s i budzet > 2305 B odrzucane konstrukcyjnie", () => {
-        assert.equal(VOICE_MAX_DURATION_MS, 10000);
+    test("V2/V3 nadawcze: duration > 30 s i budzet > tieru odrzucane konstrukcyjnie (v1.8)", () => {
+        assert.equal(VOICE_MAX_DURATION_MS, 30000);
         assert.equal(VOICE_MAX_CAPTION_BYTES, 100);
         assert.equal(VOICE_MAX_BODY, 2305);
-        assert.throws(() => buildVoiceInner(1, 10001, caption, bitstream));
+        assert.throws(() => buildVoiceInner(1, 30001, caption, bitstream));
+        const solo20 = buildVoiceInner(1, 20000, caption, bitstream); // solo 20 s legalne (V2 v1.8)
+        assert.equal(solo20[2] | (solo20[3] << 8), 20000);
         assert.throws(() => buildVoiceInner(1, 10000, caption, new Uint8Array(2306)));
         // caption wchodzi do budzetu: 100 B caption + 2206 B bitstream > 2305
         assert.throws(() => buildVoiceInner(1, 10000, new Uint8Array(100), new Uint8Array(2206)));
@@ -172,11 +174,11 @@ describe("engine v3: ramka VOICE (pkt 16.2, TV-V1)", () => {
         assert.throws(() => buildVoiceInner(5, 1000, caption, bitstream)); // codec_id nieznany
     });
 
-    test("parser odrzuca: za krotki rekord, duration > 10 s, codec_id reserved", () => {
+    test("parser odrzuca: za krotki rekord, duration > 30 s, codec_id reserved (v1.8)", () => {
         assert.equal(parseVoiceInner(new Uint8Array([0x03, 1])), null);
-        const tooLong = buildVoiceInner(1, 10000, caption, bitstream);
-        tooLong[2] = 0x11; // 10001 ms (LE: 0x2711) - sfałszowane po budowie
-        tooLong[3] = 0x27;
+        const tooLong = buildVoiceInner(1, 30000, caption, bitstream);
+        tooLong[2] = 0x31; // 30001 ms (LE: 0x7531) - sfałszowane po budowie
+        tooLong[3] = 0x75;
         assert.equal(parseVoiceInner(tooLong), null);
         const badCodec = buildVoiceInner(1, 1000, caption, bitstream);
         badCodec[1] = 77;

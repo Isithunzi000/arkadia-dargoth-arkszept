@@ -5,9 +5,17 @@
 // Wejscie/wyjscie: Int16Array PCM 8 kHz mono + liczby. Testy: vos.test.mjs.
 // ---------------------------------------------------------------------------
 
-import { VOICE_MAX_BODY } from "./wire.js";
+import { VOICE_MAX_BODY, voiceBudgetBytes } from "./wire.js";
 
-export const VOICE_HARD_STOP_MS = 10000; // V2: twardy stop nagrywania
+export const VOICE_HARD_STOP_MS = 10000; // V5: cap czasu multicastu (N >= 2)
+export const VOICE_HARD_STOP_SOLO_MS = 30000; // V2 v1.8: cap czasu solo (N = 1)
+
+// v1.8 (fala W): tier linii per liczba odbiorcow N (pkt 16.3 V1, twardy
+// floor; N >= 4 -> 1 linia i reszta budzetu przepada — przyjete swiadomie)
+export const VOICE_TIER_LINES = { 1: 6, 2: 3, 3: 2 };
+export function voiceTierLines(n) {
+    return n >= 4 ? 1 : VOICE_TIER_LINES[n];
+}
 
 // etykiety jakosci do podgladu (16.5: "jakosc: dobra radiowa" itd.)
 export const CODEC_LABELS = {
@@ -76,22 +84,26 @@ export function codec2Bytes(codecId, durationMs) {
 }
 
 /**
- * Drabinka auto-doboru (16.5): najlepszy kodek, ktory sie miesci.
- * budzet_audio = 2305 - caption_len; Opus diet (codec 6) gdy peer ma
- * bit5 (0x20) i bitstream diet istnieje i miesci sie w budzecie;
- * potem Codec2 3200 -> 2400 -> 1300. Ponad 10 s -> null (twardy stop).
- * 700C (id 3) odrzucone na zawsze decyzja ownera 2026-09-26: 1300
- * miesci pelny limit 10 s, wiec 700C nigdy nie wygranoby wyboru.
+ * Drabinka auto-doboru (16.5 v1.8): najlepszy kodek, ktory sie miesci.
+ * budzet_audio = budgetBytes - caption_len; budgetBytes per tier L
+ * (voiceBudgetBytes(L), pkt 16.1) — domyslnie VOICE_MAX_BODY = tier
+ * 1 linii (kompatybilnosc wywolan z v1.7). Opus diet (codec 6) gdy
+ * peer ma bit5 (0x20) i bitstream diet istnieje i miesci sie w budzecie;
+ * potem Codec2 3200 -> 2400 -> 1300. Ponad 30 s -> null (V2 v1.8);
+ * multicast pilnuje capu 10 s wyzej (VOICE_HARD_STOP_MS, guard V5).
+ * 700C (id 3) odrzucone na zawsze decyzja ownera 2026-09-26: nawet przy
+ * capie 10 s multicastu 1300 zawsze wystarcza (10 s ~ 1760 B <= 2305 B),
+ * wiec 700C pozostaje martwe we wszystkich tierach.
  * W7 (3.8.0): legacy Opus/WebM (codec 4, caps bit3) wyciety - zero
  * kompatybilnosci wstecznej (decyzja ownera 2026-09-27, brak userow);
  * peer ze starym caps 0x08 dostaje po prostu Codec2.
- * @param {{durationMs: number, captionLen: number,
+ * @param {{budgetBytes?: number, durationMs: number, captionLen: number,
  *   dietBytes?: number|null, peerCaps: number}} arg
  * @returns {number|null} codec_id albo null (nie miesci sie)
  */
-export function pickCodec({ durationMs, captionLen, dietBytes = null, peerCaps }) {
-    if (durationMs > VOICE_HARD_STOP_MS) return null;
-    const budget = VOICE_MAX_BODY - captionLen;
+export function pickCodec({ budgetBytes = VOICE_MAX_BODY, durationMs, captionLen = 0, dietBytes = null, peerCaps }) {
+    if (durationMs > VOICE_HARD_STOP_SOLO_MS) return null;
+    const budget = budgetBytes - captionLen;
     if ((peerCaps & 0x20) !== 0 && dietBytes !== null && dietBytes <= budget) return 6;
     for (const id of [0, 1, 2]) {
         if (codec2Bytes(id, durationMs) <= budget) return id;
@@ -143,14 +155,18 @@ export function resampleTo8k(pcm, fromRate) {
 }
 
 /**
- * Twardy cap 10 s (V2) dla pliku: nagranie z mikrofonu zatrzymuje sie
- * samo, plik jest ciety do pierwszych 10 s (z notka w podgladzie).
+ * Twardy cap czasu dla pliku (V2/V5 v1.8): nagranie z mikrofonu
+ * zatrzymuje sie samo, plik jest ciety do capu (z notka w podgladzie).
+ * Tryb solo (N = 1): 30 s; tryb multi (N >= 2): 10 s. Domyslnie multi
+ * (kompatybilnosc wywolan z v1.7).
  * @param {Int16Array} pcm
  * @param {number} sampleRate
+ * @param {"solo"|"multi"} [mode]
  * @returns {{pcm: Int16Array, cut: boolean}}
  */
-export function cutVoiceCap(pcm, sampleRate) {
-    const max = VOICE_HARD_STOP_MS * (sampleRate / 1000);
+export function cutVoiceCap(pcm, sampleRate, mode = "multi") {
+    const capMs = mode === "solo" ? VOICE_HARD_STOP_SOLO_MS : VOICE_HARD_STOP_MS;
+    const max = capMs * (sampleRate / 1000);
     if (pcm.length <= max) return { pcm, cut: false };
     return { pcm: pcm.slice(0, max), cut: true };
 }
@@ -159,14 +175,16 @@ export function cutVoiceCap(pcm, sampleRate) {
  * Multicast z doborem kodeka per odbiorca (decyzja 26): drabinka liczona
  * osobno wg caps kazdego odbiorcy; odbiorcy grupowani wg wariantu (co
  * najwyzej dwa: Opus-diet i Codec2). Odbiorcy bez caps bit0 (stara
- * wersja, brak glosu) pomijani z powodem (spec 16.4).
+ * wersja, brak glosu) pomijani z powodem (spec 16.4). Budzet per tier
+ * v1.8: N = liczba odbiorcow w planie -> voiceTierLines(N) linii ->
+ * voiceBudgetBytes(L) B (pkt 16.3 V1/V3, decyzja 29).
  * @param {{durationMs: number, captionLen: number,
- *   dietBytes?: number|null,
+ *   dietBytes?: number|null, budgetBytes?: number,
  *   recipients: {name: string, caps: number}[]}} arg
  * @returns {{variants: {codecId: number, names: string[]}[],
  *   skipped: {name: string, reason: string}[]}}
  */
-export function planMulticastVariants({ durationMs, captionLen, dietBytes = null, recipients, pickCodecFn = pickCodec }) {
+export function planMulticastVariants({ durationMs, captionLen, dietBytes = null, recipients, budgetBytes = voiceBudgetBytes(voiceTierLines(recipients.length)), pickCodecFn = pickCodec }) {
     const skipped = [];
     const byCodec = new Map();
     for (const r of recipients) {
@@ -174,7 +192,7 @@ export function planMulticastVariants({ durationMs, captionLen, dietBytes = null
             skipped.push({ name: r.name, reason: "starsza wersja — brak głosu (VoS)" });
             continue;
         }
-        const codecId = pickCodecFn({ durationMs, captionLen, dietBytes, peerCaps: r.caps });
+        const codecId = pickCodecFn({ budgetBytes, durationMs, captionLen, dietBytes, peerCaps: r.caps });
         if (codecId === null) {
             skipped.push({ name: r.name, reason: "nagranie nie mieści się w budżecie" });
             continue;

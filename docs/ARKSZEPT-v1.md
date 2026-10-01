@@ -809,7 +809,7 @@ progi przy caption_len = 0, L = 1 (zaokrąglone w dół do 0,1 s):
   > 10 s   → niemożliwe w tierze L = 1 (wyższe tiery poniżej)
 
 tiery (N = liczba odbiorców, twardy floor — pkt. 16.3 V1):
-  N = 1 → L = 6, budżet 13 977 B, cap czasu 30 s
+  N = 1 → L = 6, budżet 13 980 B, cap czasu 30 s
   N = 2 → L = 3, budżet  6 975 B, cap czasu 10 s (V5)
   N = 3 → L = 2, budżet  4 640 B, cap czasu 10 s (V5)
   N ≥ 4 → L = 1, budżet  2 305 B, cap czasu 10 s (V5)

@@ -102,9 +102,11 @@ describe("drabinka auto-doboru kodeka (16.5)", () => {
         assert.equal(pickCodec({ durationMs: 8000, captionLen: 0, dietBytes: null, peerCaps: 0x21 }), 2);
     });
 
-    test("10 s -> 1300 (250 x 7 = 1750); ponad 10 s -> null", () => {
+    test("10 s -> 1300 (250 x 7 = 1750); v1.8: ponad 10 s liczone wg budzetu, nie po czasie", () => {
         assert.equal(pickCodec({ durationMs: 10000, captionLen: 0, dietBytes: null, peerCaps: 0x21 }), 2);
-        assert.equal(pickCodec({ durationMs: 10001, captionLen: 0, dietBytes: null, peerCaps: 0x21 }), null);
+        // v1.8: sufit 30 s; przy budzecie 2305 10 001 ms dalej w 1300 (1757 B)
+        assert.equal(pickCodec({ durationMs: 10001, captionLen: 0, dietBytes: null, peerCaps: 0x21 }), 2);
+        assert.equal(pickCodec({ durationMs: 20000, captionLen: 0, dietBytes: null, peerCaps: 0x21 }), null);
     });
 
     test("brak diet (brak kandydata Opus) -> Codec2 wg dlugosci", () => {
@@ -150,7 +152,7 @@ describe("multicast: warianty per odbiorca (16.6 pkt 6, decyzja 26)", () => {
         const big = planMulticastVariants({
             durationMs: 2000,
             captionLen: 0,
-            dietBytes: 2400, // > budzet
+            dietBytes: 8000, // > budzetu tieru N=2 (3 linie = 6975 B)
             recipients: [{ name: "Bob", caps: 0x21 }, { name: "Ewa", caps: 0x21 }],
         });
         assert.equal(big.variants[0].codecId, 0);
@@ -168,7 +170,8 @@ describe("multicast: warianty per odbiorca (16.6 pkt 6, decyzja 26)", () => {
             ],
         });
         assert.ok(r.variants.length <= 2);
-        assert.equal(r.variants[0].codecId, 2); // 9 s -> 1300 dla wszystkich
+        // v1.8: N=3 -> tier 2 linie (4640 B): 9 s w 3200 (3600 B) dla wszystkich
+        assert.equal(r.variants[0].codecId, 0);
     });
 });
 

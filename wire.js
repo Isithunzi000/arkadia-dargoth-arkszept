@@ -470,9 +470,20 @@ export const INNER2_REACTION = 0x07;
 export const REACTION_EMOJIS = ["👍", "👎", "❤️", "🙂", "🙁"];
 
 // VoS (ArkSzept v1 pkt. 16): reguly twarde na drucie
-export const VOICE_MAX_DURATION_MS = 10000; // V2
+// V2 (v1.8): sufit duration 30 000 ms (solo); multicast 10 s wymuszaja
+// vos.js (VOICE_HARD_STOP_MS) i guard V5 w index.ts
+export const VOICE_MAX_DURATION_MS = 30000;
 export const VOICE_MAX_CAPTION_BYTES = 100; // pkt. 16.2
-export const VOICE_MAX_BODY = 2305; // V3: caption + bitstream (budzet linii 2335 - 30 B narzutu)
+export const VOICE_MAX_BODY = 2305; // V3 dla tieru L=1: caption + bitstream (budzet linii 2335 - 30 B narzutu)
+// v1.8 (fala W): budzet glosu per tier L (pkt 16.1): L x 2335 - 30 B;
+// L z zakresu 1..6 (V1: partCount max 6). L=1 daje 2305 B = VOICE_MAX_BODY.
+export const VOICE_TIER_MAX_LINES = 6; // V1 v1.8
+export function voiceBudgetBytes(lines) {
+    if (!Number.isInteger(lines) || lines < 1 || lines > VOICE_TIER_MAX_LINES) {
+        throw new Error("VOICE: tier linii poza zakresem 1..6 (V1)");
+    }
+    return lines * 2335 - 30;
+}
 // 0-2 Codec2 (3 = 700C reserved, odrzucone na zawsze decyzja ownera
 // 2026-09-26), 6 = Opus/diet; 4 = legacy Opus/WebM WYCIETY w 3.8.0
 // (decyzja ownera 2026-09-27: zero kompatybilnosci wstecznej, brak
@@ -848,23 +859,25 @@ export function buildDeleteInner(counters) {
  * bitstream <= 2305 B - nadawca gwarantuje konstrukcyjnie (drabinka 16.5);
  * V1 (partCount = 1) i V4 (caps bit0) pilnowane poza ta funkcja.
  * @param {number} codecId 0-2 Codec2 (3 reserved), 6 Opus/diet
- * @param {number} durationMs dlugosc mowy po trimie (1..10000)
+ * @param {number} durationMs dlugosc mowy po trimie (1..30000; multicast
+ *   10 s pilnuje vos.js / guard V5)
  * @param {Uint8Array} caption UTF-8, <= 100 B (0 = brak podpisu)
  * @param {Uint8Array} bitstream
+ * @param {number} [budgetBytes] budzet V3 (domyslnie VOICE_MAX_BODY = tier 1 linii)
  * @returns {Uint8Array}
  */
-export function buildVoiceInner(codecId, durationMs, caption, bitstream) {
+export function buildVoiceInner(codecId, durationMs, caption, bitstream, budgetBytes = VOICE_MAX_BODY) {
     if (!VOICE_KNOWN_CODECS.includes(codecId)) {
         throw new Error("VOICE: codec_id nieznany (0-2 Codec2, 6 Opus/diet)");
     }
     if (!Number.isInteger(durationMs) || durationMs < 1 || durationMs > VOICE_MAX_DURATION_MS) {
-        throw new Error("VOICE: duration_ms poza zakresem 1..10000 (V2)");
+        throw new Error("VOICE: duration_ms poza zakresem 1..30000 (V2)");
     }
     if (caption.length > VOICE_MAX_CAPTION_BYTES) {
         throw new Error("VOICE: caption > 100 B (pkt. 16.2)");
     }
-    if (caption.length + bitstream.length > VOICE_MAX_BODY) {
-        throw new Error("VOICE: caption + bitstream > 2305 B (V3)");
+    if (caption.length + bitstream.length > budgetBytes) {
+        throw new Error("VOICE: caption + bitstream > budzetem tieru (V3)");
     }
     const inner = new Uint8Array(5 + caption.length + bitstream.length);
     inner[0] = INNER2_VOICE;
@@ -879,7 +892,7 @@ export function buildVoiceInner(codecId, durationMs, caption, bitstream) {
 
 /**
  * Parser rekordu VOICE (strona odbiorcza). Odrzuca (null): rekord
- * strukturalnie uszkodzony, duration > 10 000 (V2), caption_len
+ * strukturalnie uszkodzony, duration > 30 000 (V2 v1.8), caption_len
  * niespojny z dlugoscia, codec_id spoza znanych.
  * @param {Uint8Array} inner plaintext wewnatrz MSG (z bajtem typu)
  * @returns {null | {codecId: number, durationMs: number,
