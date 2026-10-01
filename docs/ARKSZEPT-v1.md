@@ -1,8 +1,15 @@
 # ArkSzept v1 — protokół szyfrowanych rozmów w Arkadii (ToS + VoS + IoS)
 
-Wersja dokumentu: 1.7 (2026-09-27)
+Wersja dokumentu: 1.8 (2026-10-01)
 Status: zacommitowany i zamrożony — repo `arkadia-dargoth-arkszept`,
-plik `docs/ARKSZEPT-v1.md`. Zmiany v1.7 (2026-09-27, fala W7):
+plik `docs/ARKSZEPT-v1.md`. Zmiany v1.8 (2026-10-01, fala W — VoS-6linie):
+głosówka fragmentowana do L linii szeptu per liczba odbiorców (tier
+N→L: 1→6, 2→3, 3→2, ≥4→1; reguły V1–V3 pkt. 16.3 przeliczone, nowe
+reguły V5 cap czasu multicast i V6 cooldown globalny 120 s); reassembly
+składa VOICE jak tekst (pkt. 4); budżet głosu per tier L×2335 − 30 B
+(pkt. 16.1/16.5); cap nagrywania 30 s solo / 10 s multicast; twarda
+cesura bez bitu caps — peer < 4.0.0 traktuje wielofragmentowy VOICE
+jako błąd protokołu z notką (precedens W7). Zmiany v1.7 (2026-09-27, fala W7):
 legacy codec_id 4 (Opus w WebM) WYCIĘTY na zawsze — caps bit3
 niewykorzysywany, nadawca zeruje (decyzja ownera 2026-09-27: zero
 kompatybilności wstecznej); wysyłka Opus wyłącznie jako diet
@@ -160,8 +167,8 @@ wysyła — jest regulaminowo neutralne.
 - Reassembly: maszyna stanu (pierwszy fragment ustawia partCount,
   duplikaty ignorowane, timeout kasuje bufor, klucz bufora =
   nadawca+msgId) plus twardy cap 32 otwartych buforów na kontakt.
-  **Uwaga VoS: ramki VOICE mają zawsze partCount = 1 (pkt. 16.3) —
-  reassembly nigdy nie składa głosu.**
+  **Uwaga VoS (od v1.8): reassembly składa także VOICE — głosówka
+  wieloliniowa per tier (pkt. 16.1/16.3, partCount 1–6).**
 
 ## 5. Ramki
 
@@ -478,7 +485,7 @@ WIRE-v2. Zebrane dla kompletności:
 - Ramka wewnętrzna TEXT = `0x00 ‖ UTF-8`.
 - Fragmentacja dowolna (partCount ≤ 1023), reassembly jak w pkt. 4.
 - Długie teksty dzielą się na wiele linii szeptu automatycznie —
-  w odróżnieniu od VoS (pkt. 16.3).
+  podobnie jak głosówki VoS od v1.8, ale bez limitu tierów (pkt. 16.3).
 - Zachowanie linii: L1–L11 + D1–D4 (pkt. 17).
 - Checkbox „Szyfruj szepty" per kontakt (L10) dotyczy wyłącznie ToS;
   VoS i IoS nie mają wariantu jawnego (głos i obraz zawsze przez
@@ -682,24 +689,30 @@ wymiary zgodne, obraz renderuje się w popupie odbiorcy.
 
 ## 16. Moduł VoS (Voice over Szept)
 
-### 16.1. Zasada nośnej: jedna głosówka = jedna linia szeptu
+### 16.1. Zasada nośnej: głosówka = do L linii szeptu per tier
 
-VoS NIE fragmentuje. Jedna wiadomość głosowa mieści się w jednej
-linii (partCount = 1, pkt. 16.3). Budżet jednej linii (pkt. 4):
+Od v1.8 VoS fragmentuje. Jedna wiadomość głosowa mieści się w L
+liniach, gdzie L zależy od liczby odbiorców N (tier, pkt. 16.3 V1):
+N = 1 → 6 linii, N = 2 → 3, N = 3 → 2, N ≥ 4 → 1 (twardo, floor;
+przy N ≥ 4 reszta budżetu przepada — przyjęte świadomie). Budżet L
+linii (pkt. 4):
 
 ```
-2335 B (fragment 3736 znaków base32 — pkt. 4)
-− 30 B narzutu: MSG [typ 1B + licznik 8B + tag 16B] + VOICE [typ 1B
-  + codec 1B + duration 2B + caption_len 1B]
-= 2305 B na caption + bitstream
+L × 2335 B (fragment 3736 znaków base32 — pkt. 4)
+− 30 B narzutu (raz na wiadomość): MSG [typ 1B + licznik 8B + tag 16B]
+  + VOICE [typ 1B + codec 1B + duration 2B + caption_len 1B]
+= L×2335 − 30 B na caption + bitstream
 ```
+
+Dla L = 1 wychodzi 2305 B — wartość z v1.1–v1.7, kompatybilność
+formatu ramki VOICE nietknięta.
 
 (Korekta v1.1: doliczony bajt typu ramki MSG — wcześniejszy szkic
 liczył 29 B / 2306 B.)
 
-Skutki: brak reassembly głosu, brak częściowo odebranych głosówek,
-ryzyko flood identyczne jak przy krótkim szeptcie tekstowym (1 linia
-na odbiorcę na wiadomość).
+Skutki: reassembly głosu jak dla tekstu (pkt. 4), częściowo odebrana
+głosówka = analogiczny wpis jak przy obrazie (L6); flood ogranicza
+tier (przy N ≥ 4 identyczny jak w v1.7 — 1 linia na odbiorcę).
 
 ### 16.2. Ramka wewnętrzna VOICE
 
@@ -736,15 +749,35 @@ c2enc/c2dec, Opus przez libopus `-application voip`.)
 
 ### 16.3. Reguły twarde VoS na drucie
 
-- V1. **partCount = 1 zawsze.** Odbiorca odrzuca wielofragmentową
-  ramkę VOICE jako błąd protokołu (ignoruj + nota, zero odpowiedzi).
-- V2. **duration_ms ≤ 10 000.** Nadawca twardo odcina nagranie na
-  10 s; odbiorca odrzuca ramkę z większą wartością.
-- V3. **bitstream + caption ≤ 2305 B** (po odszyfrowaniu; nadawca
-  gwarantuje konstrukcyjnie przez drabinkę 16.5).
+- V1. **partCount = 1..6, per tier liczby odbiorców N.** Tier
+  (twardy, floor): N = 1 → 6 linii, N = 2 → 3, N = 3 → 2, N ≥ 4 → 1.
+  Odbiorca odrzuca VOICE z partCount > 6 jako błąd protokołu
+  (ignoruj + nota, zero odpowiedzi). Peer < 4.0.0 (brak reassembly
+  VOICE) traktuje wielofragmentową głosówkę jako błąd protokołu z
+  notką — twarda cesura bez bitu caps (precedens W7).
+- V2. **duration_ms ≤ 30 000 (solo), ≤ 10 000 (multicast, N ≥ 2).**
+  Nadawca twardo odcina nagranie (cap czasu 30 s / 10 s); odbiorca
+  odrzuca ramkę z większą wartością. Pole 2B LE mieści 65 s — sufit
+  bez zmiany ramki.
+- V3. **bitstream + caption ≤ L×2335 − 30 B** dla tieru L z V1
+  (po odszyfrowaniu; nadawca gwarantuje konstrukcyjnie przez
+  drabinkę 16.5).
 - V4. **Wysyłka VOICE wyłącznie do kontaktu z caps bit0 = 1.**
   Naruszenie traktowane jak błąd protokołu (pkt. 13, wiersz 11).
   Kontakt bez VoS nigdy nie widzi śmieci base32.
+- V5. **Cap czasu przy multicast (deterministyczny odrzut).**
+  Nagranie dłuższe niż 10 000 ms przy N ≥ 2 odbiorcach nie jest
+  wysyłane: odrzut z komunikatem „nagranie ponad 10 s może iść
+  tylko do jednego odbiorcy" (łapie zmianę odbiorców po nagraniu
+  30 s solo). Zero cichego skipu.
+- V6. **Cooldown globalny 120 s, jeden licznik na cały VoS.**
+  Obejmuje OBIE ścieżki wejścia (mikrofon i plik); źródło ostatniej
+  akcji (`mic`|`file`) persistowane obok timestampu. Start licznika
+  PO pełnej walidacji ramki (odrzut V5 / błąd transportu nie spala
+  cooldownu). Clampy czasu jak dla IoS (decyzja 28 pattern):
+  timestamp z przyszłości → pełne 120 s, uszkodzony wpis → brak
+  cooldownu (fail-open). Klucze storage: `arkszept.v3.vos.cooldown`
+  + `arkszept.v3.vos.cooldown.src`.
 
 ### 16.4. Caps gate po stronie UI
 
@@ -755,23 +788,37 @@ kontakty z notką w statusie.
 
 ### 16.5. Drabinka auto-doboru kodeka (normatywna; hybryda Opus+Codec2, 2026-09-19)
 
-Nośna ma stały budżet, więc to kodek dopasowuje się do nagrania.
-Po nagraniu i trimie ciszy (16.6) plugin wybiera **najlepszy kodek,
-który się mieści** — użytkownik nigdy nie wybiera kodeka:
+Nośna ma budżet per tier (od v1.8), więc to kodek dopasowuje się
+do nagrania. Po nagraniu i trimie ciszy (16.6) plugin wybiera
+**najlepszy kodek, który się mieści** — użytkownik nigdy nie wybiera
+kodeka:
 
 ```
-budżet_audio = 2305 − caption_len
+budżet(L) = L×2335 − 30          (pkt. 16.1)
+budżet_audio = budżet(L) − caption_len
 mieści_się(kodek) ⟺ ceil(duration_ms / frame_ms) · bytes_per_frame ≤ budżet_audio
   (dla Opus: rozmiar faktycznego kontenera z nagrania ≤ budżet_audio;
    diet liczony przed WebM — ten sam strumień, mniejszy narzut)
 
-progi przy caption_len = 0 (zaokrąglone w dół do 0,1 s):
+progi przy caption_len = 0, L = 1 (zaokrąglone w dół do 0,1 s):
   ≤ 2,5 s  → Opus 6k voip    (jakość: komunikatorowa — najlepsza;
             kontener diet przy caps bit5 = 1, inaczej WebM)
   ≤ 5,7 s  → Codec2 3200     (jakość: dobra radiowa)
   ≤ 7,6 s  → Codec2 2400     (jakość: radiowa)
   ≤ 10,0 s → Codec2 1300     (jakość: radiowa taktyczna)
-  > 10 s   → niemożliwe (twardy stop nagrywania)
+  > 10 s   → niemożliwe w tierze L = 1 (wyższe tiery poniżej)
+
+tiery (N = liczba odbiorców, twardy floor — pkt. 16.3 V1):
+  N = 1 → L = 6, budżet 13 977 B, cap czasu 30 s
+  N = 2 → L = 3, budżet  6 975 B, cap czasu 10 s (V5)
+  N = 3 → L = 2, budżet  4 640 B, cap czasu 10 s (V5)
+  N ≥ 4 → L = 1, budżet  2 305 B, cap czasu 10 s (V5)
+
+  zasada: multicast (N ≥ 2) nigdy nie skipuje z powodu budżetu —
+  10 s w najgorszym tierze (L = 1, 1300C ≈ 1760 B ≤ 2305 B) mieści
+  się zawsze; skip zostaje wyłącznie dla peerów bez caps bit0, jak
+  dotychczas (16.4). Przy ~10 s: N = 1 → Opus, N = 2/3 → Codec2
+  3200, N ≥ 4 → jak w v1.7.
 
 wyjątek: kontakt z caps bit5 = 0 (nie dekoduje diet) → szczebel Opus
   pomijany, drabinka zaczyna się od Codec2 3200 (góra 16.9); przy
@@ -785,10 +832,11 @@ wyjątek: kontakt z caps bit5 = 0 (nie dekoduje diet) → szczebel Opus
   na zawsze decyzją ownera 2026-09-26 po odsłuchu próbek): przy
   budżecie 2305 B nawet 10 s mieści się w 1300 z zapasem ~545 B,
   więc 700C kupuje tylko mniejszy bitstream w tej samej jednej linii
-  — martwa przewaga za realną utratę jakości. Identyczny zapis
-  „wraca do gry, gdyby limit linii spadł albo cap czasowy urósł
-  ponad ~13 s" — warunek znany dziś jako niemożliwy do osiągnięcia
-  bez zmiany nośnej; rezygnacja zamknięta, nie zawieszona.
+  — martwa przewaga za realną utratę jakości. Po v1.8 bez zmian:
+  cap 10 s dla multicastu sprawia, że 1300C zawsze wystarcza
+  (10 s ≈ 1760 B ≤ 2305 B nawet w tierze L = 1), więc 700C
+  pozostaje martwe we wszystkich tierach. Rezygnacja zamknięta,
+  nie zawieszona.
 - **Opus tylko na szczycie**: praktyczna podłoga ~6 kbps ≈ 810 B/s
   z kontenerem → powyżej ~2,5–2,7 s nie mieści się w linii; poniżej
   daje jakość wyraźnie lepszą niż Codec2 3200 (porównanie odsłuchowe
@@ -802,14 +850,16 @@ wyjątek: kontakt z caps bit5 = 0 (nie dekoduje diet) → szczebel Opus
 
 1. **Źródło dźwięku — dwa warianty** (decyzja ownera 2026-09-19):
    a. **Nagrywanie**: klik-start/klik-stop na kontrolce Szeptofonu;
-      twardy stop 10 s z odliczaniem; getUserMedia z
+      twardy stop 30 s (solo) / 10 s (wielu odbiorców) z odliczaniem
+      i trybem w komunikacie; getUserMedia z
       `{channelCount:1, echoCancellation, noiseSuppression,
       autoGainControl}`; AudioWorklet → PCM mono → resampling do
       8 kHz → int16.
    b. **Plik audio** („z pliku" przy Szeptofonie): dowolny format,
       który strawi `decodeAudioData` (mp3/wav/ogg/flac/m4a itd.) →
-      PCM → ten sam pipeline co nagranie: trim, cap 10 s, drabinka,
-      podgląd. Ścieżka Codec2: PCM 8 kHz mono do WASM identycznie
+      PCM → ten sam pipeline co nagranie: trim, cap 30 s/10 s
+      (cutVoiceCap per tryb), drabinka, podgląd. Ścieżka Codec2:
+      PCM 8 kHz mono do WASM identycznie
       jak z mikrofonu. Ścieżka Opus (≤2,5 s): PCM przez
       `MediaStreamDestination` do MediaRecordera (przegranie
       real-time, ≤2,5 s — akceptowalne) albo WebCodecs
@@ -849,7 +899,7 @@ wyjątek: kontakt z caps bit5 = 0 (nie dekoduje diet) → szczebel Opus
 ### 16.7. Odbiór — pipeline (normatywny)
 
 1. Deszyfracja MSG jak zawsze; ramka 0x03 → parser VOICE (walidacje
-   V1–V4; codec_id nieznany → wpis „głosówka w nieobsługiwanym
+   V1–V6; codec_id nieznany → wpis „głosówka w nieobsługiwanym
    formacie" + reprint linii wg L5 analogii).
 2. Dekodowanie wg codec_id: 6 → unpack diet → mux z powrotem do WebM
    → natywny `decodeAudioData` (WebM/Opus, fallback Safari przez
@@ -971,7 +1021,7 @@ L1–L11 + D1–D4 — bez zmian, dotyczą obu modułów:
 | L3 | Po odszyfrowaniu TEXT: treść do popupu + notka „X szepcze do Ciebie tajemniczą wiadomość"; po odszyfrowaniu VOICE: odtworzenie + wpis w popupu + ta sama notka (16.8) |
 | L4 | Jawny szept (bez markera) → linia nietknięta; kontakt z checkbox-OFF → lustro do popupu |
 | L5 | Deszyfracja niedoszła → fail-open: oryginalne linie wracają na ekran (reprint) |
-| L6 | Timeout reassembly: ToS → zachowane części pokazywane; IoS → zero podglądu części, jeden wpis w historii: „Rozmówca wysyłał Ci obraz, ale nie dotarł w całości. Poproś o ponowne wysłanie."; VoS nie składa (V1) |
+| L6 | Timeout reassembly: ToS → zachowane części pokazywane; IoS → zero podglądu części, jeden wpis w historii: „Rozmówca wysyłał Ci obraz, ale nie dotarł w całości. Poproś o ponowne wysłanie."; VoS (od v1.8 składa — V1) → analogiczny wpis: „Rozmówca wysyłał Ci głosówkę, ale nie dotarła w całości. Poproś o ponowne wysłanie." |
 | L7 | Echo własne: dopasowanie po msgId → „delivered" + notka raz na wiadomość, linia znika |
 | L8 | Echo kontrolki → cichy „delivered", linia znika, zero notki |
 | L9 | Obce echo z markerem → zostaje widoczne, kolorowane całe |
@@ -1094,9 +1144,13 @@ odrzucana (twarda cesura, pkt. 0).
   enkoder WASM = bajt-w-bajt z natywnym (wektory enkodera twarde);
   dekoder WASM różni się ±1–2 LSB → referencja dekodera = build WASM
   z repo testów albo porównanie z tolerancją ±2 na próbkę;
-- walidacje V1–V4: partCount=2 z VOICE → odrzut; duration>10000 →
+- walidacje V1–V6: partCount=7 z VOICE → odrzut; duration>30000 →
   odrzut; codec_id=77 → wpis nieobsługiwany; caps bit0=0 → brak
-  wysyłki (test po stronie nadawcy);
+  wysyłki (test po stronie nadawcy); wielofragmentowy VOICE (2–6)
+  → składanie per tier (golden vectors W4); multicast z nagraniem
+  >10 s → odrzut V5 po stronie nadawcy; cooldown V6: wysyłka po
+  pełnym cyklu licznika, druga akcja (mic po file i odwrotnie)
+  zablokowana do końca licznika;
 - codec_id 6 (Opus-diet): enkodery Opus (MediaRecorder/libopus-WASM)
   nie są deterministyczne między przeglądarkami — golden vector dla
   kontenera: znane pakiety → packOpusDiet → unpackOpusDiet → te same
@@ -1134,8 +1188,11 @@ odrzucana (twarda cesura, pkt. 0).
    Szeptofon.
 2. Brak kompatybilności wstecznej z WIRE-v2 — twardy bump.
 3. VoS: jedna głosówka = jedna linia szeptu (brak fragmentacji głosu).
+   **Unieważniona decyzją 29 (v1.8, 2026-10-01)** — głosówka
+   fragmentowana per tier; zapis historyczny.
 4. Auto-dobór kodeka po długości nagrania, cap 10 s; użytkownik nie
-   wybiera kodeka. (Drabinka zmieniona decyzją 16.)
+   wybiera kodeka. (Drabinka zmieniona decyzją 16. Cap per tryb —
+   30 s solo / 10 s multicast — decyzja 29, v1.8.)
 5. Caption w ramce (≤100 B, wspólny budżet z audio).
 6. Klik-start/klik-stop zamiast hold-to-record; podgląd z odsłuchem
    dekodowanego bitstreamu obowiązkowy przed „Wyślij".
@@ -1183,8 +1240,8 @@ odrzucana (twarda cesura, pkt. 0).
     dodatkowo bitstreamy z RAM natychmiast.
 19. VoS: wejście plikowe (2026-09-19) — Szeptofon przyjmuje plik
     audio (mp3/wav/ogg/flac/m4a — wszystko, co decodeAudioData)
-    obok nagrywania z mikrofonu; ten sam pipeline: trim, cap 10 s,
-    drabinka, podgląd, [Wyślij]. IoS analogicznie: wejście = dowolny
+    obok nagrywania z mikrofonu; ten sam pipeline: trim, cap 30 s/10 s
+    per tryb (decyzja 29), drabinka, podgląd, [Wyślij]. IoS analogicznie: wejście = dowolny
     obraz dekodowalny przez przeglądarkę (15.5).
 20. Limit `szepnij` (2026-09-19): przyjmujemy równy limitowi
     `powiedz` (4096 B) bez osobnego pomiaru; sufit 3800 i CHUNK_SIZE
@@ -1228,6 +1285,13 @@ odrzucana (twarda cesura, pkt. 0).
     `arkszept.v3.ios.cooldown` (reload nie resetuje licznika);
     clampy: timestamp z przyszłości → pełne 120 s, uszkodzony wpis →
     brak cooldownu (fail-open) — pkt. 15.3 I2.
+29. VoS-6linie (2026-10-01, fala W): głosówka fragmentowana per tier
+    liczby odbiorców (pkt. 16.3 V1: 1→6, 2→3, 3→2, ≥4→1 linie),
+    cap czasu 30 s solo / 10 s multicast (V5), cooldown globalny
+    120 s obejmujący mikrofon i plik (V6), cesura twarda bez bitu
+    caps (peer < 4.0.0 = błąd protokołu z notką; precedens W7).
+    700C (codec_id 3) pozostaje martwe we wszystkich tierach —
+    limit 10 s multicastu sprawia, że 1300C zawsze wystarcza.
 
 ## 21. Otwarte punkty spike'owe (fala 0, przed kodem)
 
@@ -1396,9 +1460,10 @@ Limity przekazu telepatii (v1.4, twarde):
   akceptacja idą `szepnij` niezależnie od nośnika ustawionego na
   kontakcie; gating pairingu wymaga celownika. Telepatia nigdy nie
   niesie ramek parowania.
-- **VoS po telepatii dozwolony** (ramka VOICE ma zawsze
-  partCount = 1, pkt. 16.3 — mieści się w przekazie; jedna
-  głosówka = jeden przekaz).
+- **VoS po telepatii dozwolony** z budżetem obciętym do capu
+  nośnika: tier z pkt. 16.3 V1 liczony od min(tier(N), 2 linie
+  telepatii) — głosówka do kontaktu z nośnikiem telepatia nie
+  przekracza 2 linii przekazu; jedna głosówka = jeden przekaz.
 - **IoS zakazany na telepatii** (obraz to 2–6 linii, pkt. 15.3 —
   ponad przekaz): kontrolka obrazu przy nośniku telepatia
   wyszarzona; ramka IMAGE przybyła telepatią = błąd protokołu
