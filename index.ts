@@ -748,6 +748,17 @@ const reassembly = new Reassembler({
     },
 });
 const pendingSends = new Map<string, PendingSend>();
+// A1: klucz per kontakt - "nazwa:msgId" (nazwy bez ":", NAME_RE). msgId = 15
+// bitow licznika, wspoldzielone miedzy rozmowami; bez nazwy echo jednej
+// rozmowy kasowaloby oczekujaca wysylke drugiej w tym samym ticku licznika.
+function pendingKey(name: string, msgId: string): string {
+    return name + ":" + msgId;
+}
+// A2: namespace ramek kontrolnych - "ctl:" odcina zderzenie identyfikatora
+// kontrolki z kluczem "nazwa:msgId" pendingSends (te same 3 znaki msgId).
+function ctlKey(id: string): string {
+    return "ctl:" + id;
+}
 // echa ramek kontrolnych (PAIR_*, WIPE, UNPAIR, RESET_NOTIFY): echo serwera =
 // "dostarczone do serwera". Plugin nigdy nie odpowiada na odebrane ramki.
 const controlEcho = new EchoTracker({
@@ -1830,16 +1841,21 @@ function handleEcho(line: AnsiAwareBuffer, matches: RegExpMatchArray, bearer: Be
 
         if (tUpper.length >= 9) {
             const msgId = tUpper.slice(6, 9);
+            const echoTarget = matches && matches[1] ? matches[1] : "";
             // echo ramki kontrolnej (PAIR_*, WIPE, UNPAIR, RESET_NOTIFY):
             // serwer przyjal - status delivered, linia znika (D1: maskowane)
-            if (controlEcho.matchEcho(msgId)) {
+            if (controlEcho.matchEcho(ctlKey(msgId))) {
                 noticedEchoes.add(msgId);
                 return null;
             }
-            const pending = pendingSends.get(msgId);
-            if (pending) {
+            // A1: kontrolka PRZED pendingSends i klucz per kontakt - zderzenie
+            // "ctl:AAA" z "Ktos:AAA" obsluguje matchEcho, zderzenie dwoch
+            // rozmow na tym samym msgId obsluguje resolvePendingKey
+            const pKey = resolvePendingKey(msgId, echoTarget);
+            const pending = pKey ? pendingSends.get(pKey) : undefined;
+            if (pending && pKey) {
                 window.clearTimeout(pending.timer);
-                pendingSends.delete(msgId);
+                pendingSends.delete(pKey);
                 // U3: noga multicastu rozstrzyga sie per odbiorca, agregat
                 // na wpisie; 1:1 bez zmian
                 if (pending.mcLeg) {
@@ -2217,6 +2233,35 @@ function findByGenitive(genitive: string): Contact[] {
         if (c.genitive !== "" && c.genitive === lc) out.push(c);
     }
     return out;
+}
+
+// miejscownik - druga legalna forma celu echa ("szepczesz do kogo/czego")
+function findByDative(dative: string): Contact[] {
+    const lc = dative.toLowerCase();
+    const out: Contact[] = [];
+    for (const c of contacts.values()) {
+        if (c.dative !== "" && c.dative === lc) out.push(c);
+    }
+    return out;
+}
+
+// A1: klucz pending dla msgId z echa. Najpierw proba rozpoznania wlasciciela
+// po dopelniaczu/miejscowniku celu z linii echa; gdy sie nie uda - skan
+// kluczy po sufiksie ":msgId", ale wylacznie gdy trafienie jest jedno
+// (wieloznacznosc = brak rozstrzygniecia, oczekiwanie wygasa timeoutem).
+function resolvePendingKey(msgId: string, echoTarget: string): string | null {
+    const lc = trimEdges(echoTarget).toLowerCase();
+    let owner: string | null = null;
+    for (const c of findByGenitive(lc)) owner = c.name;
+    if (!owner) {
+        for (const c of findByDative(lc)) owner = c.name;
+    }
+    if (owner) return pendingKey(owner, msgId);
+    const hits: string[] = [];
+    for (const k of pendingSends.keys()) {
+        if (k.endsWith(":" + msgId)) hits.push(k);
+    }
+    return hits.length === 1 ? hits[0] : null;
 }
 
 function findContactCi(name: string): Contact | null {
@@ -4114,7 +4159,7 @@ async function doPairClick(): Promise<void> {
             setStatus(MSG_KEYGEN_FAIL, "error");
             return;
         }
-        controlEcho.register("AAA", { kind: "pair-offer", contactName: c.name });
+        controlEcho.register(ctlKey("AAA"), { kind: "pair-offer", contactName: c.name });
         lastSentAt = Date.now();
         lastSentRef = { contactName: c.name, ctrl: "pair-offer" };
         const r = await sendFrameLines(c, frame, "AAA", "szept");
@@ -4160,7 +4205,7 @@ async function doAcceptClick(): Promise<void> {
             setStatus("Błąd wysyłki: " + humanizeSealReason(r.reason), "error");
             return;
         }
-        controlEcho.register("AAA", { kind: "pair-accept", contactName: c.name });
+        controlEcho.register(ctlKey("AAA"), { kind: "pair-accept", contactName: c.name });
         lastSentAt = Date.now();
         lastSentRef = { contactName: c.name, ctrl: "pair-accept" };
         const sent = await sendFrameLines(c, r.frame, "AAA", "szept");
@@ -4195,7 +4240,7 @@ async function doUnpairClick(): Promise<void> {
         const { frame } = await c.machine.clickUnpair();
         if (frame) {
             const msgId = msgIdOfMsgFrame(frame);
-            controlEcho.register(msgId, { kind: "unpair", contactName: c.name });
+            controlEcho.register(ctlKey(msgId), { kind: "unpair", contactName: c.name });
             lastSentAt = Date.now();
             lastSentRef = { contactName: c.name, ctrl: "unpair" };
             const r = await sendFrameLines(c, frame, msgId);
@@ -4229,7 +4274,7 @@ async function doResetNotifyClick(): Promise<void> {
     try {
         stirEntropy("reset");
         const { frame } = c.machine.clickResetNotify();
-        controlEcho.register("AAA", { kind: "reset", contactName: c.name });
+        controlEcho.register(ctlKey("AAA"), { kind: "reset", contactName: c.name });
         const r = await sendFrameLines(c, frame, "AAA");
         if (!r.ok) {
             setStatus("Błąd wysyłki: " + humanizeSealReason(r.reason), "error");
@@ -5350,7 +5395,7 @@ async function runWipe(): Promise<void> {
         }
         const msgId = msgIdOfMsgFrame(sealed.frame);
         // echo serwera dopiero status "dostarczone" - sledzenie w controlEcho
-        controlEcho.register(msgId, { kind: "wipe", contactName: c.name });
+        controlEcho.register(ctlKey(msgId), { kind: "wipe", contactName: c.name });
         lastSentAt = Date.now();
         lastSentRef = { contactName: c.name, ctrl: "wipe" };
         const r = await sendFrameLines(c, sealed.frame, msgId);
@@ -5405,14 +5450,14 @@ async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
                 if (!ok) { /* status ustawiony w źródle porażki */ }
                 res();
             };
-            controlEcho.register(msgId, {
+            controlEcho.register(ctlKey(msgId), {
                 kind: "del", contactName: c.name, entry: e, resolve: finish,
             });
             lastSentAt = Date.now();
             lastSentRef = { contactName: c.name, entry: e, ctrl: "del", resolve: finish };
             void sendFrameLines(c, sealed.frame, msgId).then((r) => {
                 if (!r.ok) {
-                    controlEcho.discard(msgId);
+                    controlEcho.discard(ctlKey(msgId));
                     setStatus("Niedoręczono usunięcie: " + c.name, "error");
                     finish(false);
                 }
@@ -5454,7 +5499,7 @@ async function mcDeleteLeg(host: Contact, entry: HistoryEntry, leg: McLeg): Prom
                 done = true;
                 res(ok);
             };
-            controlEcho.register(msgId, {
+            controlEcho.register(ctlKey(msgId), {
                 kind: "mc-del-leg", contactName: rc.name,
                 hostName: host.name, entry: entry, leg: leg, resolve: finish,
             });
@@ -5465,7 +5510,7 @@ async function mcDeleteLeg(host: Contact, entry: HistoryEntry, leg: McLeg): Prom
             };
             void sendFrameLines(rc, sealed.frame, msgId).then((r) => {
                 if (!r.ok) {
-                    controlEcho.discard(msgId);
+                    controlEcho.discard(ctlKey(msgId));
                     setStatus("Niedoręczono usunięcie: " + rc.name, "error");
                     finish(false);
                 }
@@ -5624,10 +5669,11 @@ async function sendText(): Promise<void> {
     pushCapped(c.history, entry, HISTORY_CAP);
     noteSent(c.name, entry);
     const contactName = c.name;
+    const pKey = pendingKey(contactName, msgId);
     const timer = window.setTimeout(() => {
-        const p = pendingSends.get(msgId);
+        const p = pendingSends.get(pKey);
         if (!p) return;
-        pendingSends.delete(msgId);
+        pendingSends.delete(pKey);
         p.entry.status = "failed";
         const open = isWindowOpen();
         if (open && ui && activeContactName === p.contactName) {
@@ -5642,7 +5688,7 @@ async function sendText(): Promise<void> {
             renderContactList();
         }
     }, SEND_ECHO_TIMEOUT_MS);
-    pendingSends.set(msgId, { contactName: contactName, entry: entry, timer: timer });
+    pendingSends.set(pKey, { contactName: contactName, entry: entry, timer: timer });
 
     c.unseenCount = 0;
     if (isWindowOpen() && ui) {
@@ -5750,17 +5796,18 @@ function sendMulticastLeg(
             }
             stirEntropy("send");
             noteSent(rc.name, entry, leg);
+            const legKey = pendingKey(rc.name, msgId);
             const timer = window.setTimeout(() => {
-                const p = pendingSends.get(msgId);
+                const p = pendingSends.get(legKey);
                 if (!p) return;
-                pendingSends.delete(msgId);
+                pendingSends.delete(legKey);
                 leg.status = "failed";
                 leg.reason = "brak echa";
                 mcAggregate(entry);
                 if (isWindowOpen() && ui && activeContactName === host.name) renderHistory();
                 resolve();
             }, SEND_ECHO_TIMEOUT_MS);
-            pendingSends.set(msgId, {
+            pendingSends.set(legKey, {
                 contactName: rc.name,
                 entry: entry,
                 timer: timer,
@@ -7130,7 +7177,7 @@ async function sendReaction(c: Contact, e: HistoryEntry, emoji: number): Promise
         return;
     }
     const msgId = msgIdOfMsgFrame(sealed.frame);
-    controlEcho.register(msgId, { kind: "react", contactName: c.name });
+    controlEcho.register(ctlKey(msgId), { kind: "react", contactName: c.name });
     const r = await sendFrameLines(c, sealed.frame, msgId);
     if (!r.ok) setStatus("Błąd wysyłki reakcji: " + humanizeSealReason(r.reason), "error");
     stirEntropy("react");
