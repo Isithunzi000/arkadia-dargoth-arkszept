@@ -13,8 +13,9 @@
 // ---------------------------------------------------------------------------
 
 function vintSize(n) {
-    // najmniejszy rozmiar vint mieszczacy n (do 7 bajtow wystarczy)
-    for (let w = 1; w <= 7; w++) if (n < (1 << (7 * w)) - 1) return w;
+    // najmniejszy rozmiar vint mieszczacy n (do 7 bajtow wystarczy);
+    // A3: 2** - << zawija sie przy 7*w >= 32 i psuje granice w >= 5
+    for (let w = 1; w <= 7; w++) if (n < 2 ** (7 * w) - 1) return w;
     return 8;
 }
 
@@ -22,8 +23,9 @@ export function writeVint(out, n) {
     // F-3 (W8 fala C): ebml wymaga rozmiaru >= 1; n <= 0 = uszkodzony element
     if (n <= 0) throw new Error("writeVint: rozmiar musi być > 0");
     const w = vintSize(n);
-    const v = n | (1 << (7 * w)); // marker dlugosci w pierwszym bajcie
-    for (let i = w - 1; i >= 0; i--) out.push((v >> (8 * i)) & 0xff); // MSB first
+    // A3: marker dokladany przez sume (n | (1 << 7w) zawija sie dla w >= 5)
+    const v = 2 ** (7 * w) + n; // marker dlugosci w pierwszym bajcie
+    for (let i = w - 1; i >= 0; i--) out.push(Math.floor(v / 2 ** (8 * i)) & 0xff); // MSB first
 }
 
 function writeId(out, id) {
@@ -116,6 +118,10 @@ export function muxOpusWebM(packets) {
     ]);
 
     const durationMs = packets.length * 20;
+    // A4: timestamp SimpleBlock to int16 BE (pkt 145) - ponad 32767 ms
+    // zawija sie w demuxerze; twardy cap z jasnym komunikatem, strumien
+    // dzieli warstwa wyzej (segmenty ~60 s)
+    if (durationMs > 32767) throw new Error("muxOpusWebM: strumien ponad 32767 ms - podziel na segmenty");
     const info = el(ID.Info, [
         ...uintEl(ID.TimecodeScale, 1000000), // 1 ms
         ...strEl(ID.MuxingApp, "arkszept-vos"),
@@ -175,7 +181,7 @@ function readSize(buf, off) {
     if (w > 8) throw new Error("WebM: nieprawidlowy rozmiar vint");
     let v = b0 & (mask - 1);
     for (let i = 1; i < w; i++) v = v * 256 + buf[off + i];
-    const unknown = v === (1 << (7 * w)) - 1; // same jedynki = unknown size
+    const unknown = v === 2 ** (7 * w) - 1; // same jedynki = unknown size (A3: 2**)
     return { size: unknown ? -1 : v, width: w };
 }
 
