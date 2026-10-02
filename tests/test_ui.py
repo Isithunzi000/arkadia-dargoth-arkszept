@@ -1227,3 +1227,36 @@ class TestW7MenuLabelStatic(unittest.TestCase):
                       "klawisz menu ma sie nazywac ArkSzept")
         self.assertNotIn('addPopupMenuEntry("Szyfrowane szepty"', self.ts,
                          "stara nazwa menu do usuniecia")
+
+
+class TestA5McStateResetOnDestroy(unittest.TestCase):
+    """Straznik A5: destroy() zeruje stan wyboru odbiorcow multicastu
+    (mcMode/mcPicked) - bez tego restart pluginu wisi z zaznaczeniami
+    po kontaktach, ktorych juz nie ma w pamieci."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    @staticmethod
+    def _fn_body(src: str, name: str) -> str:
+        m = re.search(r"function " + re.escape(name) + r"\([^)]*\)[^{]*\{", src)
+        if not m:
+            return ""
+        depth = 0
+        for i in range(m.end() - 1, len(src)):
+            if src[i] == "{":
+                depth += 1
+            elif src[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    return src[m.start():i + 1]
+        return ""
+
+    def test_destroy_resets_mc_state(self):
+        body = self._fn_body(self.ts, "destroy")
+        self.assertNotEqual(body, "", "nie znaleziono destroy()")
+        self.assertIn('mcMode = "current"', body,
+                      "destroy() musi resetowac mcMode")
+        self.assertIn("mcPicked = new Set", body,
+                      "destroy() musi resetowac mcPicked")

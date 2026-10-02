@@ -134,6 +134,10 @@ export class Reassembler {
      * @param {any} meta metadane fragmentu (np. rekord linii)
      */
     ingest(key, partIdx, partCount, fragment, meta) {
+        // A6: walidacja PRZED utworzeniem bufora - uszkodzony pierwszy
+        // fragment otwieral bufor z timerem i trzymal RAM az do timeoutu
+        if (partCount < 1) return;
+        if (partIdx < 1 || partIdx > partCount) return;
         let buf = this.buffers.get(key);
         if (!buf) {
             if (this.maxBuffersPerBucket > 0 &&
@@ -152,7 +156,7 @@ export class Reassembler {
             this.buffers.set(key, buf);
         }
         if (partCount !== buf.partCount) return;
-        if (partIdx < 1 || partIdx > buf.partCount) return;
+        if (partIdx > buf.partCount) return;
         if (buf.parts.has(partIdx)) return;
 
         buf.parts.set(partIdx, fragment);
@@ -1954,6 +1958,9 @@ export class EntropyPool2 {
             v = Math.floor(v / 256);
         }
         const out = await this.crypt.sha256(concatBytes(this.pool, num));
+        // A7: rotacja puli - bez tego kazdy draw pobiera z tej samej puli
+        // i persistuje stan sprzed pobrania (kompromitacja wycieka z powrotem)
+        this.pool = out;
         this.persist();
         return out;
     }

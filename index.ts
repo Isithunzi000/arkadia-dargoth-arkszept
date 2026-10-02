@@ -8040,4 +8040,8 @@ export async function destroy(): Promise<void> {
     keygenAsync = null;
     spareKeyPair = null;
     apiRef = null;
+    // A5: stan wyboru odbiorcow multicastu nie moze przetrwac destroy() -
+    // wisi z zaznaczeniami po kontaktach, ktorych juz nie ma w pamieci
+    mcMode = "current";
+    mcPicked = new Set<string>();
 }

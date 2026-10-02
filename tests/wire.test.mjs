@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import {
     ALPHA,
     MAX_PARTS,
+    EntropyPool2,
     Reassembler,
     base32Decode,
     base32Encode,
@@ -305,4 +306,47 @@ test("pushCapped: onEvict zglasza ewictowany wpis; wyjatek w onEvict nie psuje",
     assert.equal(pushCapped(arr, { i: HISTORY_CAP + 1 }, HISTORY_CAP, () => { throw new Error("boom"); }), 1);
     assert.equal(arr.length, HISTORY_CAP);
     assert.equal(arr[arr.length - 1].i, HISTORY_CAP + 1);
+});
+
+// ---------------------------------------------------------------------------
+// Fala A6-A7: straznicy regresji
+// ---------------------------------------------------------------------------
+
+test("A6: Reassembler odrzuca uszkodzony pierwszy fragment bez otwierania bufora", () => {
+    let timers = 0;
+    const r = new Reassembler({
+        timeoutMs: 1000,
+        setTimeoutFn: () => { timers++; return timers; },
+        clearTimeoutFn: () => {},
+        onComplete: () => {},
+        onTimeout: () => {},
+    });
+    r.ingest("k", 0, 3, "x", null);   // partIdx < 1
+    r.ingest("k2", 4, 3, "x", null);  // partIdx > partCount
+    r.ingest("k3", 1, 0, "x", null);  // partCount < 1
+    assert.equal(r.size, 0, "zadnego bufora dla uszkodzonych parametrow");
+    assert.equal(timers, 0, "zadnego timera dla uszkodzonych parametrow");
+    // kontrolnie: poprawny fragment otwiera bufor
+    r.ingest("ok", 1, 2, "a", null);
+    assert.equal(r.size, 1);
+});
+
+test("A7: EntropyPool2.draw rotuje pule (kolejny draw sklada z nowej)", async () => {
+    const crypt = {
+        sha256: async (b) => {
+            const h = new Uint8Array(32);
+            for (let i = 0; i < b.length; i++) h[i % 32] = (h[i % 32] + b[i] + i) & 0xff;
+            return h;
+        },
+    };
+    const pool = new EntropyPool2({ persist: () => true, crypt });
+    for (let i = 0; i < 70; i++) await pool.addEvent(new Uint8Array([i & 0xff]));
+    const before = pool.pool;
+    const d1 = await pool.draw();
+    assert.ok(d1);
+    assert.notDeepEqual([...pool.pool], [...before],
+        "draw musi zlozyc nowa pule (wynik zamiast starej)");
+    await pool.draw();
+    assert.notDeepEqual([...pool.pool], [...before],
+        "kolejny draw sklada dalej - pula nadal rotuje");
 });
