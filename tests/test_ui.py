@@ -1260,3 +1260,50 @@ class TestA5McStateResetOnDestroy(unittest.TestCase):
                       "destroy() musi resetowac mcMode")
         self.assertIn("mcPicked = new Set", body,
                       "destroy() musi resetowac mcPicked")
+
+
+class TestAuditTeksty(unittest.TestCase):
+    """Fala audytu tekstow 100%: jezyk, spojnosc, zargon, fakty.
+
+    Pinuje brzmienia po audycie (euforia wykrecona jako nieistniejaca
+    mechanika; zargon w user-facing statusach zunifikowany).
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+        cls.wire = (ROOT / "wire.js").read_text(encoding="utf-8")
+        cls.readme = (ROOT / "README.md").read_text(encoding="utf-8")
+
+    def test_readme_bez_euforii(self):
+        self.assertNotIn("euforii", self.readme.lower(),
+                         "README nie moze opisywac nieistniejacej mechaniki")
+
+    def test_komentarze_bez_euforii(self):
+        self.assertNotIn("euforii", self.ts.lower(),
+                         "komentarze index.ts: euforia to halucynacja")
+        self.assertNotIn("euforii", self.wire.lower(),
+                         "komentarze wire.js: euforia to halucynacja")
+
+    def test_telepatia_overcap_jedno_brzmienie(self):
+        # wariant ze specu (UI-v3 pkt 7.1) jest jedynym obowiazujacym
+        self.assertNotIn("skróć tekst albo", self.ts,
+                         "dwa brzmienia komunikatu over-cap telepatii")
+
+    def test_wtyczka_czy_plugin(self):
+        self.assertNotIn("starszej wersji wtyczki", self.ts,
+                         "UI uzywa 'pluginu' jak manifest i reszta tekstow")
+        self.assertIn("starszej wersji pluginu ArkSzept — zaktualizujcie go oboje",
+                      self.ts, "spojny komunikat o wersji rozmowcy")
+
+    def test_powod_vos_bez_zargonu(self):
+        self.assertNotIn("przekroczono budżet tieru", self.ts,
+                         "'budzet tieru' to zargon wewnetrzny, nie UI")
+        self.assertIn("nagranie nie mieści się w limicie linii", self.ts,
+                      "powod niepowodzenia VoS po ludzku")
+
+    def test_tooltip_odslechu_bez_zargonu(self):
+        self.assertNotIn("zdekodowanego bitstreamu", self.ts,
+                         "'bitstream' to zargon wewnetrzny, nie tooltip")
+        self.assertIn("Odsłuch zdekodowanej wiadomości — dokładnie to usłyszy odbiorca",
+                      self.ts, "tooltip odslechu VoS po ludzku")

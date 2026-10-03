@@ -121,7 +121,7 @@ const TELEPATHY_ECHO_RE = /^Myslisz do ([A-Za-z]+): (.+)$/;
 const ERR_TELEPATHY_RE = /^Slucham\?$/;
 // cel telepatii offline/niedostepny
 const ERR_TELEPATHY_OFFLINE_RE = /^Wydaje sie, ze nikt cie nie uslyszal\.$/;
-// brak aktywnej euforii (albo zla skladnia) - gra odpowiada tak samo
+// telepatia niedostepna (albo zla skladnia) - gra odpowiada tak samo
 const ERR_TELEPATHY_INACTIVE_RE = /^Pomysl sobie \[co\] \?$/;
 const ERR_WHISPER_RE = /^Szepnij komu co\?$/;
 
@@ -1237,7 +1237,7 @@ async function sendFrameLines(
     // telepatia: cap TELEPATHY_MAX_LINES linii na przekaz; odrzut przed
     // drutem (zero ramek wyslanych), uzytkownik skraca albo zmienia nosnik
     if (bearer === "telepatia" && lines.length > TELEPATHY_MAX_LINES) {
-        return { ok: false, reason: "Za długie na telepatię — skróć tekst albo przełącz nośnik na szept" };
+        return { ok: false, reason: "Za długie na telepatię — skróć albo przełącz nośnik na szept" };
     }
     try {
         for (const line of lines) {
@@ -1574,7 +1574,7 @@ async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void>
         // reprintu, zeby uzytkownik wiedzial, czemu parowanie nie dziala
         if ((bytes[0] === 0x01 && bytes.length === 33) || (bytes[0] === 0x02 && bytes.length === 41)) {
             setStatus(
-                "Rozmówca używa starszej wersji wtyczki ArkSzept — zaktualizujcie ją oboje",
+                "Rozmówca używa starszej wersji pluginu ArkSzept — zaktualizujcie go oboje",
                 "error"
             );
             return;
@@ -1733,7 +1733,7 @@ function handleIncomingTeleLocal(line: AnsiAwareBuffer, matches: RegExpMatchArra
 // tekstu. Wpis od razu "niedostarczono" (bez czekania na timeout echa),
 // linia znika z ekranu; poza oknem - zero reakcji. Komunikat zalezy od
 // wzorca: generyczny (zla forma/skladnia), offline (telepatia) i
-// nieaktywna euforia (telepatia).
+// niedostepna telepatia.
 type SendErrorKind = "generic" | "offline" | "inactive";
 const SEND_ERROR_MSGS: Record<SendErrorKind, string> = {
     generic: "Niedoręczono — sprawdź formy kontaktu (menu ⋮ → Edytuj kontakt) i czy rozmówca jest w grze",
@@ -6263,7 +6263,7 @@ async function sendVosPreview(): Promise<void> {
         } catch (err) {
             console.error("arkszept vos budget error:", err);
             leg.status = "failed";
-            leg.reason = "przekroczono budżet tieru";
+            leg.reason = "nagranie nie mieści się w limicie linii";
             mcAggregate(entry);
             failed.push({ name: leg.name, reason: leg.reason });
             continue;
@@ -6367,7 +6367,7 @@ async function vosProcessAudioFile(bytes: Uint8Array, name: string): Promise<voi
     setStatus("");
 }
 
-// podglad glosowki (UI-v3 pkt 8): odtwarzacz zdekodowanego bitstreamu,
+// podglad glosowki (UI-v3 pkt 8): odtwarzacz zdekodowanej wiadomosci,
 // caption z licznikiem bajtow, jakosc, lista odbiorcow, Wyslij/Anuluj
 function renderVosPreview(): void {
     if (!ui || !vosPreview) return;
@@ -6408,7 +6408,7 @@ function renderVosPreview(): void {
         const play = makeButton(
             "arkszept-btn arkszept-vos-play",
             plan.variants.length > 1 ? "Odtwórz (" + codecName + ")" : "Odtwórz",
-            "Odsłuch zdekodowanego bitstreamu — dokładnie to usłyszy odbiorca"
+            "Odsłuch zdekodowanej wiadomości — dokładnie to usłyszy odbiorca"
         );
         play.addEventListener("click", () => {
             void vosPreviewPlay(v.codecId);

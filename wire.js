@@ -425,7 +425,7 @@ export function whisperCommand(dative, payload) {
 
 /**
  * Komenda telepatii ("pomysl do <dopelniacz> <tresc>" - wzorzec
- * zweryfikowany na zywej grze, wymaga aktywnej euforii). Gra potwierdza
+ * zweryfikowany na zywej grze). Gra potwierdza
  * echem "Myslisz do <Dopelniacz>: <tresc>." (kapitalizuje forme, dokleja
  * kropke) - dostarczenie sledzone jak przy szepcie.
  * @param {string} genitive dopelniacz odbiorcy
