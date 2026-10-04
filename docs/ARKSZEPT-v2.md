@@ -4,7 +4,7 @@ Wersja dokumentu: 1.1 (2026-09-28)
 Status: normatywny — zatwierdzony 2026-09-28 (decyzja ownera: zero
 kompatybilności wstecznej, ratchet twardo obowiązkowy).
 
-**Stan implementacji (2026-10-02, aktualny plugin 4.0.2):** zrealizowane
+**Stan implementacji (2026-10-04, aktualny plugin 4.0.3):** zrealizowane
 i zwolnione — fale W1–W4 zamknięte: rdzeń ratcheta w wire.js (plugin
 3.9.0, rp `a3ee207`), mirror `arkadia-dargoth-testy` + wektory
 ratcheta w Lua (32/32), release v3.9.0, macierz e2e 5/5 (chromium,
@@ -23,6 +23,10 @@ stanu multicastu w destroy(), walidacja Reassembler przed buforem,
 rotacja EntropyPool przy draw — wiersz „Do:" pokazuje
 per wariant „odbiorcy: kodek (N linii/linie/linii)", warianty łączone
 „ · " (plan zbiorczy pkt 2; meta zbiorcza „jakość: ..." bez zmian).
+4.0.3: dystrybucja — teksty audytowe z `6f9d75e` trafiły do
+`dist/arkszept.zip` (wcześniej ZIP był starszy niż źródła o ten commit);
+nowy strażnik `tests/test_dist_freshness.py` pinuje bajtową zgodność
+dist ze źródłami przy każdym buildzie. Zero zmian logiki protokołu.
 
 Zmiany v1.1 (2026-09-28, fala A1 — korekty z audytu przyrostowego):
 stan implementacji zaktualizowany po zamknięciu W2–W4; w pkt 6.7.5
