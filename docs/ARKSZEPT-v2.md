@@ -4,7 +4,7 @@ Wersja dokumentu: 1.1 (2026-09-28)
 Status: normatywny — zatwierdzony 2026-09-28 (decyzja ownera: zero
 kompatybilności wstecznej, ratchet twardo obowiązkowy).
 
-**Stan implementacji (2026-10-07, aktualny plugin 4.0.5):** zrealizowane
+**Stan implementacji (2026-10-07, aktualny plugin 4.0.6):** zrealizowane
 i zwolnione — fale W1–W4 zamknięte: rdzeń ratcheta w wire.js (plugin
 3.9.0, rp `a3ee207`), mirror `arkadia-dargoth-testy` + wektory
 ratcheta w Lua (32/32), release v3.9.0, macierz e2e 5/5 (chromium,
@@ -47,6 +47,11 @@ errata dokumentacji: PAIR_REJECT to 0x05 (nie 0x03), macierz
 stanowa kolumna P i skrzyzowanie 8a zgodne z rxReject, notka
 o swiadomej heurystyce doboru odbiorcow z lokacji (K4). Zero
 zmian logiki protokolu.
+4.0.6 (2026-10-07, fala K6 — defekt z pełnej macierzy e2e): Escape
+z otwartego pickera odbiorców na podglądzie VoS/IoS zamykał podgląd
+(abort nagrania) zamiast pickera — B3 ustawił podglądy nad pickerem
+w stosie ESC; picker renderuje się na podglądem, więc w stosie musi
+być nad nim (pin TestC1EscStackOrder, e2e vos6.spec.ts webkit-b).
 
 Zmiany v1.1 (2026-09-28, fala A1 — korekty z audytu przyrostowego):
 stan implementacji zaktualizowany po zamknięciu W2–W4; w pkt 6.7.5
