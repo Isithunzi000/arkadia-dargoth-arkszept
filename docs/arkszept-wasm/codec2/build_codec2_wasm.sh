@@ -73,6 +73,32 @@ done
   -Wl,--wrap=codec2_rand \
   -I"$STAGE/src" -I"$STAGE/inc" $OBJS "$STAGE/src/vos_codec2.c" "$STAGE/src/vos_alloc.c"
 
+# --- 4. patch glue: regresje generatora MODULARIZE w emcc 6.0.9 --------------
+# Adapter VoS przekazuje binaria z base64 bundle'a przez Module["wasmBinary"],
+# a wygenerowany glue: (a) nie przepisuje Module["wasmBinary"] do zmiennej
+# lokalnej, (b) w node ignoruje przekazane binarium i czyta .wasm z dysku.
+# Ponizszy patch (deterministyczny, string-w-string) naprawia oba punkty.
+python3 - "$OUT/arkszept_codec2.js" <<'PYEOF'
+import sys
+path = sys.argv[1]
+s = open(path, encoding="utf-8").read()
+subs = [
+    ('var wasmBinary;var ABORT=false;',
+     'var wasmBinary=Module["wasmBinary"];var ABORT=false;'),
+    ('async function instantiateArrayBuffer(binaryFile,imports){try{var binary=await getWasmBinary(binaryFile);',
+     'async function instantiateArrayBuffer(binary,binaryFile,imports){try{var data=binary??await getWasmBinary(binaryFile);'),
+    ('var instance=await WebAssembly.instantiate(binary,imports);return instance}',
+     'var instance=await WebAssembly.instantiate(data,imports);return instance}'),
+    ('return instantiateArrayBuffer(binaryFile,imports)',
+     'return instantiateArrayBuffer(binary,binaryFile,imports)'),
+]
+for old, new in subs:
+    assert old in s, f"glue: nie znaleziono wzorca: {old[:60]}"
+    s = s.replace(old, new)
+open(path, "w", encoding="utf-8").write(s)
+print("glue patched OK")
+PYEOF
+
 echo "OK: $OUT/arkszept_codec2.js + arkszept_codec2.wasm"
 sha256sum "$OUT/arkszept_codec2.wasm"
 rm -rf "$NATIVE_BUILD" "$STAGE"
