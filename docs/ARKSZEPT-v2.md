@@ -4,7 +4,7 @@ Wersja dokumentu: 1.1 (2026-09-28)
 Status: normatywny — zatwierdzony 2026-09-28 (decyzja ownera: zero
 kompatybilności wstecznej, ratchet twardo obowiązkowy).
 
-**Stan implementacji (2026-10-04, aktualny plugin 4.0.3):** zrealizowane
+**Stan implementacji (2026-10-07, aktualny plugin 4.0.4):** zrealizowane
 i zwolnione — fale W1–W4 zamknięte: rdzeń ratcheta w wire.js (plugin
 3.9.0, rp `a3ee207`), mirror `arkadia-dargoth-testy` + wektory
 ratcheta w Lua (32/32), release v3.9.0, macierz e2e 5/5 (chromium,
@@ -27,6 +27,15 @@ per wariant „odbiorcy: kodek (N linii/linie/linii)", warianty łączone
 `dist/arkszept.zip` (wcześniej ZIP był starszy niż źródła o ten commit);
 nowy strażnik `tests/test_dist_freshness.py` pinuje bajtową zgodność
 dist ze źródłami przy każdym buildzie. Zero zmian logiki protokołu.
+4.0.4 (fala B1–B6, poprawki z live-testów 2026-10-06/07): wybór
+odbiorców „wszyscy na lokacji" bez filtra drużyny (B1); chip „nowe
+poniżej" poza kontenerem scrolla — widoczny w środku rozmowy (B2);
+warstwy ESC — podgląd IoS/VoS zamyka się do podglądu nagrania,
+menu TTL/SAS/ustawień/pomocy i tryb inline anulują się klawiszem
+Escape (B3); ⏱ TTL i 🛡 SAS jako przełączniki zamiast jednokierunkowe
+(B4); printy parowania w oknie gry — oferta / akceptacja / odrzucenie
+(B5); ramka PAIR_REJECT 0x05 — jawne odrzucenie oferty parowania
+z przyciskiem [Odrzuć] w banerze, guard anty-spam w silniku (B6).
 
 Zmiany v1.1 (2026-09-28, fala A1 — korekty z audytu przyrostowego):
 stan implementacji zaktualizowany po zamknięciu W2–W4; w pkt 6.7.5
