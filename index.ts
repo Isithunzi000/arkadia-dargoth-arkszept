@@ -3690,6 +3690,12 @@ function renderShield(): void {
 function onShieldClick(): void {
     const c = activeContact();
     if (!c) return;
+    // B4: tarcza dziala jak przelacznik — ponowny klik zamyka kody SAS
+    if (sasViewOpen) {
+        sasViewOpen = false;
+        renderHistory();
+        return;
+    }
     const m = c.machine;
     const paired = m.state === "sparowany" && m.session.active;
     if (paired && !c.encryptOut) {
@@ -7478,7 +7484,13 @@ function buildContent(): HTMLElement {
     });
     const ttlChip = makeButton("arkszept-chip arkszept-ttl-chip arkszept-hidden", "", "Znikające wiadomości — kliknij, aby zmienić");
     ttlChip.addEventListener("click", () => {
-        openTtlView();
+        // B4: chip TTL dziala jak przelacznik (wzorzec W3b z ustawien)
+        if (ttlMenuOpen) {
+            ttlMenuOpen = false;
+            renderHistory();
+        } else {
+            openTtlView();
+        }
     });
 
     // tarcza stanu szyfrowania (UI-v2 par. 3): klikalna ikona, 4 stany

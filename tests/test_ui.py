@@ -1408,3 +1408,37 @@ class TestB3EscapeLayers(unittest.TestCase):
         # istniejace warstwy zamykaja stos za inline
         self.assertGreater(body.find("emojiOpen"), pos, "stary stos za inline")
         self.assertIn("stopPropagation", body, "kazda warstwa stopuje propagacje")
+
+
+class TestB4Toggles(unittest.TestCase):
+    """Fala B4: ikony naglowka jako przelaczniki. Ustawienia (⚙) toggleja
+    juz od W3b — test pina zachowanie; chip TTL i tarcza SAS otwieraly
+    widok bezwarunkowo (drugi klik nic nie robil / guard blokowal)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def _handler(self, name):
+        m = re.search(
+            name + r'\.addEventListener\("click", \(\) => \{([\s\S]*?)\n    \}\);',
+            self.ts)
+        self.assertIsNotNone(m, f"brak handlera {name}")
+        return m.group(1)
+
+    def test_ttl_chip_przelacza(self):
+        body = self._handler("ttlChip")
+        self.assertIn("ttlMenuOpen", body,
+                      "drugi klik na chipie TTL ma zamykac widok")
+
+    def test_tarcza_sas_przelacza(self):
+        m = re.search(r"function onShieldClick[\s\S]*?\n\}", self.ts)
+        self.assertIsNotNone(m)
+        body = m.group(0)
+        self.assertIn("if (sasViewOpen)", body,
+                      "drugi klik na tarczy ma zamykac kody SAS")
+
+    def test_ustawienia_toggleja_dalej(self):
+        body = self._handler("settingsBtn")
+        self.assertIn("if (settingsOpen)", body)
+        self.assertIn("closeSettingsView()", body)
