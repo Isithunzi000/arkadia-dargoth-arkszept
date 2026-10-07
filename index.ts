@@ -4788,8 +4788,12 @@ function renderPicker(): void {
     const locBtn = makeButton("arkszept-btn arkszept-pick-location", "Wszyscy na lokacji", "Zaznacz sparowane kontakty obecne na lokacji");
     locBtn.addEventListener("click", () => {
         const objs = apiRef && apiRef.objects ? apiRef.objects.getObjectsOnLocation() : [];
+        // B1: w Dargothie __category "player" = my sami, a inni gracze bez
+        // druzyny siedza w "rest-noncombat" — bez filtra allowlist; wybor
+        // robia nazwy kontaktow w mcAutoSelect (obcy NPC nie zostanie
+        // zaznaczony, bo nie ma swojego kontaktu).
         const names = objs
-            .filter((o) => o.__category === "player" || o.__category === "team")
+            .filter((o) => o.__category !== "player")
             .map((o) => o.desc || "");
         mcAutoSelect(names, "Lokacja: brak sparowanych kontaktów do zaznaczenia");
     });

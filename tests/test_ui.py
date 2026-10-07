@@ -1307,3 +1307,38 @@ class TestAuditTeksty(unittest.TestCase):
                          "'bitstream' to zargon wewnetrzny, nie tooltip")
         self.assertIn("Odsłuch zdekodowanej wiadomości — dokładnie to usłyszy odbiorca",
                       self.ts, "tooltip odslechu VoS po ludzku")
+
+
+class TestB1LocationPicker(unittest.TestCase):
+    """Fala B1: 'Wszyscy na lokacji' ma zaznaczac sparowane kontakty sposrod
+    WSZYSTKICH obiektow lokacji. W Dargothie __category 'player' = my sami,
+    'team' = druzyna, a inni gracze (bez druzyny) siedza w 'rest-noncombat' —
+    stary filtr player||team zaznaczal 0 bez druzyny i druzyne z druzyna."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def _loc_body(self):
+        m = re.search(
+            r'locBtn\.addEventListener\("click", \(\) => \{([\s\S]*?)\n    \}\);',
+            self.ts)
+        self.assertIsNotNone(m, "brak handlera locBtn")
+        return m.group(1)
+
+    def test_bez_filtra_kategorii_allowlist(self):
+        body = self._loc_body()
+        self.assertNotIn('__category === "player"', body,
+                         "filtr 'player' lapiacy wylacznie nas samych")
+        self.assertNotIn('__category === "team"', body,
+                         "filtr 'team' = przycisk dziala jak 'Cala druzyna'")
+
+    def test_self_wylaczony(self):
+        body = self._loc_body()
+        self.assertIn('__category !== "player"', body,
+                      "kategoria 'player' w Dargothie to my sami — exclusion")
+
+    def test_matchowanie_nazw_zostaje(self):
+        body = self._loc_body()
+        self.assertIn("mcAutoSelect(names", body,
+                      "wybor nadal przez matchowanie nazw sparowanych kontaktow")
