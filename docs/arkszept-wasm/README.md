@@ -8,10 +8,17 @@ Zbudowane i zweryfikowane 2026-09-19. Wersja zapasowa w repo; docelowo te binari
 |---|---|---|
 | `codec2/c2enc.wasm` | 54 166 B | enkoder Codec2 (tryby 3200/2400/1300/700C), CLI: `c2enc <mode> in.raw out.c2` |
 | `codec2/c2dec.wasm` | 67 599 B | dekoder Codec2, CLI: `c2dec <mode> in.c2 out.raw` |
+| `codec2/arkszept_codec2.wasm` | 190 441 B | **docelowy moduł Codec2 dla pluginu** (ABI VOS: `_c2_create` 0–3, `_c2_encode/_c2_decode`), kanoniczny build ze źródła @310777b |
+| `codec2/arkszept_codec2.js` | 9 870 B | glue Emscripten (ESM, `createArkszeptCodec2`), srodowiska web/worker/node |
+| `codec2/vos_codec2.c` | ~2,2 KB | wrapper ABI VOS nad publicznym API codec2 (`codec2_decode_ber(..., 0.0f)`, same defaults) |
+| `codec2/vos_alloc.c` | ~1,2 KB | shim deterministycznego alokatora (zerowanie malloc — upstream czyta niezainicjowaną pamięć) |
+| `codec2/build_codec2_wasm.sh` | ~5,6 KB | receptura kanonicznego buildu (kroki 0–4, patch glue w sekcji 4) |
 | `libopus/libopus.a` | 545 278 B | biblioteka statyczna libopus (Emscripten), do linkowania minimalnego modułu enc+dec |
 | `libopus/opus_demo.wasm` | 386 679 B | referencyjny opus_demo skompilowany do WASM |
 | `libopus/opus_demo.js` | 69 021 B | glue Emscripten do opus_demo |
 | `wektory/wasm_*.c2` | 315–1247 B | złote wektory enkodera Codec2 (WASM, byte-identyczne z native) — do TV-V1 |
+| `wektory/golden_decode_*.raw` | 49 280–49 600 B | złote wektory dekodera Codec2 (kanoniczny build, bajt-w-bajt) — 4 tryby; MANIFEST.json pinuje sha256 |
+| `wektory/MANIFEST.json` | ~1,2 KB | sha256 + rozmiary wektorów dekodowania |
 | `wektory/op6_wasm.bit` | 3 377 B | złoty wektor Opus 6 kbps voip 48k mono, 3,1 s mowy (WASM == native) |
 | `opus-modul/arkszept_opus.wasm` | 344 854 B | **docelowy modul Opus enc+dec dla plugina** (Safari i kazda przegladarka bez MediaRecorder-Opus) |
 | `opus-modul/arkszept_opus.js` | 9 776 B | glue Emscripten (ESM, `createArkszeptOpus`), srodowiska web/worker/node |
@@ -22,6 +29,7 @@ Zbudowane i zweryfikowane 2026-09-19. Wersja zapasowa w repo; docelowo te binari
 
 - **Codec2 enkoder WASM == native bajt w bajt** we wszystkich 4 trybach (wektory powyżej).
 - **Codec2 dekoder WASM vs native:** różnice max ±1–2 LSB (niesłyszalne) — wektory dekodera liczyć z WASM albo tolerancja ±2.
+- **Kanoniczny build @310777b (v1.2.0), zweryfikowany 2026-10-08:** dekoder modułu vs `c2dec` native w bramce ≤7 LSB (zmierzone: 3200 = 1, 2400 = 7, 1300 = 2, 700C = 2 LSB); enkoder bit-exact ze wszystkimi 4 trybami; moduł deterministyczny między cyklami create/destroy (dwa shimy: zerowanie alokacji + per-state reset PRNG `--wrap=codec2_rand` — patrz build_codec2_wasm.sh). Złote wektory dekodowania: `wektory/golden_decode_*.raw` (bajt-w-bajt, MANIFEST.json pinuje sha256); strażnik: `tests/vos-codec-dekodowanie.test.mjs`.
 - **libopus enkoder WASM == native bajt w bajt** (`opus_demo -e voip 48000 1 6000`): bitstream 3 377 B identyczny.
 - **libopus dekoder WASM == native bajt w bajt** (`opus_demo -d`).
 - **Opus 6 kbps VBR zmierzony:** średnio 5,46 kb/s → 3,1 s mowy = ~2 117 B payloadu (+8 B/ramka overheadu opus_demo). Budżet ramki VoS = 2 305 B (korekta v1.1 specu) → mieści się z zapasem; drabinka Opus ≤2,5 s ma ~600 B marginesu.
@@ -33,12 +41,17 @@ Zbudowane i zweryfikowane 2026-09-19. Wersja zapasowa w repo; docelowo te binari
 Środowisko: emsdk (Emscripten 6.0.9), `pip install cmake`, node z emsdk.
 PATH: `export PATH=$EMSDK:$EMSDK/upstream/emscripten:$EMSDK/node/<wersja>/bin:$PATH`
 
-### Codec2
-1. `git clone https://github.com/drowe67/codec2.git && cd codec2`
-2. **Najpierw build natywny** (generuje pliki codebooków): `cmake -S . -B build-native && cmake --build build-native --target generate_codebook codec2`
-3. `mkdir build-wasm && cd build-wasm && emcmake cmake ..`
-4. **Quirk:** skopiować wygenerowane `src/codebook*.c` z `build-native/src/` do `build-wasm/src/` i `touch` (inaczej build-time tool `generate_codebook` buduje się jako wasm i pada w trakcie buildu).
-5. Reconfigure z `-DCMAKE_EXE_LINKER_FLAGS="-sNODERAWFS=1"` (inaczej binarka nie zapisuje plików pod node), rebuild → `src/c2enc.wasm`, `src/c2dec.wasm`.
+### Codec2 — moduł kanoniczny (od 2026-10-08)
+Jeden skrypt robi wszystko (native codebooki → kompilacja WASM → link z
+wrapperem → patch glue):
+```
+sh docs/arkszept-wasm/codec2/build_codec2_wasm.sh <katalog-zrodla-codec2> <out>
+```
+Wymaga: emsdk 6.0.9 (`emcc` w PATH), cmake, gcc. Pin źródła:
+`310777b1c6f1af0bc7c72f5b32f80f6fd9136962` (= v1.2.0; skrypt ostrzega
+przy innym hashu). CLI `c2enc.wasm`/`c2dec.wasm` (sekcja 1 notices)
+buduje się dawniej opisanym torem cmake — zostały jako referencja
+testowa, plugin używa wyłącznie modułu kanonicznego.
 
 ### libopus
 1. `git clone https://github.com/xiph/opus.git && cd opus`
