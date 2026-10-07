@@ -1546,6 +1546,32 @@ class TestC1LayerExclusion(unittest.TestCase):
         self.assertIn("iosAbort()", body, "formularz inline kasuje IoS")
 
 
+
+class TestC1EscStackOrder(unittest.TestCase):
+    """Fala K6 (defekt znaleziony przez e2e webkit-b, vos6.spec.ts test 01):
+    picker odbiorcow otwiera SIE NA podgladem VoS/IoS, wiec w stosie ESC
+    musi byc NAD podgladami. B3 ustawil podglady nad pickerem — Escape
+    z otwartym pickerem zabijal podglad (abort nagrania) zamiast pickera,
+    a .arkszept-vos-send znikal z DOM (timeout kliku w e2e)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+        i = cls.ts.index('if (ev.code === "Escape" && !bindCapturing)')
+        j = cls.ts.index('if (vosRecording) void finishVosRecording();', i)
+        cls.block = cls.ts[i:j]
+
+    def test_picker_above_ios_preview(self):
+        self.assertLess(self.block.index("if (pickerOpen)"),
+                        self.block.index("if (iosPreview)"),
+                        "picker musi zamykać się Esc PRZED podglądem IoS")
+
+    def test_picker_above_vos_preview(self):
+        self.assertLess(self.block.index("if (pickerOpen)"),
+                        self.block.index("if (vosPreview)"),
+                        "picker musi zamykać się Esc PRZED podglądem VoS")
+
+
 class TestC1ScrollRestore(unittest.TestCase):
     """Fala K3 (audyt 2026-10-07, F7): kazde zamkniecie modalnej warstwy
     w strefie historii przywraca scroll (1c) — kanoniczne przyciski Wroc

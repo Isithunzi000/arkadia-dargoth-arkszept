@@ -2127,6 +2127,17 @@ function onRootKeydown(ev: KeyboardEvent): void {
         // B3: warstwy modalne zamyka Esc od najglebszej (kolejnosc =
         // wierzch stosu). Aborty zamiast suchej flagi: podglady kasuja
         // nagranie/URL, inline przechodzi kanoniczny cancel (dirty, hosty)
+        // K6: picker odbiorcow renderuje sie NA podgladem
+        // IoS/VoS (do-btn wewnatrz podgladu) — w stosie Esc
+        // musi byc nad nimi, inaczej Esc zabija podglad
+        // (abort nagrania/URL) zamiast pickera (e2e vos6 01).
+        if (pickerOpen) {
+            pickerOpen = false;
+            renderPicker();
+            ev.preventDefault();
+            ev.stopPropagation();
+            return;
+        }
         if (iosPreview) {
             iosAbort(); // U5: anulowanie wysylki obrazu
             renderHistory();
@@ -2183,13 +2194,6 @@ function onRootKeydown(ev: KeyboardEvent): void {
         }
         if (emojiOpen) {
             emojiOpen = false;
-            renderPicker();
-            ev.preventDefault();
-            ev.stopPropagation();
-            return;
-        }
-        if (pickerOpen) {
-            pickerOpen = false;
             renderPicker();
             ev.preventDefault();
             ev.stopPropagation();
