@@ -23,12 +23,12 @@ class TestCtrlSendError(unittest.TestCase):
         i = self.ts.index("type SendCtrl =")
         decl = self.ts[i:i + 200]
         for ctrl in ('"del"', '"del-leg"', '"wipe"', '"unpair"',
-                     '"pair-offer"', '"pair-accept"'):
+                     '"pair-offer"', '"pair-accept"', '"pair-reject"'):
             self.assertIn(ctrl, decl, f"SendCtrl bez {ctrl}")
 
     def test_akcje_kontrolne_ustawiaja_ctrl(self):
         for ctrl in ('"del"', '"wipe"', '"unpair"',
-                     '"pair-offer"', '"pair-accept"'):
+                     '"pair-offer"', '"pair-accept"', '"pair-reject"'):
             self.assertIn(f"ctrl: {ctrl}", self.ts,
                           f"akcja kontrolna bez ctrl {ctrl} w lastSentRef")
 

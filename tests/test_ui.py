@@ -1473,3 +1473,32 @@ class TestB5PairPrints(unittest.TestCase):
         body = self._fn("handleControlFrame2")
         self.assertIn('printGame(c.name + " przyjmuje zaproszenie do tajemniczej rozmowy")',
                       body)
+
+
+class TestB6Reject(unittest.TestCase):
+    """Fala B6: ramka PAIR_REJECT (0x03) — odrzucenie oferty parowania w
+    protokole (decyzja ownera 2026-10-07: kompatybilnosc wsteczna poza
+    scope — stary klient ignoruje reject cicho przez parseFrame2 -> null)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+        cls.wire = (ROOT / "wire.js").read_text(encoding="utf-8")
+
+    def test_wire_const_builder_parse(self):
+        self.assertIn("FRAME_PAIR_REJECT = 0x05", self.wire)
+        self.assertIn("function buildPairRejectFrame", self.wire)
+        self.assertIn("type === FRAME_PAIR_REJECT", self.wire)
+        self.assertIn('{ type: "reject" }', self.wire)
+
+    def test_maszyna_metody(self):
+        self.assertIn("rxReject()", self.wire, "maszyna: odrzucenie NASZEJ oferty")
+        self.assertIn("clearIncomingOffer()", self.wire, "maszyna: kasowanie oferty przychodzacej")
+
+    def test_ui_przycisk_odrzuc(self):
+        self.assertIn('"Odrzuć"', self.ts, "baner oferty ma przycisk Odrzuc")
+        self.assertIn("function doRejectClick", self.ts)
+        self.assertIn('printGame("Odrzucasz zaproszenie do tajemniczej rozmowy od " + c.name)',
+                      self.ts, "print po stronie odrzucajacego")
+        self.assertIn('printGame(c.name + " odrzuca zaproszenie do tajemniczej rozmowy")',
+                      self.ts, "print po stronie odrzuconego nadawcy")

@@ -32,6 +32,7 @@ import {
     x25519Base,
     buildVoiceInner,
     buildImageInner,
+    buildPairRejectFrame,
     buildReactionInner,
     REACTION_EMOJIS,
     VOICE_TIER_MAX_LINES,
@@ -853,7 +854,7 @@ let lastSentAt = -1e15;
 // fala D: ctrl rozstrzyga atrybucję błędu gry — akcje kontrolne (delete 1:1,
 // wipe, unpair, pair) NIE mogą paść na ostatnią wysyłkę tekstu. entry tylko
 // dla ścieżek, które go używają (tekst, del 1:1, mc-del-leg).
-type SendCtrl = "del" | "del-leg" | "wipe" | "unpair" | "pair-offer" | "pair-accept";
+type SendCtrl = "del" | "del-leg" | "wipe" | "unpair" | "pair-offer" | "pair-accept" | "pair-reject";
 let lastSentRef: {
     contactName: string;
     entry?: HistoryEntry;
@@ -1530,6 +1531,20 @@ async function handleControlFrame2(
         refreshPairUi(c);
         return;
     }
+    if (frame.type === "reject") {
+        // B6: jawne odrzucenie oferty — kasuje NADAWCE jego oczekujaca oferte
+        const r = c.machine.rxReject();
+        if (r.kind === "ignored") return; // guard anty-spam: nic nie wisialo
+        printGame(c.name + " odrzuca zaproszenie do tajemniczej rozmowy");
+        appendHistory(c, {
+            ts: Date.now(),
+            dir: "info",
+            kind: "info",
+            text: "Odrzucono ofertę parowania: " + c.name,
+        });
+        refreshPairUi(c);
+        return;
+    }
     if (frame.type === "reset") {
         const r = c.machine.rxResetNotify();
         if (r.kind === "noop") return;
@@ -1761,6 +1776,7 @@ const CTRL_ERROR_MSGS: Record<string, string> = {
     "unpair": "Niedoręczono usunięcie parowania: ",
     "pair-offer": "Niedoręczono ofertę parowania: ",
     "pair-accept": "Niedoręczono akceptację parowania: ",
+    "pair-reject": "Niedoręczono odrzucenie parowania: ",
 };
 
 function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind): AnsiAwareBuffer | null {
@@ -3774,6 +3790,12 @@ function renderBanner(): void {
                 void doAcceptClick();
             });
             banner.appendChild(cta);
+            // B6: jawne odrzucenie oferty — rozmowca dostaje PAIR_REJECT
+            const rej = makeButton("arkszept-btn", "Odrzuć", "Odrzucasz ofertę parowania — rozmówca dowie się o odrzuceniu");
+            rej.addEventListener("click", () => {
+                void doRejectClick();
+            });
+            banner.appendChild(rej);
         } else {
             // skrzyzowane oferty u strony LO: tylko info, bez CTA
             banner.className = "arkszept-banner";
@@ -4290,6 +4312,41 @@ async function doAcceptClick(): Promise<void> {
         });
         setStatus("Sparowano: " + c.name + " — porównaj kod bezpieczeństwa", "success");
         renderPairZone();
+    } finally {
+        setBusy(false);
+    }
+}
+
+// B6: klik "Odrzuc" w banerze oferty — kasuje oferte lokalnie i wysyla
+// PAIR_REJECT, zeby nadawca nie czekal w nieskonczonosc na akceptacje.
+async function doRejectClick(): Promise<void> {
+    if (!apiRef) return;
+    const c = activeContact();
+    if (!c) return;
+    if (!gateForms(c, "szept", "odrzucenie oferty")) return;
+    const m = c.machine;
+    if (!m.incoming) return; // oferta zniknela (reset/zaakceptowana) — cicho
+    setBusy(true);
+    try {
+        stirEntropy("reject");
+        m.clearIncomingOffer();
+        controlEcho.register(ctlKey("AAA"), { kind: "pair-reject", contactName: c.name });
+        lastSentAt = Date.now();
+        lastSentRef = { contactName: c.name, ctrl: "pair-reject" };
+        const sent = await sendFrameLines(c, buildPairRejectFrame(), "AAA", "szept");
+        if (!sent.ok) {
+            setStatus("Błąd wysyłki: " + humanizeSealReason(sent.reason), "error");
+            return;
+        }
+        // B5-style: widocznosc w oknie gry po stronie odrzucajacego (logi)
+        printGame("Odrzucasz zaproszenie do tajemniczej rozmowy od " + c.name);
+        appendHistory(c, {
+            ts: Date.now(),
+            dir: "info",
+            kind: "info",
+            text: "Odrzucono ofertę parowania: " + c.name,
+        });
+        refreshPairUi(c);
     } finally {
         setBusy(false);
     }

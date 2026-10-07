@@ -456,6 +456,7 @@ export const FRAME_PAIR_OFFER = 0x01;
 export const FRAME_PAIR_ACCEPT = 0x02;
 export const FRAME_MSG = 0x03;
 export const FRAME_RESET_NOTIFY = 0x04;
+export const FRAME_PAIR_REJECT = 0x05; // v3.2: jawne odrzucenie oferty (B6)
 
 // Typy ramek wewnetrznych (plaintext wewnatrz MSG) — ArkSzept v1 pkt. 5:
 // 0x03/0x04 zarezerwowane przez spec dla VOICE/IMAGE; TEXT_TIMED i DELETE
@@ -780,6 +781,14 @@ export function buildResetNotifyFrame() {
 }
 
 /**
+ * PAIR_REJECT (v3.2): 0x05, pusta — jawne odrzucenie oferty parowania.
+ * @returns {Uint8Array}
+ */
+export function buildPairRejectFrame() {
+    return new Uint8Array([FRAME_PAIR_REJECT]);
+}
+
+/**
  * WIPE_HISTORY (ramka wewnetrzna): 1 bajt 0x01. Historia obu stron,
  * klucze nietkniete (semantyka v1). Bez reqId w przeciwienstwie do v1.
  * @returns {Uint8Array}
@@ -1048,7 +1057,8 @@ export function parseImageInner(inner) {
  * @returns {null | {type: "offer", pub: Uint8Array, caps: number}
  *   | {type: "accept", pub: Uint8Array, echo: Uint8Array, caps: number}
  *   | {type: "msg", counter: number, ctTag: Uint8Array}
- *   | {type: "reset"}} null gdy ramka niepoprawna.
+ *   | {type: "reset"}
+ *   | {type: "reject"}} null gdy ramka niepoprawna.
  */
 export function parseFrame2(bytes) {
     if (bytes.length === 0) return null;
@@ -1070,6 +1080,10 @@ export function parseFrame2(bytes) {
     if (type === FRAME_RESET_NOTIFY) {
         if (bytes.length !== 1) return null;
         return { type: "reset" };
+    }
+    if (type === FRAME_PAIR_REJECT) {
+        if (bytes.length !== 1) return null;
+        return { type: "reject" };
     }
     return null;
 }
@@ -1768,6 +1782,34 @@ export class ContactMachine2 {
         this.verified = false; // re-pair kasuje flage po obu stronach
         this.persist();
         return { kind: wasRepaired ? "repaired" : "paired" };
+    }
+
+    /**
+     * Odebrana PAIR_REJECT: kasuje NADAWCE jego najnowsza oczekujaca oferte.
+     * Guard anty-spam: bez wiszacej oferty -> ignored, stan nietkniety.
+     * Oferta PRZYCHODZACA (skrzyzowana) zostaje — strona HI moze akceptowac.
+     * @returns {{kind: "rejected"|"ignored"}}
+     */
+    rxReject() {
+        if (this.pending.length === 0) return { kind: "ignored" };
+        this.pending.pop();
+        if (this.state === "oczekuje" && this.pending.length === 0) {
+            this.state = "niesparowany";
+        }
+        this.persist();
+        return { kind: "rejected" };
+    }
+
+    /**
+     * Kasuje oferte przychodzaca (klik "Odrzuc" w banerze). Bez ramki
+     * wysylanej — ramke PAIR_REJECT wysyla osobno doRejectClick.
+     * @returns {boolean} true gdy cos skasowano
+     */
+    clearIncomingOffer() {
+        if (!this.incoming) return false;
+        this.incoming = null;
+        this.persist();
+        return true;
     }
 
     /**

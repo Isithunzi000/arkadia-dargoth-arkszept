@@ -100,7 +100,11 @@ Wiersz kontaktu:
 ## 5. Banery (warunkowe, pełna szerokość, pod nagłówkiem)
 
 - **Desync** — bez zmian (amber + „Napraw szyfrowanie").
-- **Oferta parowania / SAS do sprawdzenia** — bez zmian.
+- **Oferta parowania / SAS do sprawdzenia** — baner oferty w wariancie
+  aktywnym ma dwa CTA: [Akceptuj] [Odrzuć] (fala B6, 2026-10-07).
+  Odrzuć kasuje ofertę lokalnie i wysyła PAIR_REJECT — nadawca traci
+  oczekującą ofertę (print w oknie gry po obu stronach, teksty
+  neutralne płciowo). SAS bez zmian.
 - **Niesparowany z niepustą historią (NOWY):** amber,
   „⚠ Rozmowa niesparowana" + przycisk [Sparuj]. Uzasadnienie: stan
   bezpieczeństwa nie może wymagać otwarcia menu; ta sama rodzina

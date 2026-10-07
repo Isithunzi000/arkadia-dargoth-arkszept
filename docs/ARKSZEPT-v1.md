@@ -181,6 +181,7 @@ przed base32-decode):
 | 0x02 | PAIR_ACCEPT | pub akceptującego (32B) ‖ echo (8B) ‖ **caps (1B)** | nie |
 | 0x03 | MSG | licznik (8B BE) ‖ ciphertext ‖ tag GCM (16B) | tak |
 | 0x04 | RESET_NOTIFY | pusty | nie |
+| 0x05 | PAIR_REJECT | pusty | nie |
 
 **caps** — bajt capabilities (NOWOŚĆ w ArkSzept v1; zmiana formatu
 ramek PAIR_* względem WIRE-v2, pokryta twardą cesurą):
@@ -215,6 +216,13 @@ Uwagi projektowe:
   serwera (EchoTracker), nie z odpowiedzi rozmówcy.
 - UNPAIR nie rusza historii. Kolejność nadawcy UNPAIR: szyfruje →
   wysyła → potem kasuje lokalne klucze (z oknem grace, pkt. 6.6).
+- PAIR_REJECT (fala B6, 2026-10-07) — jawne odrzucenie oferty
+  parowania: kasuje NADAWCY jego najnowszą oczekującą ofertę (stan O
+  wraca do N przy pustym buforze); oferta przychodząca odrzucającego
+  (skrzyżowana) zostaje nietknięta — strona HI może dalej akceptować.
+  Bez wiszącej oferty → ignorowane (guard anty-spam), nigdy odpowiedź
+  na drut. Stary klient bez parsera 0x05 upuszcza ramkę cicho przez
+  regułę „nieznany typ" (pkt. 13, przypadek 11) — decyzja świadoma.
 - RESET_NOTIFY jest jawny, bo wysyła się go właśnie wtedy, gdy kluczy
   NIE MA. Fałszywy RESET_NOTIFY może wymusić ponowne parowanie
   (griefing), ale nie złamie poufności — akceptowalne.
@@ -450,6 +458,7 @@ sparowany. Flaga `zweryfikowany` niezależna.
 |---|---|---|---|
 | PAIR_OFFER | pokaż ofertę; klik „Akceptuj" → PA(echo, caps) → P | skrzyżowana: akceptować może tylko strona HI (klik → PA z pubem własnej oferty → P); strona LO czeka | prośba o re-parowanie; klik „Akceptuj" → nowa sesja (liczniki 0, flaga kasowana, caps przepisywane, stary odbiorczy w grace); ignorowanie = stara sesja działa |
 | PAIR_ACCEPT | zignoruj (echo nieznane) | echo pasuje → licz klucze z właściwego privu → P; echo nieznane → zignoruj | jeśli re-parowanie w toku → wymień klucze, stare odbiorcze w grace; inaczej zignoruj |
+| PAIR_REJECT | zignoruj (guard anty-spam) | kasuj najnowszą oczekującą ofertę; bufor pusty → N | zignoruj (guard anty-spam) |
 | MSG | brak kluczy → UI „rozmówca ma nieaktualne klucze" + „Napraw szyfrowanie" | jak w N | deszyfruj (bieżący, potem grace); zły tag po obu próbach → UI desync + „Napraw szyfrowanie" |
 | RESET_NOTIFY | no-op | no-op (oferta wygasa) | skasuj sesję (odbiorcza w grace) → N + nota w UI |
 
@@ -466,6 +475,9 @@ Skrzyżowania „obaj naraz" — wszystkie zbieżne (jak w WIRE-v2):
 6. MSG⊗UNPAIR — grace zamyka; po oknie — ścieżka desync, zbieżna w N.
 7. MSG⊗rotacja — grace + inwariant 6.5.
 8. RESET_NOTIFY⊗RESET_NOTIFY — dwa no-opy → N.
+8a. PO⊗PAIR_REJECT — odrzucenie kasuje ofertę nadawcy (O → N przy
+    pustym buforze); oferta skrzyżowana odrzucającego zostaje do
+    akceptacji u strony HI. PR⊗PR — dwa guard-ignory.
 9. RESET_NOTIFY⊗PAIR_OFFER — N + ewentualnie świeża oferta.
 10. Utrata fragmentów (ToS) — legalna dziura w liczniku; reguła
     `> ostatnio zaakceptowany` odrzuca replay i duplikaty.
