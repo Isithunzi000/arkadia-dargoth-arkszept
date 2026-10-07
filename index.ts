@@ -267,6 +267,9 @@ type UiRefs = {
     menuHost: HTMLElement;
     bannerHost: HTMLElement;
     history: HTMLElement;
+    // B2: wrapper (niescrollowany, position:relative) — kotwica chipa
+    // 'nowe ponizej' przy viewport; sam scroll zyje na .arkszept-history
+    historyWrap: HTMLElement;
     newBelow: HTMLElement;
     newBelowCount: HTMLElement;
     textarea: HTMLTextAreaElement;
@@ -2545,6 +2548,7 @@ const STYLE_CSS =
     ".arkszept-icon-btn:disabled{opacity:0.5;cursor:default;}" +
     ".arkszept-pair{display:flex;flex-direction:column;gap:0.3rem;}" +
     ".arkszept-sas{font-family:monospace;font-size:13px;letter-spacing:0.08em;color:var(--arkszept-accent);font-weight:500;}" +
+    ".arkszept-history-wrap{position:relative;flex:1 1 auto;display:flex;flex-direction:column;min-height:0;}" +
     ".arkszept-history{position:relative;flex:1 1 auto;min-height:1.5rem;overflow-y:auto;border:1px solid var(--arkszept-border);border-radius:0.25rem;padding:0.4rem;background-color:var(--arkszept-bg);}" +
     // F-UI-1 + F-1 (audyt 4) + F11 (audyt 7) + U1: historia siedzi teraz w
     // .arkszept-conv-pane, wiec override musi wygrywac specyficznoscia z
@@ -3059,46 +3063,46 @@ function renderHistory(): void {
     const c = activeContactName !== null ? contacts.get(activeContactName) || null : null;
     if (settingsOpen) {
         renderSettingsView();
-        ui.history.appendChild(ui.newBelow);
+        ui.historyWrap.appendChild(ui.newBelow);
         ui.history.scrollTop = 0;
         return;
     }
     if (helpOpen) {
         renderHelpView();
-        ui.history.appendChild(ui.newBelow);
+        ui.historyWrap.appendChild(ui.newBelow);
         return;
     }
     // W3b: formularz dodaj/edytuj kontakt to pelny widok w strefie
     // historii (zamiast waskiego paska inline nad banerem)
     if (inlineMode === "add") {
         buildAddInline(ui.history);
-        ui.history.appendChild(ui.newBelow);
+        ui.historyWrap.appendChild(ui.newBelow);
         ui.history.scrollTop = 0;
         return;
     }
     if (inlineMode === "edit") {
         buildEditInline(ui.history);
-        ui.history.appendChild(ui.newBelow);
+        ui.historyWrap.appendChild(ui.newBelow);
         ui.history.scrollTop = 0;
         return;
     }
     if (c && vosPreview) {
         // U4b: podglad glosowki podmienia strefe historii (wzorzec TTL)
         renderVosPreview();
-        ui.history.appendChild(ui.newBelow);
+        ui.historyWrap.appendChild(ui.newBelow);
         ui.history.scrollTop = 0;
         return;
     }
     if (c && iosPreview) {
         // U5: podglad obrazu podmienia strefe historii
         renderIosPreview();
-        ui.history.appendChild(ui.newBelow);
+        ui.historyWrap.appendChild(ui.newBelow);
         ui.history.scrollTop = 0;
         return;
     }
     if (c && ttlMenuOpen) {
         renderTtlView(c);
-        ui.history.appendChild(ui.newBelow);
+        ui.historyWrap.appendChild(ui.newBelow);
         // podwidok czytany od gory (jak empty state): naglowek i preset
         // "Wylaczone" musza byc widoczne bez scrollowania
         ui.history.scrollTop = 0;
@@ -3112,13 +3116,13 @@ function renderHistory(): void {
         c.machine.fp8
     ) {
         renderSasView(c);
-        ui.history.appendChild(ui.newBelow);
+        ui.historyWrap.appendChild(ui.newBelow);
         return;
     }
     // empty state onboarding (UI-v2 par. 7): niesparowany + pusta historia
     if (c && c.machine.state === "niesparowany" && c.history.length === 0) {
         renderEmptyOnboarding(c);
-        ui.history.appendChild(ui.newBelow);
+        ui.historyWrap.appendChild(ui.newBelow);
         return;
     }
     if (c) {
@@ -3341,7 +3345,7 @@ function renderHistory(): void {
             ui.history.appendChild(msg);
         }
     }
-    ui.history.appendChild(ui.newBelow);
+    ui.historyWrap.appendChild(ui.newBelow);
 }
 
 // U3 (UI-v3 pkt 6): wiersz statusu dymka multicast - zwiniety:
@@ -7460,6 +7464,11 @@ function buildContent(): HTMLElement {
     // Row 3: history
     const history = document.createElement("div");
     history.className = "arkszept-history";
+    // B2: wrapper kotwiczy chip 'nowe ponizej' (absolute) bez scrollu —
+    // wczesniej chip byl dzieckiem scrolla i znikal po przesunieciu
+    const historyWrap = document.createElement("div");
+    historyWrap.className = "arkszept-history-wrap";
+    historyWrap.appendChild(history);
 
     const newBelow = document.createElement("div");
     newBelow.className = "arkszept-newbelow";
@@ -7474,7 +7483,7 @@ function buildContent(): HTMLElement {
     newBelow.appendChild(newBelowChevron);
     newBelow.appendChild(newBelowText);
     newBelow.appendChild(newBelowCount);
-    history.appendChild(newBelow);
+    historyWrap.appendChild(newBelow);
 
     // Row 4: kompozer (U2, UI-v3 pkt 7): [toolbar ikon | textarea | Wyslij]
     const textarea = document.createElement("textarea");
@@ -7615,7 +7624,7 @@ function buildContent(): HTMLElement {
     convPane.appendChild(menuHost);
     convPane.appendChild(contactInlineHost);
     convPane.appendChild(bannerHost);
-    convPane.appendChild(history);
+    convPane.appendChild(historyWrap);
     convPane.appendChild(composerRow);
     convPane.appendChild(imgInput);
     convPane.appendChild(audioInput);
@@ -7681,6 +7690,7 @@ function buildContent(): HTMLElement {
         menuHost: menuHost,
         bannerHost: bannerHost,
         history: history,
+        historyWrap: historyWrap,
         newBelow: newBelow,
         newBelowCount: newBelowCount,
         textarea: textarea,

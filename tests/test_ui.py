@@ -1342,3 +1342,35 @@ class TestB1LocationPicker(unittest.TestCase):
         body = self._loc_body()
         self.assertIn("mcAutoSelect(names", body,
                       "wybor nadal przez matchowanie nazw sparowanych kontaktow")
+
+
+class TestB2NewBelowOutsideScroll(unittest.TestCase):
+    """Fala B2: chip 'nowe ponizej' musi wic do viewportu, nie do tresci.
+    Jako dziecko scrollowalnego .arkszept-history (position:absolute;bottom)
+    chip widac tylko przy scrollTop=0 — po przesunieciu znika wraz z trescia
+    (replikacja w Chromium na CSS z repo). Fix: wrapper .arkszept-history-wrap
+    (position:relative, niescrollowany) — chip rodzenstwem scrolla."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def test_chip_nie_dzieckiem_scrolla(self):
+        self.assertNotIn("ui.history.appendChild(ui.newBelow)", self.ts,
+                         "chip jako dziecko scrollowalnej historii znika po scrollu")
+
+    def test_wrapper_istnieje(self):
+        self.assertIn('historyWrap.className = "arkszept-history-wrap"', self.ts,
+                      "wrapper tworzony w createUi")
+        self.assertIn(".arkszept-history-wrap{position:relative", self.ts,
+                      "CSS wrappera: relative = kotwica chipa bez scrollu")
+
+    def test_scroll_zostaje_na_history(self):
+        m = re.search(r"\.arkszept-history\{[^}]*\}", self.ts)
+        self.assertIsNotNone(m)
+        self.assertIn("overflow-y:auto", m.group(0), "scroll nadal na .arkszept-history")
+
+    def test_convpane_dostaje_wrapper(self):
+        self.assertIn("convPane.appendChild(historyWrap)", self.ts)
+        self.assertNotIn("convPane.appendChild(history)", self.ts,
+                         "surowa historia nie moze isc do convPane obok wrappera")
