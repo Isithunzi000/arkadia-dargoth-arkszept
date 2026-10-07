@@ -91,6 +91,15 @@ subs = [
      'var instance=await WebAssembly.instantiate(data,imports);return instance}'),
     ('return instantiateArrayBuffer(binaryFile,imports)',
      'return instantiateArrayBuffer(binary,binaryFile,imports)'),
+    # bundler-safe dynamic import: kanoniczny glue emcc 6.0.9 zawiera
+    # await import("node:module") (createRequire dla srodowiska node).
+    # Kazdy bundler z platform=browser (m.in. esbuild-wasm w edytorze
+    # Dargoth) probuje go rozwinac i wybucha ('Could not resolve
+    # node:module'). Rozdarta specyfikatora na czesci wylacza rozwiniecie
+    # w czasie bundlowania; semantyka runtime identyczna.
+    ('const{createRequire}=await import("node:module")',
+     'var nodeModuleName="node:module";'
+     'const{createRequire}=await import(nodeModuleName)'),
 ]
 for old, new in subs:
     assert old in s, f"glue: nie znaleziono wzorca: {old[:60]}"
