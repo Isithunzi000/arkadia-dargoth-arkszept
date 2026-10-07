@@ -1374,3 +1374,37 @@ class TestB2NewBelowOutsideScroll(unittest.TestCase):
         self.assertIn("convPane.appendChild(historyWrap)", self.ts)
         self.assertNotIn("convPane.appendChild(history)", self.ts,
                          "surowa historia nie moze isc do convPane obok wrappera")
+
+
+class TestB3EscapeLayers(unittest.TestCase):
+    """Fala B3: Esc zamyka warstwy modalne zamiast calego okna (wzorzec
+    U8d: preventDefault + stopPropagation, bo Dargoth zamyka niepiety popup
+    na window-Escape i ignoruje defaultPrevented). Stos od najglebszej:
+    podglad obrazu, podglad glosowki, SAS, TTL, Ustawienia, Pomoc, inline
+    kontaktu — dopiero potem emoji/picker/bearer/menu i nagrywanie VoS."""
+
+    LAYERS = ["iosPreview", "vosPreview", "sasViewOpen", "ttlMenuOpen",
+              "settingsOpen", "helpOpen", "inlineMode"]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def _escape_block(self):
+        m = re.search(
+            r'if \(ev\.code === "Escape" && !bindCapturing\) \{([\s\S]*?)'
+            r'if \(vosRecording\) void finishVosRecording\(\);', self.ts)
+        self.assertIsNotNone(m, "blok Escape w onRootKeydown")
+        return m.group(1)
+
+    def test_warstwy_w_stosie(self):
+        body = self._escape_block()
+        pos = -1
+        for layer in self.LAYERS:
+            i = body.find(layer)
+            self.assertGreaterEqual(i, 0, f"brak warstwy {layer} w stosie Esc")
+            self.assertGreater(i, pos, f"warstwa {layer} poza kolejnoscia")
+            pos = i
+        # istniejace warstwy zamykaja stos za inline
+        self.assertGreater(body.find("emojiOpen"), pos, "stary stos za inline")
+        self.assertIn("stopPropagation", body, "kazda warstwa stopuje propagacje")

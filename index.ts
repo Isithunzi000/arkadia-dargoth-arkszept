@@ -2104,6 +2104,57 @@ function onRootKeydown(ev: KeyboardEvent): void {
     // defaultPrevented, wiec obsluga warstwy musi stopowac propagacje.
     // Kolejnosc = wierzch stosu warstw. Przed obsluga binda nagrywania.
     if (ev.code === "Escape" && !bindCapturing) {
+        // B3: warstwy modalne zamyka Esc od najglebszej (kolejnosc =
+        // wierzch stosu). Aborty zamiast suchej flagi: podglady kasuja
+        // nagranie/URL, inline przechodzi kanoniczny cancel (dirty, hosty)
+        if (iosPreview) {
+            iosAbort(); // U5: anulowanie wysylki obrazu
+            renderHistory();
+            ev.preventDefault();
+            ev.stopPropagation();
+            return;
+        }
+        if (vosPreview) {
+            vosAbort(); // U4b: anulowanie wysylki glosowki
+            renderHistory();
+            ev.preventDefault();
+            ev.stopPropagation();
+            return;
+        }
+        if (sasViewOpen) {
+            sasViewOpen = false;
+            renderHistory();
+            ev.preventDefault();
+            ev.stopPropagation();
+            return;
+        }
+        if (ttlMenuOpen) {
+            ttlMenuOpen = false;
+            renderHistory();
+            ev.preventDefault();
+            ev.stopPropagation();
+            return;
+        }
+        if (settingsOpen) {
+            settingsOpen = false;
+            renderHistory();
+            ev.preventDefault();
+            ev.stopPropagation();
+            return;
+        }
+        if (helpOpen) {
+            helpOpen = false;
+            renderHistory();
+            ev.preventDefault();
+            ev.stopPropagation();
+            return;
+        }
+        if (inlineMode) {
+            cancelInline(); // kanoniczny cancel formularza kontaktu
+            ev.preventDefault();
+            ev.stopPropagation();
+            return;
+        }
         if (emojiOpen) {
             emojiOpen = false;
             renderPicker();
