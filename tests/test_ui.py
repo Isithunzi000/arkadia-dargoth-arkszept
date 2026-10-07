@@ -1476,7 +1476,7 @@ class TestB5PairPrints(unittest.TestCase):
 
 
 class TestB6Reject(unittest.TestCase):
-    """Fala B6: ramka PAIR_REJECT (0x03) — odrzucenie oferty parowania w
+    """Fala B6: ramka PAIR_REJECT (0x05) — odrzucenie oferty parowania w
     protokole (decyzja ownera 2026-10-07: kompatybilnosc wsteczna poza
     scope — stary klient ignoruje reject cicho przez parseFrame2 -> null)."""
 

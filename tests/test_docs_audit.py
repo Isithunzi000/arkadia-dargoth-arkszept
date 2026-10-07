@@ -108,6 +108,64 @@ class TestArkSzeptV2Ratchet(unittest.TestCase):
                       "snapshot storage nie moze sie zmieniac")
 
 
+
+class TestB6DocErrata(unittest.TestCase):
+    """Errata dokumentacji po fali B6 (F1-F3) i notka o heurystyce B1.
+
+    1. PAIR_REJECT to ramka zewnetrzna 0x05 (0x03 = MSG od engine v3),
+       wiersz tabeli ramek musi to pinowac.
+    2. Zadna strona dokumentacji/testow nie moze nazywac reject ramka
+       0x03.
+    3. Macierz stan x ramka, kolumna P: odrzucenie dziala tez przy
+       re-pair (kasuje najnowsza oczekujaca oferte, sesja nietknieta);
+       guard-ignor tylko przy pustym buforze.
+    4. Skrzyzowanie 8a PRxPR: oba pending kasowane -> oba w N;
+       guard-ignor tylko przy juz pustym buforze (nie "dwa guard-
+       ignory").
+    5. Tryb "wszyscy na lokacji" (B1): dopasowanie po imieniu z GMCP
+       to swiadoma heurystyka - Dargoth nie rozroznia przedmiotow/
+       zwlok/graczy spoza druzyny.
+    """
+
+    def test_reject_is_0x05_row(self):
+        t = read("docs/ARKSZEPT-v1.md")
+        self.assertIn("0x05 | PAIR_REJECT", t)
+
+    def test_no_reject_0x03_anywhere(self):
+        for rel in ("docs/ARKSZEPT-v1.md", "docs/ARKSZEPT-v2.md",
+                    "tests/test_ui.py"):
+            self.assertNotIn("PAIR_REJECT (0x03)", read(rel),
+                             f"{rel}: reject to 0x05, nie 0x03")
+
+    def test_matrix_p_column_repair(self):
+        t = read("docs/ARKSZEPT-v1.md")
+        m = re.search(r"\| PAIR_REJECT \|[^\n]*\|[^\n]*\|([^\n]*)\|", t)
+        self.assertIsNotNone(m, "brak wiersza PAIR_REJECT w macierzy")
+        pcol = m.group(1)
+        self.assertIn("re-pair", pcol)
+        self.assertIn("sesja nietknięta", pcol)
+
+    def test_crossing_8a_pr_pr(self):
+        t = read("docs/ARKSZEPT-v1.md")
+        m = re.search(r"8a\..{0,700}", t, re.S)
+        self.assertIsNotNone(m, "brak skrzyzowania 8a")
+        block = m.group(0)
+        self.assertIn("PR⊗PR", block)
+        self.assertIn("oba pending", block)
+        self.assertIn("guard", block)
+
+    def test_b1_location_heuristic_deliberate(self):
+        t = read("docs/ARKSZEPT-v1.md")
+        self.assertIn("świadoma heurystyka", t)
+        self.assertIn("rest-noncombat", t)
+
+    def test_ui_docstring_frame_no(self):
+        t = read("tests/test_ui.py")
+        m = re.search(r'class TestB6Reject.*?\n    """(.*?)"""', t, re.S)
+        self.assertIsNotNone(m)
+        self.assertIn("0x05", m.group(1))
+
+
 class TestVersion262(unittest.TestCase):
     def test_plugin_json_version(self):
         self.assertIn('"version": "4.0.4"', read("plugin.json"))

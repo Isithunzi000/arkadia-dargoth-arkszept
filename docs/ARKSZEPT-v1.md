@@ -135,6 +135,11 @@ wysyła — jest regulaminowo neutralne.
   kontaktów są w pełni niezależne per imię.
 - Szept działa tylko na danej lokacji (nie globalnie) — ograniczenie
   gry, dotyczy obu modułów.
+- Tryb „wszyscy na lokacji" (v2, fala B1): dopasowanie po imieniu/części
+  z GMCP to świadoma heurystyka — Dargoth nie rozróżnia przedmiotów,
+  zwłok ani graczy spoza drużyny (ObjectManager: player/team/rest/
+  rest-noncombat), a nietrafione cele odrzuca ścieżka błędów gry
+  (szept nie dochodzi).
 
 ## 4. Opancerzenie
 
@@ -458,7 +463,7 @@ sparowany. Flaga `zweryfikowany` niezależna.
 |---|---|---|---|
 | PAIR_OFFER | pokaż ofertę; klik „Akceptuj" → PA(echo, caps) → P | skrzyżowana: akceptować może tylko strona HI (klik → PA z pubem własnej oferty → P); strona LO czeka | prośba o re-parowanie; klik „Akceptuj" → nowa sesja (liczniki 0, flaga kasowana, caps przepisywane, stary odbiorczy w grace); ignorowanie = stara sesja działa |
 | PAIR_ACCEPT | zignoruj (echo nieznane) | echo pasuje → licz klucze z właściwego privu → P; echo nieznane → zignoruj | jeśli re-parowanie w toku → wymień klucze, stare odbiorcze w grace; inaczej zignoruj |
-| PAIR_REJECT | zignoruj (guard anty-spam) | kasuj najnowszą oczekującą ofertę; bufor pusty → N | zignoruj (guard anty-spam) |
+| PAIR_REJECT | zignoruj (guard anty-spam) | kasuj najnowszą oczekującą ofertę; bufor pusty → N | bufor pusty → zignoruj; inaczej kasuj najnowszą oczekującą ofertę (re-pair), sesja nietknięta |
 | MSG | brak kluczy → UI „rozmówca ma nieaktualne klucze" + „Napraw szyfrowanie" | jak w N | deszyfruj (bieżący, potem grace); zły tag po obu próbach → UI desync + „Napraw szyfrowanie" |
 | RESET_NOTIFY | no-op | no-op (oferta wygasa) | skasuj sesję (odbiorcza w grace) → N + nota w UI |
 
@@ -477,7 +482,8 @@ Skrzyżowania „obaj naraz" — wszystkie zbieżne (jak w WIRE-v2):
 8. RESET_NOTIFY⊗RESET_NOTIFY — dwa no-opy → N.
 8a. PO⊗PAIR_REJECT — odrzucenie kasuje ofertę nadawcy (O → N przy
     pustym buforze); oferta skrzyżowana odrzucającego zostaje do
-    akceptacji u strony HI. PR⊗PR — dwa guard-ignory.
+    akceptacji u strony HI. PR⊗PR — oba pending kasowane → oba w N;
+    guard-ignor tylko przy już pustym buforze.
 9. RESET_NOTIFY⊗PAIR_OFFER — N + ewentualnie świeża oferta.
 10. Utrata fragmentów (ToS) — legalna dziura w liczniku; reguła
     `> ostatnio zaakceptowany` odrzuca replay i duplikaty.
