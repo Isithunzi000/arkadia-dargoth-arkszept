@@ -61,6 +61,27 @@ class TestReleaseVersion(unittest.TestCase):
         self.assertEqual(self.pj["metadata"]["version"], "4.0.4")
 
 
+
+class TestPublicationBuildsToTmp(unittest.TestCase):
+    """Fala K1 (audyt 2026-10-07): test_notices_in_zip NIE moze budowac
+    dist/arkszept.zip w repo jako efekt uboczny (kwirk: pierwszy pelny
+    unittest discover po zmianie zrodel pada na freshness, bo publication
+    przebudowuje repo-zip PO freshness-test). Build ma isc do tmp,
+    jak w test_dist_freshness."""
+
+    def test_notices_in_zip_bez_repo_buildu(self):
+        src = (ROOT / "tests" / "test_publication.py").read_text(encoding="utf-8")
+        m = re.search(
+            r"def test_notices_in_zip\(self\):[\s\S]*?(?=\n    def |\nclass |\Z)",
+            src)
+        self.assertIsNotNone(m, "brak test_notices_in_zip")
+        body = m.group(0)
+        self.assertNotIn("cwd=ROOT", body,
+                         "build ZIP w repo zmienia dist pod nosem freshness")
+        self.assertIn("TemporaryDirectory", body,
+                      "build ma isc do katalogu tymczasowego")
+
+
 class TestThirdPartyNotices(unittest.TestCase):
     """F5: atrybucja komponentow trzecich (kodeki WASM w docs/arkszept-wasm).
 
@@ -88,10 +109,27 @@ class TestThirdPartyNotices(unittest.TestCase):
             self.assertIn(frag, flat, f"plugin.json licenses: brak '{frag}'")
 
     def test_notices_in_zip(self):
+        # K1: build w tmp - test nie wolno zmieniac repo-zipu pod nosem
+        # freshness-guarda (kwirk pierwszego discover po zmianie zrodel)
         import subprocess
+        import tempfile
         import zipfile
-        subprocess.run(["python3", "scripts/build_zip.py"], cwd=ROOT,
-                       check=True, capture_output=True)
-        with zipfile.ZipFile(ROOT / "dist" / "arkszept.zip") as zf:
-            self.assertIn("THIRD-PARTY-NOTICES.md", zf.namelist(),
-                          "ZIP bez THIRD-PARTY-NOTICES.md")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_root = Path(tmp)
+            for name in ("index.ts", "wire.js", "plugin.json",
+                         "THIRD-PARTY-NOTICES.md", "emoji.js", "ios.js",
+                         "vos.js", "vos_wasm.js", "webm.js",
+                         "arkszept_codec2.js", "arkszept_opus.js",
+                         "avif_enc.js", "avif_wasm.js"):
+                src_f = ROOT / name
+                self.assertTrue(src_f.is_file(), f"brak zrodla {name}")
+                (tmp_root / name).write_bytes(src_f.read_bytes())
+            (tmp_root / "scripts").mkdir()
+            (tmp_root / "scripts" / "build_zip.py").write_text(
+                (ROOT / "scripts" / "build_zip.py").read_text(encoding="utf-8"),
+                encoding="utf-8")
+            subprocess.run(["python3", "scripts/build_zip.py"],
+                           cwd=tmp_root, check=True, capture_output=True)
+            with zipfile.ZipFile(tmp_root / "dist" / "arkszept.zip") as zf:
+                self.assertIn("THIRD-PARTY-NOTICES.md", zf.namelist(),
+                              "ZIP bez THIRD-PARTY-NOTICES.md")
