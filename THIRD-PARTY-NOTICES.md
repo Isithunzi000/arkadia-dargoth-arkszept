@@ -16,6 +16,11 @@ i pełne teksty licencji.
 - **Źródła i receptura buildu WASM:** repo upstream +
   `docs/arkszept-wasm/README.md` (receptura kompilacji Emscriptenem).
   Zgodnie z LGPL-2.1 źródła są dostępne w repozytorium upstream.
+- **Moduł pluginu (fala A, 2026-10-08):** `arkszept_codec2.wasm` —
+  kanoniczny build ze źródła **@310777b (= v1.2.0)** przez
+  `docs/arkszept-wasm/codec2/build_codec2_wasm.sh`, z własnym wrapperem
+  ABI (`vos_codec2.c`, `vos_alloc.c` — licencja projektu, AGPL-3.0).
+  Biblioteka codec2 bez zmian względem upstream.
 
 ## 2. libopus (libopus.a, opus_demo.wasm, arkszept_opus.wasm)
 
@@ -47,6 +52,11 @@ Komponenty własne (`webm.js`, `vos_opus.c`, całość `index.ts` /
   libaom) — pełne teksty poniżej (sekcje D–E)
 - **Źródła:** pakiet npm `@jsquash/avif` (artefakt binarny z pakietu,
   bez przebudowy)
+- **Wersja / pin:** `@jsquash/avif` **2.1.1** (fala B, 2026-10-08 — z
+  repo usunięto wcześniejszy build z łatką provenance; artefakt stock,
+  wyjście enkodera bajt-identyczne — weryfikacja złotym wektorem).
+  `avif_enc.wasm` sha256:
+  `d9f2a95164362af48558d176e619becfd49dd97b50b86c679b47100860522b3d`
 
 ---
 

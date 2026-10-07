@@ -24,6 +24,8 @@ Zbudowane i zweryfikowane 2026-09-19. Wersja zapasowa w repo; docelowo te binari
 | `opus-modul/arkszept_opus.js` | 9 776 B | glue Emscripten (ESM, `createArkszeptOpus`), srodowiska web/worker/node |
 | `opus-modul/webm.js` | ~7 KB | wlasny muxer/demuxer WebM (codec_id 4 na drucie) |
 | `opus-modul/vos_opus.c` | ~2 KB | zrodlo modulu (receptura ponizej) |
+| `avif/avif_enc.wasm` | 3 485 872 B | enkoder AVIF (IoS) — stock `@jsquash/avif@2.1.1`, artefakt npm bez przebudowy, pin sha256 w THIRD-PARTY-NOTICES |
+| `avif/avif_enc.js` | 39 621 B | glue pakietu @jsquash/avif (ESM, `encode(data,w,h,opts)`) |
 
 ## Zweryfikowane fakty (dowody)
 
