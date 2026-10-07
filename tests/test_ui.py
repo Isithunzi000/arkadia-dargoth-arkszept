@@ -1502,3 +1502,45 @@ class TestB6Reject(unittest.TestCase):
                       self.ts, "print po stronie odrzucajacego")
         self.assertIn('printGame(c.name + " odrzuca zaproszenie do tajemniczej rozmowy")',
                       self.ts, "print po stronie odrzuconego nadawcy")
+
+
+class TestC1LayerExclusion(unittest.TestCase):
+    """Fala K2 (audyt 2026-10-07, F4): podglady VoS/IoS i formularz
+    inline musza byc parami wzajemnie rozlaczne — otwarcie jednej
+    warstwy abortuje druga (wzorzec openSettingsView/openTtlView).
+    Bez tego stos ESC zamykal niewidoczna warstwe (martwe uderzenie
+    klawisza) przy osiagalnych kombinacjach (nagrywanie glosowki przy
+    otwartym podgladzie obrazu, Dodaj kontakt z listy w dwoch panelach
+    przy otwartym podgladzie)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def _setter_window(self, var):
+        """Okno 20 linii od kazdego przypisania '<var> = {{'."""
+        out = []
+        for m in re.finditer(re.escape(var) + r" = \{", self.ts):
+            out.append(self.ts[m.start():m.start() + 1200])
+        return out
+
+    def test_vos_kasuje_ios(self):
+        wins = self._setter_window("vosPreview")
+        self.assertEqual(len(wins), 2, "dwa settery vosPreview (nagranie, plik)")
+        for i, w in enumerate(wins):
+            self.assertIn("iosAbort()", w,
+                          f"setter vosPreview #{i} nie kasuje podgladu IoS")
+
+    def test_ios_kasuje_vos(self):
+        wins = self._setter_window("iosPreview")
+        self.assertEqual(len(wins), 2, "dwa settery iosPreview (encode, pick)")
+        for i, w in enumerate(wins):
+            self.assertIn("vosAbort()", w,
+                          f"setter iosPreview #{i} nie kasuje podgladu/nagrywania VoS")
+
+    def test_enter_inline_kasuje_podglady(self):
+        m = re.search("function enterInline[\\s\\S]*?\\n}", self.ts)
+        self.assertIsNotNone(m, "brak enterInline")
+        body = m.group(0)
+        self.assertIn("vosAbort()", body, "formularz inline kasuje VoS")
+        self.assertIn("iosAbort()", body, "formularz inline kasuje IoS")

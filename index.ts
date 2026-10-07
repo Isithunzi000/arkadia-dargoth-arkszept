@@ -5157,6 +5157,8 @@ function enterInline(mode: Exclude<InlineMode, null>): void {
         return;
     }
     cancelInline();
+    vosAbort(); // K2: formularz inline wzajemnie rozlaczny z podgladami
+    iosAbort();
     inlineMode = mode;
     if (mode === "add" || mode === "edit") {
         // W3b: pelny widok - wzajemnie rozlaczny z Ustawieniami/Pomoca
@@ -6217,6 +6219,7 @@ async function finishVosRecording(): Promise<void> {
     ttlMenuOpen = false;
     sasViewOpen = false;
     pickerOpen = false;
+    iosAbort(); // K2: podglad VoS wzajemnie rozlaczny z podgladem IoS
     renderPicker();
     renderHistory();
     setStatus("");
@@ -6491,6 +6494,7 @@ async function vosProcessAudioFile(bytes: Uint8Array, name: string): Promise<voi
     ttlMenuOpen = false;
     sasViewOpen = false;
     pickerOpen = false;
+    iosAbort(); // K2: podglad VoS wzajemnie rozlaczny z podgladem IoS
     renderPicker();
     renderHistory();
     setStatus("");
@@ -6981,6 +6985,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
     ttlMenuOpen = false;
     sasViewOpen = false;
     pickerOpen = false;
+    vosAbort(); // K2: podglad IoS wzajemnie rozlaczny z podgladem/nagrywaniem VoS
     renderPicker();
     renderHistory();
     setStatus("");
@@ -7045,6 +7050,7 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
         lines: imageLines(25 + 8 + new TextEncoder().encode(p.caption).length + chosen.encoded.length),
         gray,
     };
+    vosAbort(); // K2: safeguard — update podgladu przy nagrywaniu VoS (nieosiagalny, no-op)
     saveIosGray(gray);
     if (isWindowOpen() && ui) renderHistory();
 }
