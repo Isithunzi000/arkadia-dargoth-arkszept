@@ -1,6 +1,8 @@
-// IoS: prawdziwy enkoder AVIF z bundle'a (artefakt avif_enc 3,49 MB,
-// decyzja 24 - bez CDN). Zloty punkt odniesienia naszego builda:
-// staly obraz 64x48 RGBA -> dokladnie 341 B, ftypavif, sha256 staly.
+// IoS: prawdziwy enkoder AVIF z bundle'a (stock @jsquash/avif@2.1.1,
+// artefakt npm 3,49 MB, decyzja 24 - bez CDN). Zloty punkt odniesienia:
+// staly obraz 64x48 RGBA -> dokladnie 341 B, ftypavif, sha256 staly
+// (identyczny dla stocka i wczesniejszego builda pipeline'u ownera -
+// weryfikacja bajt-w-bajt 2026-10-08, fala B).
 // (Re-encode nie jest bitowo-deterministyczny miedzy WERSJAMI enkodera -
 // spec 15.7; w obrebie builda musi byc deterministyczny.)
 import { test, describe } from "node:test";
