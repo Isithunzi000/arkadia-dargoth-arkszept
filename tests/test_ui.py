@@ -1442,3 +1442,34 @@ class TestB4Toggles(unittest.TestCase):
         body = self._handler("settingsBtn")
         self.assertIn("if (settingsOpen)", body)
         self.assertIn("closeSettingsView()", body)
+
+
+class TestB5PairPrints(unittest.TestCase):
+    """Fala B5: parowanie ma byc widoczne w oknie gry (printGame,
+    pomaranczowy output.print — trafia do logow, zero tresci szyfrogramu).
+    Bez printu oferta/akceptacja istnieje tylko w popupie — zamkniety
+    popup = zero wiedzy o zdarzeniu (live-test 2026-10-07)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def _fn(self, name):
+        m = re.search(r"function " + name + r"[\s\S]*?\n\}", self.ts)
+        self.assertIsNotNone(m, f"brak funkcji {name}")
+        return m.group(0)
+
+    def test_oferta_wyslana_drukuje(self):
+        body = self._fn("doPairClick")
+        self.assertIn('printGame("Wysłano zaproszenie do tajemniczej rozmowy: " + c.name)',
+                      body)
+
+    def test_oferta_odebrana_drukuje(self):
+        body = self._fn("handleControlFrame2")
+        self.assertIn('printGame(c.name + " zaprasza Cię do tajemniczej rozmowy")',
+                      body)
+
+    def test_akceptacja_odebrana_drukuje(self):
+        body = self._fn("handleControlFrame2")
+        self.assertIn('printGame(c.name + " przyjmuje zaproszenie do tajemniczej rozmowy")',
+                      body)

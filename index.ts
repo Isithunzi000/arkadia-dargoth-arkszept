@@ -1494,6 +1494,8 @@ async function handleControlFrame2(
             kind: "info",
             text: "Oferta parowania: " + c.name,
         });
+        // B5: widocznosc w oknie gry — bez wskazowki "/arkszept" (logi)
+        printGame(c.name + " zaprasza Cię do tajemniczej rozmowy");
         if (r.crossed && !r.canAccept) {
             appendHistory(c, {
                 ts: Date.now(),
@@ -1508,6 +1510,8 @@ async function handleControlFrame2(
     if (frame.type === "accept" && frame.pub && frame.echo) {
         const r = await c.machine.rxAccept(frame.pub, frame.echo, frame.caps);
         if (r.kind === "ignored") return;
+        // B5: widocznosc w oknie gry (strona nadawcy oferty)
+        printGame(c.name + " przyjmuje zaproszenie do tajemniczej rozmowy");
         c.desync = false; // nowa sesja = synchronizacja odbudowana
         appendHistory(c, {
             ts: Date.now(),
@@ -4234,6 +4238,9 @@ async function doPairClick(): Promise<void> {
             kind: "info",
             text: "Wysłano ofertę parowania: " + c.name,
         });
+        // B5: parowanie ma byc widoczne tez w oknie gry — zamkniety popup
+        // inaczej ukrywa caly flow (print trafia do logow, bez tresci ramki)
+        printGame("Wysłano zaproszenie do tajemniczej rozmowy: " + c.name);
         setStatus("Wysłano ofertę parowania — czekaj na akceptację", "info");
         renderPairZone();
     } finally {
