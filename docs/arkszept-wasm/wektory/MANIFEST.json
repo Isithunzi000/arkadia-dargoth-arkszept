@@ -1,0 +1,38 @@
+[
+  {
+    "name": "golden_decode_3200.raw",
+    "sha256": "7565005a55dbe48aa14b71924ee354c468cf7bc744ffb328bff6cda6c9a4231c",
+    "size": 49600,
+    "codec": "3200",
+    "frames": 155,
+    "source": "wasm_3200.c2",
+    "codec2": "drowe67/codec2@310777b1c6f1af0bc7c72f5b32f80f6fd9136962 (v1.2.0)"
+  },
+  {
+    "name": "golden_decode_2400.raw",
+    "sha256": "e00e356bc773f6cc03db72387cfda4e2eccd290988170d24b0c28c852a822ece",
+    "size": 49600,
+    "codec": "2400",
+    "frames": 155,
+    "source": "wasm_2400.c2",
+    "codec2": "drowe67/codec2@310777b1c6f1af0bc7c72f5b32f80f6fd9136962 (v1.2.0)"
+  },
+  {
+    "name": "golden_decode_1300.raw",
+    "sha256": "6d125dedf553f4da4d6459e708f80dcddf4992d735c3dd5bd26ae2526ad0933e",
+    "size": 49280,
+    "codec": "1300",
+    "frames": 77,
+    "source": "wasm_1300.c2",
+    "codec2": "drowe67/codec2@310777b1c6f1af0bc7c72f5b32f80f6fd9136962 (v1.2.0)"
+  },
+  {
+    "name": "golden_decode_700C.raw",
+    "sha256": "2205d4d353db34c9f5b55f2ff853e9b6230886bdb4aa4bed6ddae868c1b8a4c0",
+    "size": 49280,
+    "codec": "700C",
+    "frames": 77,
+    "source": "wasm_700C.c2",
+    "codec2": "drowe67/codec2@310777b1c6f1af0bc7c72f5b32f80f6fd9136962 (v1.2.0)"
+  }
+]
