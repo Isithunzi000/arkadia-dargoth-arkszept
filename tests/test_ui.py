@@ -1544,3 +1544,63 @@ class TestC1LayerExclusion(unittest.TestCase):
         body = m.group(0)
         self.assertIn("vosAbort()", body, "formularz inline kasuje VoS")
         self.assertIn("iosAbort()", body, "formularz inline kasuje IoS")
+
+
+class TestC1ScrollRestore(unittest.TestCase):
+    """Fala K3 (audyt 2026-10-07, F7): kazde zamkniecie modalnej warstwy
+    w strefie historii przywraca scroll (1c) — kanoniczne przyciski Wroc
+    i closeSettingsView to robia, sciezki ESC (B3) i toggle (B4, menu
+    bez kontaktu) pomijaly. Bez restore scroll skacze po zamknieciu."""
+
+    ESC_LAYERS = ["iosPreview", "vosPreview", "sasViewOpen", "ttlMenuOpen",
+                  "settingsOpen", "helpOpen"]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def _escape_block(self):
+        m = re.search(
+            r'if \(ev\.code === "Escape" && !bindCapturing\) \{([\s\S]*?)'
+            r'if \(vosRecording\) void finishVosRecording\(\);',
+            self.ts)
+        self.assertIsNotNone(m, "blok Escape w onRootKeydown")
+        return m.group(1)
+
+    def test_esc_warstwy_przywracaja_scroll(self):
+        body = self._escape_block()
+        for layer in self.ESC_LAYERS:
+            i = body.find("if (" + layer + ") {")
+            self.assertGreaterEqual(i, 0, f"brak warstwy {layer} w stosie Esc")
+            window = body[i:i + 500]
+            self.assertIn("applyScrollForActive()", window,
+                          f"Esc zamyka {layer} bez przywrocenia scrolla")
+
+    def _handler(self, name):
+        m = re.search(
+            name + r'\.addEventListener\("click", \(\) => \{([\s\S]*?)\n    \}\);',
+            self.ts)
+        self.assertIsNotNone(m, f"brak handlera {name}")
+        return m.group(1)
+
+    def test_toggle_ttl_chip_przywraca_scroll(self):
+        body = self._handler("ttlChip")
+        close = body[body.find("if (ttlMenuOpen)"):]
+        self.assertIn("applyScrollForActive()", close,
+                      "toggle chipa TTL zamyka bez przywrocenia scrolla")
+
+    def test_toggle_tarcza_przywraca_scroll(self):
+        m = re.search(r"function onShieldClick[\s\S]*?\n\}", self.ts)
+        self.assertIsNotNone(m)
+        body = m.group(0)
+        close = body[body.find("if (sasViewOpen)"):]
+        self.assertIn("applyScrollForActive()", close,
+                      "toggle tarczy zamyka kody SAS bez przywrocenia scrolla")
+
+    def test_toggle_pomoc_bez_kontaktu_przywraca_scroll(self):
+        m = re.search(r"function onMenuBtn[\s\S]*?\n\}", self.ts)
+        self.assertIsNotNone(m)
+        body = m.group(0)
+        close = body[body.find("if (helpOpen)"):]
+        self.assertIn("applyScrollForActive()", close,
+                      "toggle Pomocy (bez kontaktu) zamyka bez przywrocenia scrolla")

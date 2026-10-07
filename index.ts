@@ -2130,6 +2130,7 @@ function onRootKeydown(ev: KeyboardEvent): void {
         if (iosPreview) {
             iosAbort(); // U5: anulowanie wysylki obrazu
             renderHistory();
+            applyScrollForActive(); // 1c
             ev.preventDefault();
             ev.stopPropagation();
             return;
@@ -2137,6 +2138,7 @@ function onRootKeydown(ev: KeyboardEvent): void {
         if (vosPreview) {
             vosAbort(); // U4b: anulowanie wysylki glosowki
             renderHistory();
+            applyScrollForActive(); // 1c
             ev.preventDefault();
             ev.stopPropagation();
             return;
@@ -2144,6 +2146,7 @@ function onRootKeydown(ev: KeyboardEvent): void {
         if (sasViewOpen) {
             sasViewOpen = false;
             renderHistory();
+            applyScrollForActive(); // 1c
             ev.preventDefault();
             ev.stopPropagation();
             return;
@@ -2151,6 +2154,7 @@ function onRootKeydown(ev: KeyboardEvent): void {
         if (ttlMenuOpen) {
             ttlMenuOpen = false;
             renderHistory();
+            applyScrollForActive(); // 1c
             ev.preventDefault();
             ev.stopPropagation();
             return;
@@ -2158,6 +2162,7 @@ function onRootKeydown(ev: KeyboardEvent): void {
         if (settingsOpen) {
             settingsOpen = false;
             renderHistory();
+            applyScrollForActive(); // 1c
             ev.preventDefault();
             ev.stopPropagation();
             return;
@@ -2165,6 +2170,7 @@ function onRootKeydown(ev: KeyboardEvent): void {
         if (helpOpen) {
             helpOpen = false;
             renderHistory();
+            applyScrollForActive(); // 1c
             ev.preventDefault();
             ev.stopPropagation();
             return;
@@ -3090,6 +3096,7 @@ function renderSasView(c: Contact): void {
             doVerifyClick();
             sasViewOpen = false;
             renderHistory();
+            applyScrollForActive(); // 1c
             renderBanner();
         });
         view.appendChild(cta);
@@ -3714,6 +3721,7 @@ function onShieldClick(): void {
     if (sasViewOpen) {
         sasViewOpen = false;
         renderHistory();
+        applyScrollForActive(); // 1c
         return;
     }
     const m = c.machine;
@@ -3962,6 +3970,7 @@ function onMenuBtn(): void {
     if (helpOpen) {
         helpOpen = false;
         renderHistory();
+        applyScrollForActive(); // 1c
         return;
     }
     settingsOpen = false;
@@ -7558,6 +7567,7 @@ function buildContent(): HTMLElement {
         if (ttlMenuOpen) {
             ttlMenuOpen = false;
             renderHistory();
+            applyScrollForActive(); // 1c
         } else {
             openTtlView();
         }
