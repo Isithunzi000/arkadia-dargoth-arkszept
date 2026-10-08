@@ -791,12 +791,52 @@ const controlEcho = new EchoTracker({
         } else if (meta && meta.kind === "wipe") {
             setStatus("Wysłano żądanie wyczyszczenia — dostarczono do serwera", "success");
         } else if (meta && meta.kind === "pair-offer") {
-            // echo przychodzi po zakonczeniu doPairClick - komunikat musi
-            // niese te sama informacje, bo nadpisuje status po kliku
+            // fala 4.0.9/2: echo = dopiero teraz wiemy, ze oferta wyszla.
+            // Historia + printGame przeniesione z doPairClick — bezwarunkowy
+            // sukces po sendFrameLines klamal przy braku celu na lokacji.
+            const host = meta.contactName ? contacts.get(meta.contactName) : null;
+            if (host) {
+                appendHistory(host, {
+                    ts: Date.now(),
+                    dir: "info",
+                    kind: "info",
+                    text: "Wysłano ofertę parowania dla " + meta.contactName,
+                });
+                // B5: parowanie ma byc widoczne tez w oknie gry — zamkniety
+                // popup inaczej ukrywa caly flow (print trafia do logow)
+                printGame("Wysłano zaproszenie do tajemniczej rozmowy dla " + meta.contactName);
+                if (isWindowOpen() && ui && activeContactName === meta.contactName) renderHistory();
+            }
             setStatus("Wysłano ofertę parowania dla " + (meta.contactName || "?") + " — dostarczono do serwera", "success");
         } else if (meta && meta.kind === "pair-accept") {
-            // 1e: wersja z imieniem (jak wpis w historii)
+            // 1e: wersja z imieniem (jak wpis w historii) — wpis przeniesiony
+            // z doAcceptClick: sukces dopiero na echo, nie optymistycznie
+            const host = meta.contactName ? contacts.get(meta.contactName) : null;
+            if (host) {
+                appendHistory(host, {
+                    ts: Date.now(),
+                    dir: "info",
+                    kind: "success",
+                    text: "Sparowano z " + meta.contactName + " — porównaj kod bezpieczeństwa",
+                });
+                if (isWindowOpen() && ui && activeContactName === meta.contactName) renderHistory();
+            }
             setStatus("Sparowano z " + (meta.contactName || "?") + " — porównaj kod bezpieczeństwa", "success");
+        } else if (meta && meta.kind === "pair-reject") {
+            // fala 4.0.9/2: widocznosc po stronie odrzucajacego dopiero na
+            // echo (symetria z pair-offer) — printGame przeniesiony z doRejectClick
+            const host = meta.contactName ? contacts.get(meta.contactName) : null;
+            if (host) {
+                appendHistory(host, {
+                    ts: Date.now(),
+                    dir: "info",
+                    kind: "info",
+                    text: "Odrzucono ofertę parowania od " + meta.contactName,
+                });
+                printGame("Odrzucasz zaproszenie do tajemniczej rozmowy od " + meta.contactName);
+                if (isWindowOpen() && ui && activeContactName === meta.contactName) renderHistory();
+            }
+            setStatus("Odrzucono ofertę parowania od " + (meta.contactName || "?") + " — dostarczono do serwera", "info");
         } else {
             setStatus("Żądanie dostarczone do serwera", "success");
         }
@@ -817,9 +857,35 @@ const controlEcho = new EchoTracker({
         } else if (meta && meta.kind === "wipe") {
             setStatus("Wysłano żądanie wyczyszczenia (brak potwierdzenia z serwera)", "info");
         } else if (meta && meta.kind === "pair-offer") {
+            // fala 4.0.9/2: brak echa — oferta moze dojsc, wiec maszyna
+            // zostaje w "oczekuje"; wpis w historii + status z imieniem
+            const host = meta.contactName ? contacts.get(meta.contactName) : null;
+            if (host) {
+                appendHistory(host, {
+                    ts: Date.now(),
+                    dir: "info",
+                    kind: "error",
+                    text: "Oferta parowania nie dotarła do " + meta.contactName + " — spróbuj ponownie",
+                });
+                if (isWindowOpen() && ui && activeContactName === meta.contactName) renderHistory();
+            }
             setStatus("Wysłano ofertę parowania dla " + (meta.contactName || "?") + " (brak potwierdzenia z serwera)", "info");
         } else if (meta && meta.kind === "pair-accept") {
+            // maszyna juz zrobila lokalny rekey — bez rollbacku (desync);
+            // wpis kaze ponowic "Sparuj"
+            const host = meta.contactName ? contacts.get(meta.contactName) : null;
+            if (host) {
+                appendHistory(host, {
+                    ts: Date.now(),
+                    dir: "info",
+                    kind: "error",
+                    text: "Akceptacja parowania nie dotarła do " + meta.contactName + " — spróbuj ponownie (Sparuj)",
+                });
+                if (isWindowOpen() && ui && activeContactName === meta.contactName) renderHistory();
+            }
             setStatus("Sparowano z " + (meta.contactName || "?") + " — porównaj kod bezpieczeństwa (brak potwierdzenia z serwera)", "info");
+        } else if (meta && meta.kind === "pair-reject") {
+            setStatus("Odrzucono ofertę parowania od " + (meta.contactName || "?") + " (brak potwierdzenia z serwera)", "info");
         } else {
             setStatus("Żądanie wysłane (brak potwierdzenia z serwera)", "info");
         }
@@ -863,6 +929,11 @@ let lastSentRef: {
     ctrl?: SendCtrl;
     resolve?: (ok: boolean) => void;
 } | null = null;
+// fala 4.0.9/2: flaga ustawiana przez handleSendError przy bledzie gry
+// ("Szepnij komu co?") na wysylce ramki PAIR_* — wywolanie asynchroniczne
+// doPairClick/doAcceptClick/doRejectClick po await sendFrameLines MUSI
+// sprawdzic ten flag, zebym nie nadpisal statusu bledu optymistycznym sukcesem
+let pairCtrlSendFailed = false;
 
 // ---------------------------------------------------------------------------
 // Small utilities
@@ -1775,8 +1846,8 @@ const CTRL_ERROR_MSGS: Record<string, string> = {
     "del": "Niedoręczono usunięcie do ",
     "wipe": "Niedoręczono wyczyszczenie do ",
     "unpair": "Niedoręczono usunięcie parowania do ",
-    "pair-offer": "Niedoręczono ofertę parowania do ",
-    "pair-accept": "Niedoręczono akceptację parowania do ",
+    // fala 4.0.9/2: pair-offer/pair-accept maja dedykowane galezie wyzej
+    // (rollback maszyny + wpis w historii) — tu zostaje tylko pair-reject
     "pair-reject": "Niedoręczono odrzucenie parowania do ",
 };
 
@@ -1799,11 +1870,61 @@ function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind): AnsiAwa
             if (isWindowOpen() && ui && activeContactName !== null) renderHistory();
             return null;
         }
+        // fala 4.0.9/2: blad gry przy wysylce oferty ("Szepnij komu co?" =
+        // brak celu na lokacji). Rollback maszyny (symetria rxReject) — inaczej
+        // kontakt wisialby w "oczekuje" po ofercie, ktora w ogole nie wyszla.
+        // Echo "AAA" wyrejestrowane — serwer ramki nie przyjal, timeout echa
+        // nie wolno nadpisac statusu bledu. Flaga pilnuje doPairClick po await.
+        if (ctrl === "pair-offer") {
+            const c = contacts.get(contactName);
+            if (c) {
+                c.machine.clickPairFailed();
+                appendHistory(c, {
+                    ts: Date.now(),
+                    dir: "info",
+                    kind: "error",
+                    text: "Oferta parowania nie dotarła do " + contactName + " — spróbuj ponownie",
+                });
+            }
+            controlEcho.discard(ctlKey("AAA"));
+            pairCtrlSendFailed = true;
+            setStatus("Oferta parowania nie dotarła do " + contactName + " — spróbuj ponownie", "error");
+            if (isWindowOpen() && ui && activeContactName !== null) {
+                renderPairZone();
+                renderHistory();
+            }
+            return null;
+        }
+        if (ctrl === "pair-accept") {
+            // BEZ rollbacku maszyny: clickAccept juz zrobil lokalny rekey —
+            // cofniecie stanu zostawiloby lokalnie "sparowany" kontakt bez
+            // wiedzy drugiej strony (desync). Wpis kaze ponowic "Sparuj".
+            const c = contacts.get(contactName);
+            if (c) {
+                appendHistory(c, {
+                    ts: Date.now(),
+                    dir: "info",
+                    kind: "error",
+                    text: "Akceptacja parowania nie dotarła do " + contactName + " — spróbuj ponownie (Sparuj)",
+                });
+            }
+            controlEcho.discard(ctlKey("AAA"));
+            pairCtrlSendFailed = true;
+            setStatus("Akceptacja parowania nie dotarła do " + contactName + " — spróbuj ponownie (Sparuj)", "error");
+            if (isWindowOpen() && ui && activeContactName !== null) {
+                renderPairZone();
+                renderHistory();
+            }
+            return null;
+        }
         // fala D: pozostale akcje kontrolne — dedykowany status per akcja,
         // zero dotkniecia wpisow historii (wipe juz wyczyscil lokalnie,
         // unpair zrobil teardown — skutki optymistyczne zostaja)
         if (ctrl && CTRL_ERROR_MSGS[ctrl]) {
             setStatus(CTRL_ERROR_MSGS[ctrl] + contactName, "error");
+            // fala 4.0.9/2: dotyczy tu juz tylko pair-reject — doRejectClick
+            // po await musi wiedziec, zeby nie nadpisac statusu neutralnym
+            if (ctrl.indexOf("pair-") === 0) pairCtrlSendFailed = true;
             if (resolve) resolve(false);
             if (isWindowOpen() && ui && activeContactName !== null) renderHistory();
             return null;
@@ -4272,20 +4393,21 @@ async function doPairClick(): Promise<void> {
         lastSentAt = Date.now();
         lastSentRef = { contactName: c.name, ctrl: "pair-offer" };
         const r = await sendFrameLines(c, frame, "AAA", "szept");
+        // fala 4.0.9/2: blad gry mogl przyjsc W trakcie await — handleSendError
+        // zrobil rollback maszyny, wpis w historii i status; tu tylko konczymy
+        if (pairCtrlSendFailed) {
+            pairCtrlSendFailed = false;
+            return;
+        }
         if (!r.ok) {
             setStatus("Nie wysłano: " + humanizeSealReason(r.reason), "error");
             return;
         }
-        appendHistory(c, {
-            ts: Date.now(),
-            dir: "info",
-            kind: "info",
-            text: "Wysłano ofertę parowania dla " + c.name,
-        });
-        // B5: parowanie ma byc widoczne tez w oknie gry — zamkniety popup
-        // inaczej ukrywa caly flow (print trafia do logow, bez tresci ramki)
-        printGame("Wysłano zaproszenie do tajemniczej rozmowy dla " + c.name);
-        setStatus("Wysłano ofertę parowania — czekaj na akceptację", "info");
+        // deterministyczne potwierdzenie: sukces (historia + printGame)
+        // dopiero w onDelivered echa — tu tylko status neutralny; w przypadku
+        // braku celu na lokacji gra oddaje "Szepnij komu co?" w trakcie
+        // sendFrameLines i zaden sukces nie moze zostac nadpisany
+        setStatus("Wysyłanie oferty parowania…", "info");
         renderPairZone();
     } finally {
         setBusy(false);
@@ -4321,18 +4443,20 @@ async function doAcceptClick(): Promise<void> {
         lastSentAt = Date.now();
         lastSentRef = { contactName: c.name, ctrl: "pair-accept" };
         const sent = await sendFrameLines(c, r.frame, "AAA", "szept");
+        // fala 4.0.9/2: symetrycznie z doPairClick — blad gry w trakcie await
+        if (pairCtrlSendFailed) {
+            pairCtrlSendFailed = false;
+            return;
+        }
         if (!sent.ok) {
             setStatus("Nie wysłano: " + humanizeSealReason(sent.reason), "error");
             return;
         }
         c.desync = false; // akceptacja = nowa sesja, desync przestaje obowiazywac
-        appendHistory(c, {
-            ts: Date.now(),
-            dir: "info",
-            kind: "success",
-            text: "Sparowano z " + c.name + " — porównaj kod bezpieczeństwa",
-        });
-        setStatus("Sparowano z " + c.name + " — porównaj kod bezpieczeństwa", "success");
+        // sukces (historia "Sparowano z X") dopiero w onDelivered echa —
+        // tu status neutralny; bez celu na lokacji gra oddaje blad w trakcie
+        // sendFrameLines i handleSendError ustawia wlasny status + wpis
+        setStatus("Wysyłanie akceptacji parowania…", "info");
         renderPairZone();
     } finally {
         setBusy(false);
@@ -4352,23 +4476,23 @@ async function doRejectClick(): Promise<void> {
     try {
         stirEntropy("reject");
         m.clearIncomingOffer();
+        refreshPairUi(c); // baner znika od razu — nie czeka na echo odrzucenia
         controlEcho.register(ctlKey("AAA"), { kind: "pair-reject", contactName: c.name });
         lastSentAt = Date.now();
         lastSentRef = { contactName: c.name, ctrl: "pair-reject" };
         const sent = await sendFrameLines(c, buildPairRejectFrame(), "AAA", "szept");
+        // fala 4.0.9/2: symetrycznie z doPairClick — blad gry w trakcie await
+        // (status "Niedoręczono odrzucenie parowania do X" z tabeli)
+        if (pairCtrlSendFailed) {
+            pairCtrlSendFailed = false;
+            return;
+        }
         if (!sent.ok) {
             setStatus("Nie wysłano: " + humanizeSealReason(sent.reason), "error");
             return;
         }
-        // B5-style: widocznosc w oknie gry po stronie odrzucajacego (logi)
-        printGame("Odrzucasz zaproszenie do tajemniczej rozmowy od " + c.name);
-        appendHistory(c, {
-            ts: Date.now(),
-            dir: "info",
-            kind: "info",
-            text: "Odrzucono ofertę parowania od " + c.name,
-        });
-        refreshPairUi(c);
+        // widocznosc w oknie gry + wpis w historii dopiero w onDelivered echa
+        setStatus("Wysyłanie odrzucenia oferty…", "info");
     } finally {
         setBusy(false);
     }

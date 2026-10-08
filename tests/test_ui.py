@@ -1478,9 +1478,11 @@ class TestB5PairPrints(unittest.TestCase):
         return m.group(0)
 
     def test_oferta_wyslana_drukuje(self):
-        body = self._fn("doPairClick")
-        self.assertIn('printGame("Wysłano zaproszenie do tajemniczej rozmowy dla " + c.name)',
-                      body)
+        # fala 4.0.9/2: printGame przeniesiony z doPairClick do onDelivered
+        # echa (sukces dopiero na potwierdzenie serwera — deterministyczne
+        # parowanie, wariant b). Wlasciwosc B5 (print do logow gry) bez zmian.
+        self.assertIn('printGame("Wysłano zaproszenie do tajemniczej rozmowy dla " + meta.contactName)',
+                      self.ts)
 
     def test_oferta_odebrana_drukuje(self):
         body = self._fn("handleControlFrame2")
@@ -1512,11 +1514,14 @@ class TestB6Reject(unittest.TestCase):
     def test_maszyna_metody(self):
         self.assertIn("rxReject()", self.wire, "maszyna: odrzucenie NASZEJ oferty")
         self.assertIn("clearIncomingOffer()", self.wire, "maszyna: kasowanie oferty przychodzacej")
+        # fala 4.0.9/2: rollback wlasnej oferty po bledzie gry (symetria rxReject)
+        self.assertIn("clickPairFailed()", self.wire, "maszyna: rollback oferty po bledzie wysylki")
 
     def test_ui_przycisk_odrzuc(self):
         self.assertIn('"Odrzuć"', self.ts, "baner oferty ma przycisk Odrzuc")
         self.assertIn("function doRejectClick", self.ts)
-        self.assertIn('printGame("Odrzucasz zaproszenie do tajemniczej rozmowy od " + c.name)',
+        # fala 4.0.9/2: print przeniesiony do onDelivered echa (meta.contactName)
+        self.assertIn('printGame("Odrzucasz zaproszenie do tajemniczej rozmowy od " + meta.contactName)',
                       self.ts, "print po stronie odrzucajacego")
         self.assertIn('printGame(c.name + " odrzuca zaproszenie do tajemniczej rozmowy")',
                       self.ts, "print po stronie odrzuconego nadawcy")

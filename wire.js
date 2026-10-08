@@ -1801,6 +1801,24 @@ export class ContactMachine2 {
     }
 
     /**
+     * Rollback wlasnej oferty po bledzie wysylki (serwer: "Szepnij komu
+     * co?" / brak celu na lokacji). Symetria z rxReject — zdejmuje najnowsza
+     * oczekujaca oferte; przy pustej kolejce w stanie oczekuje wraca do
+     * niesparowanego. Stan sparowany nietkniety (oferta i tak juz domknieta
+     * lub — w P — re-pair przechodzi przez osobna sciezke).
+     * @returns {{kind: "rolled-back"|"ignored"}}
+     */
+    clickPairFailed() {
+        if (this.pending.length === 0) return { kind: "ignored" };
+        this.pending.pop();
+        if (this.state === "oczekuje" && this.pending.length === 0) {
+            this.state = "niesparowany";
+        }
+        this.persist();
+        return { kind: "rolled-back" };
+    }
+
+    /**
      * Kasuje oferte przychodzaca (klik "Odrzuc" w banerze). Bez ramki
      * wysylanej — ramke PAIR_REJECT wysyla osobno doRejectClick.
      * @returns {boolean} true gdy cos skasowano
