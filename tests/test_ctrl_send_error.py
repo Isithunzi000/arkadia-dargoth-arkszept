@@ -35,9 +35,11 @@ class TestCtrlSendError(unittest.TestCase):
     def test_handle_send_error_ma_statusy_ctrl(self):
         i = self.ts.index("const CTRL_ERROR_MSGS")
         decl = self.ts[i:i + 500]
-        for frag in ("Niedoręczono usunięcie: ",
-                     "Niedoręczono wyczyszczenie: ",
-                     "Niedoręczono usunięcie parowania: "):
+        for frag in ("Niedoręczono usunięcie do ",
+                     "Niedoręczono wyczyszczenie do ",
+                     "Niedoręczono usunięcie parowania do ",
+                     "Niedoręczono ofertę parowania do ",
+                     "Niedoręczono akceptację parowania do "):
             self.assertIn(frag, decl, f"CTRL_ERROR_MSGS bez „{frag}”")
         self.assertIn('if (ctrl && CTRL_ERROR_MSGS[ctrl])', self.ts,
                       "handleSendError bez gałęzi ctrl")

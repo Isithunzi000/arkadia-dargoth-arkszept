@@ -139,13 +139,31 @@ class TestF7UiFixes(unittest.TestCase):
                          "F-3: wariant bez ogonka ma zniknac")
 
     def test_f4_name_texts_case_free(self):
-        for s in ['"Sparowano: "', '"Oferta parowania: "',
-                  '"Wysłano ofertę parowania: "']:
-            self.assertIn(s, self.ts, f"F-4: brak nowego tekstu: {s}")
+        # Fala 4.0.9: wychodzace = "dla", sparowanie = "z", przychodzace =
+        # "od"/"przez", niedoreczenia = "do" (katalog tekstow fali 4.0.9).
         for s in ['"Sparowano z "', '"Oferta parowania od "',
-                  '"Otrzymano ofertę parowania od "',
-                  '"Wysłano ofertę parowania do "']:
+                  '"Odrzucono ofertę parowania przez "',
+                  '"Wysłano ofertę parowania dla "']:
+            self.assertIn(s, self.ts, f"F-4: brak nowego tekstu: {s}")
+        for s in ['"Sparowano: "', '"Oferta parowania: "',
+                  '"Odrzucono ofertę parowania: "',
+                  '"Wysłano ofertę parowania: "']:
             self.assertNotIn(s, self.ts, f"F-4: stary tekst ma zniknac: {s}")
+
+    def test_4_0_9_emoji_gate(self):
+        # Fala 4.0.9 pkt 2: emoji jedzie wylacznie po szyfrze — gate tak
+        # sam jak mic/img: disabled bez canSend albo przy wylaczonym szyfrowaniu.
+        i = self.ts.index("function updateControlsEnabled")
+        body = self.ts[i:i + 2500]
+        self.assertIn("ui.toolEmoji.disabled", body,
+                      "updateControlsEnabled bez gate emoji (toolEmoji.disabled)")
+
+    def test_4_0_9_ttl_toggle(self):
+        # Fala 4.0.9 pkt 1: zegarek TTL dziala jak toggle (wzorcem ⚙):
+        # drugi klik zamyka. 3 miejsca: ikona w kompozerze, chip w naglowku,
+        # istniejacy handler ESC.
+        self.assertGreaterEqual(self.ts.count("if (ttlMenuOpen)"), 3,
+                                "TTL: brak toggle na drugi klik (ikona/chip)")
 
     def test_f1b_menu_is_overlay(self):
         # F-1b: menu musi byc warstwa nad trescia, zeby nie bylo przycinane
@@ -1461,7 +1479,7 @@ class TestB5PairPrints(unittest.TestCase):
 
     def test_oferta_wyslana_drukuje(self):
         body = self._fn("doPairClick")
-        self.assertIn('printGame("Wysłano zaproszenie do tajemniczej rozmowy: " + c.name)',
+        self.assertIn('printGame("Wysłano zaproszenie do tajemniczej rozmowy dla " + c.name)',
                       body)
 
     def test_oferta_odebrana_drukuje(self):

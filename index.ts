@@ -277,6 +277,7 @@ type UiRefs = {
     encryptCheck: HTMLInputElement;
     enterCheck: HTMLInputElement;
     toolTtl: HTMLButtonElement;
+    toolEmoji: HTMLButtonElement;
     micBtn: HTMLButtonElement;
     imgBtn: HTMLButtonElement;
     fileBtn: HTMLButtonElement;
@@ -792,10 +793,10 @@ const controlEcho = new EchoTracker({
         } else if (meta && meta.kind === "pair-offer") {
             // echo przychodzi po zakonczeniu doPairClick - komunikat musi
             // niese te sama informacje, bo nadpisuje status po kliku
-            setStatus("Wysłano ofertę parowania — dostarczono do serwera", "success");
+            setStatus("Wysłano ofertę parowania dla " + (meta.contactName || "?") + " — dostarczono do serwera", "success");
         } else if (meta && meta.kind === "pair-accept") {
             // 1e: wersja z imieniem (jak wpis w historii)
-            setStatus("Sparowano" + (meta.contactName ? ": " + meta.contactName : "") + " — porównaj kod bezpieczeństwa", "success");
+            setStatus("Sparowano z " + (meta.contactName || "?") + " — porównaj kod bezpieczeństwa", "success");
         } else {
             setStatus("Żądanie dostarczone do serwera", "success");
         }
@@ -807,18 +808,18 @@ const controlEcho = new EchoTracker({
     } | null) => {
         if (meta && meta.kind === "mc-del-leg") {
             // C2: brak echa DELETE nogi — noga nietknieta, status + retry
-            setStatus("Niedoręczono usunięcie: " + (meta.contactName || "?"), "error");
+            setStatus("Niedoręczono usunięcie do " + (meta.contactName || "?"), "error");
             if (meta.resolve) meta.resolve(false);
         } else if (meta && meta.kind === "del") {
             // fala D: brak echa DELETE 1:1 — wpis zostaje, status + retry
-            setStatus("Niedoręczono usunięcie: " + (meta.contactName || "?") + " (brak potwierdzenia z serwera)", "error");
+            setStatus("Niedoręczono usunięcie do " + (meta.contactName || "?") + " (brak potwierdzenia z serwera)", "error");
             if (meta.resolve) meta.resolve(false);
         } else if (meta && meta.kind === "wipe") {
             setStatus("Wysłano żądanie wyczyszczenia (brak potwierdzenia z serwera)", "info");
         } else if (meta && meta.kind === "pair-offer") {
-            setStatus("Wysłano ofertę parowania (brak potwierdzenia z serwera)", "info");
+            setStatus("Wysłano ofertę parowania dla " + (meta.contactName || "?") + " (brak potwierdzenia z serwera)", "info");
         } else if (meta && meta.kind === "pair-accept") {
-            setStatus("Sparowano" + (meta.contactName ? ": " + meta.contactName : "") + " — porównaj kod bezpieczeństwa (brak potwierdzenia z serwera)", "info");
+            setStatus("Sparowano z " + (meta.contactName || "?") + " — porównaj kod bezpieczeństwa (brak potwierdzenia z serwera)", "info");
         } else {
             setStatus("Żądanie wysłane (brak potwierdzenia z serwera)", "info");
         }
@@ -1361,7 +1362,7 @@ function dispatchInner(
                 ts: Date.now(),
                 dir: "info",
                 kind: "error",
-                text: "Obraz nie dotarł — przekroczony limit wiadomości",
+                text: "Obraz nie dotarł — przekroczono limit wiadomości",
             });
             return;
         }
@@ -1493,7 +1494,7 @@ async function handleControlFrame2(
             ts: Date.now(),
             dir: "info",
             kind: "info",
-            text: "Oferta parowania: " + c.name,
+            text: "Oferta parowania od " + c.name,
         });
         // B5: widocznosc w oknie gry — bez wskazowki "/arkszept" (logi)
         printGame(c.name + " zaprasza Cię do tajemniczej rozmowy");
@@ -1523,10 +1524,10 @@ async function handleControlFrame2(
                     ? "Ponowne parowanie z " +
                       c.name +
                       " — porównaj kod bezpieczeństwa (weryfikacja skasowana)"
-                    : "Sparowano: " + c.name + " — porównaj kod bezpieczeństwa",
+                    : "Sparowano z " + c.name + " — porównaj kod bezpieczeństwa",
         });
         if (isActiveContact(c)) {
-            setStatus("Sparowano: " + c.name + " — porównaj kod bezpieczeństwa", "success");
+            setStatus("Sparowano z " + c.name + " — porównaj kod bezpieczeństwa", "success");
         }
         refreshPairUi(c);
         return;
@@ -1540,7 +1541,7 @@ async function handleControlFrame2(
             ts: Date.now(),
             dir: "info",
             kind: "info",
-            text: "Odrzucono ofertę parowania: " + c.name,
+            text: "Odrzucono ofertę parowania przez " + c.name,
         });
         refreshPairUi(c);
         return;
@@ -1771,12 +1772,12 @@ const MC_ERROR_REASONS: Record<SendErrorKind, string> = {
 // fala D: statusy bledu gry per akcja kontrolna (ctrl w lastSentRef) —
 // atrybucja nigdy nie spada na ostatnia wysylke tekstu
 const CTRL_ERROR_MSGS: Record<string, string> = {
-    "del": "Niedoręczono usunięcie: ",
-    "wipe": "Niedoręczono wyczyszczenie: ",
-    "unpair": "Niedoręczono usunięcie parowania: ",
-    "pair-offer": "Niedoręczono ofertę parowania: ",
-    "pair-accept": "Niedoręczono akceptację parowania: ",
-    "pair-reject": "Niedoręczono odrzucenie parowania: ",
+    "del": "Niedoręczono usunięcie do ",
+    "wipe": "Niedoręczono wyczyszczenie do ",
+    "unpair": "Niedoręczono usunięcie parowania do ",
+    "pair-offer": "Niedoręczono ofertę parowania do ",
+    "pair-accept": "Niedoręczono akceptację parowania do ",
+    "pair-reject": "Niedoręczono odrzucenie parowania do ",
 };
 
 function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind): AnsiAwareBuffer | null {
@@ -1793,7 +1794,7 @@ function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind): AnsiAwa
             // C2: blad gry przy DELETE per noga — NIE ruszamy statusu
             // nogi wysylki (noga zostaje delivered), tylko dedykowany
             // status; × zostaje do retry
-            setStatus("Niedoręczono usunięcie: " + contactName, "error");
+            setStatus("Niedoręczono usunięcie do " + contactName, "error");
             if (resolve) resolve(false);
             if (isWindowOpen() && ui && activeContactName !== null) renderHistory();
             return null;
@@ -2877,6 +2878,14 @@ function updateControlsEnabled(): void {
     ui.toolTtl.title = c && !c.encryptOut
         ? "Znikające wiadomości wymagają szyfrowania — włącz „Szyfruj szepty”"
         : "Znikające wiadomości — wybierz czas";
+    // 4.0.9 pkt 2: emoji jedzie wylacznie po szyfrze — gate identyczny z
+    // wysylka (canSend) plus jawny tryb: zwyklym szeptem emoji nie dojdzie
+    ui.toolEmoji.disabled = !canSend || !encOn;
+    ui.toolEmoji.title = !canSend
+        ? "Emoji wymagają szyfrowania — sparuj kontakt, aby używać"
+        : !encOn
+          ? "Emoji działają tylko przy szyfrowaniu — włącz „Szyfruj szepty”"
+          : "Wstaw emoji";
     // chipy naglowka + licznik + stan aktywny ikony TTL (pkt 4/7) +
     // caps gate kontrolki VoS (spec 16.4)
     renderComposerMeta();
@@ -3794,7 +3803,7 @@ function renderBanner(): void {
         if (canAcceptOffer(c)) {
             banner.className = "arkszept-banner arkszept-banner-warn";
             text.textContent =
-                "Oferta parowania: " + c.name + " — zaakceptuj, aby ustalić szyfrowane połączenie.";
+                "Oferta parowania od " + c.name + " — zaakceptuj, aby ustalić szyfrowane połączenie.";
             text.title = text.textContent;
             banner.appendChild(text);
             const cta = makeButton("arkszept-btn", "Akceptuj", "Akceptuj otrzymaną ofertę parowania");
@@ -4264,18 +4273,18 @@ async function doPairClick(): Promise<void> {
         lastSentRef = { contactName: c.name, ctrl: "pair-offer" };
         const r = await sendFrameLines(c, frame, "AAA", "szept");
         if (!r.ok) {
-            setStatus("Błąd wysyłki: " + humanizeSealReason(r.reason), "error");
+            setStatus("Nie wysłano: " + humanizeSealReason(r.reason), "error");
             return;
         }
         appendHistory(c, {
             ts: Date.now(),
             dir: "info",
             kind: "info",
-            text: "Wysłano ofertę parowania: " + c.name,
+            text: "Wysłano ofertę parowania dla " + c.name,
         });
         // B5: parowanie ma byc widoczne tez w oknie gry — zamkniety popup
         // inaczej ukrywa caly flow (print trafia do logow, bez tresci ramki)
-        printGame("Wysłano zaproszenie do tajemniczej rozmowy: " + c.name);
+        printGame("Wysłano zaproszenie do tajemniczej rozmowy dla " + c.name);
         setStatus("Wysłano ofertę parowania — czekaj na akceptację", "info");
         renderPairZone();
     } finally {
@@ -4305,7 +4314,7 @@ async function doAcceptClick(): Promise<void> {
             return;
         }
         if (!r.ok) {
-            setStatus("Błąd wysyłki: " + humanizeSealReason(r.reason), "error");
+            setStatus("Nie wysłano: " + humanizeSealReason(r.reason), "error");
             return;
         }
         controlEcho.register(ctlKey("AAA"), { kind: "pair-accept", contactName: c.name });
@@ -4313,7 +4322,7 @@ async function doAcceptClick(): Promise<void> {
         lastSentRef = { contactName: c.name, ctrl: "pair-accept" };
         const sent = await sendFrameLines(c, r.frame, "AAA", "szept");
         if (!sent.ok) {
-            setStatus("Błąd wysyłki: " + humanizeSealReason(sent.reason), "error");
+            setStatus("Nie wysłano: " + humanizeSealReason(sent.reason), "error");
             return;
         }
         c.desync = false; // akceptacja = nowa sesja, desync przestaje obowiazywac
@@ -4321,9 +4330,9 @@ async function doAcceptClick(): Promise<void> {
             ts: Date.now(),
             dir: "info",
             kind: "success",
-            text: "Sparowano: " + c.name + " — porównaj kod bezpieczeństwa",
+            text: "Sparowano z " + c.name + " — porównaj kod bezpieczeństwa",
         });
-        setStatus("Sparowano: " + c.name + " — porównaj kod bezpieczeństwa", "success");
+        setStatus("Sparowano z " + c.name + " — porównaj kod bezpieczeństwa", "success");
         renderPairZone();
     } finally {
         setBusy(false);
@@ -4348,7 +4357,7 @@ async function doRejectClick(): Promise<void> {
         lastSentRef = { contactName: c.name, ctrl: "pair-reject" };
         const sent = await sendFrameLines(c, buildPairRejectFrame(), "AAA", "szept");
         if (!sent.ok) {
-            setStatus("Błąd wysyłki: " + humanizeSealReason(sent.reason), "error");
+            setStatus("Nie wysłano: " + humanizeSealReason(sent.reason), "error");
             return;
         }
         // B5-style: widocznosc w oknie gry po stronie odrzucajacego (logi)
@@ -4357,7 +4366,7 @@ async function doRejectClick(): Promise<void> {
             ts: Date.now(),
             dir: "info",
             kind: "info",
-            text: "Odrzucono ofertę parowania: " + c.name,
+            text: "Odrzucono ofertę parowania od " + c.name,
         });
         refreshPairUi(c);
     } finally {
@@ -4383,7 +4392,7 @@ async function doUnpairClick(): Promise<void> {
             lastSentRef = { contactName: c.name, ctrl: "unpair" };
             const r = await sendFrameLines(c, frame, msgId);
             if (!r.ok) {
-                setStatus("Błąd wysyłki: " + humanizeSealReason(r.reason), "error");
+                setStatus("Nie wysłano: " + humanizeSealReason(r.reason), "error");
                 renderPairZone();
                 return;
             }
@@ -4415,7 +4424,7 @@ async function doResetNotifyClick(): Promise<void> {
         controlEcho.register(ctlKey("AAA"), { kind: "reset", contactName: c.name });
         const r = await sendFrameLines(c, frame, "AAA");
         if (!r.ok) {
-            setStatus("Błąd wysyłki: " + humanizeSealReason(r.reason), "error");
+            setStatus("Nie wysłano: " + humanizeSealReason(r.reason), "error");
             renderPairZone();
             return;
         }
@@ -5051,7 +5060,7 @@ function renderSettingsView(): void {
         pttSelect.appendChild(o);
     }
     pttSelect.value = loadVoicePtt() ? "on" : "off";
-    pttSelect.title = "Przełącznik: naciśnij, aby nagrać, naciśnij ponownie, aby zakończyć. PTT: przytrzymaj klawisz i mów, puszczenie kończy nagrywanie";
+    pttSelect.title = "Tryb przełącznika: naciśnij, aby nagrać, i ponownie, aby zakończyć. PTT: przytrzymaj klawisz i mów — puszczenie kończy nagrywanie";
     pttSelect.addEventListener("change", () => {
         const on = pttSelect.value === "on";
         saveVoicePtt(on);
@@ -5492,7 +5501,7 @@ function confirmEditContact(c: Contact, rawGenitive: string, rawDative: string, 
     c.dative = dative.toLowerCase();
     saveContacts();
     cancelInline();
-    setStatus("Zapisano formy kontaktu " + c.name, "success");
+    setStatus("Zapisano formy kontaktu dla " + c.name, "success");
 }
 
 function confirmDeleteContact(): void {
@@ -5602,7 +5611,7 @@ async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
             void sendFrameLines(c, sealed.frame, msgId).then((r) => {
                 if (!r.ok) {
                     controlEcho.discard(ctlKey(msgId));
-                    setStatus("Niedoręczono usunięcie: " + c.name, "error");
+                    setStatus("Niedoręczono usunięcie do " + c.name, "error");
                     finish(false);
                 }
             });
@@ -5620,7 +5629,7 @@ async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
 // "usunięto u odbiorcy"; wpis kasuje dopiero "Usuń u wszystkich
 // odbiorców", gdy wszystkie dostarczone nogi oznaczono. Blad gry lapiemy
 // przez ref ctrl "del-leg" w handleSendError (noga zostaje delivered,
-// status "Niedoręczono usunięcie: Imię", × zostaje do retry); brak echa
+// status "Niedoręczono usunięcie do Imię", × zostaje do retry); brak echa
 // = timeout kontrolki z tym samym statusem. UWAGA: ramki DELETE maja
 // msgId "AAA" — nadpisuja sie w controlEcho, wiec mcDeleteAll czeka na
 // echo/fail nogi przed wyslka kolejnej (kolejka jak przy wysylce U3).
@@ -5655,7 +5664,7 @@ async function mcDeleteLeg(host: Contact, entry: HistoryEntry, leg: McLeg): Prom
             void sendFrameLines(rc, sealed.frame, msgId).then((r) => {
                 if (!r.ok) {
                     controlEcho.discard(ctlKey(msgId));
-                    setStatus("Niedoręczono usunięcie: " + rc.name, "error");
+                    setStatus("Niedoręczono usunięcie do " + rc.name, "error");
                     finish(false);
                 }
             });
@@ -5753,7 +5762,8 @@ async function sendText(): Promise<void> {
     }
 
     if (!c.machine.session.active) {
-        setStatus("Brak parowania — kliknij Sparuj", "error");
+        // 4.0.9: jeden komunikat o stanie nieparowania w całym UI
+        setStatus("Ta rozmowa nie jest jeszcze szyfrowana — kliknij Sparuj", "error");
         return;
     }
 
@@ -5786,7 +5796,7 @@ async function sendText(): Promise<void> {
     const msgId = msgIdOfMsgFrame(sealed.frame);
     const result = await sendFrameLines(c, sealed.frame, msgId);
     if (!result.ok) {
-        setStatus("Błąd wysyłki: " + humanizeSealReason(result.reason), "error");
+        setStatus("Nie wysłano: " + humanizeSealReason(result.reason), "error");
         return;
     }
     stirEntropy("send");
@@ -6046,7 +6056,7 @@ async function sendMulticast(host: Contact, m: string): Promise<void> {
     if (skipped.length)
         parts.push("Pominięto: " + skipped.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
     if (failed.length)
-        parts.push("Niedoręczono: " + failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
+        parts.push("Niedoręczono do " + failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
     setStatus(parts.join(" · "), parts.length ? "error" : "info");
     if (isWindowOpen() && ui && activeContactName === host.name) renderHistory();
 }
@@ -6428,7 +6438,7 @@ async function sendVosPreview(): Promise<void> {
     if (plan.skipped.length)
         parts.push("Pominięto: " + plan.skipped.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
     if (failed.length)
-        parts.push("Niedoręczono: " + failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
+        parts.push("Niedoręczono do " + failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
     setStatus(parts.join(" · "), parts.length ? "error" : "info");
     if (isWindowOpen() && ui && activeContactName === host.name) renderHistory();
 }
@@ -6677,7 +6687,7 @@ function vosEnqueue(c: Contact, e: HistoryEntry, manual: boolean): void {
             ts: Date.now(),
             dir: "info",
             kind: "info",
-            text: "wiadomość głosowa pominięta — kolejka odtwarzania pełna (maks. 4 naraz)",
+            text: "Wiadomość głosowa pominięta — kolejka odtwarzania pełna (maks. 4 naraz)",
         });
         return;
     }
@@ -7238,7 +7248,7 @@ async function sendIosPreview(): Promise<void> {
     entry.status = leg.status;
     if (leg.status !== "failed") iosCooldownStart(); // 1f: dopiero za pierwszym pomyslnym fragmentem (F-7)
     if (leg.status === "failed") {
-        setStatus("Niedoręczono: " + c.name + " (" + humanizeSealReason(leg.reason) + ")", "error");
+        setStatus("Niedoręczono do " + c.name + " (" + humanizeSealReason(leg.reason) + ")", "error");
     }
     if (isWindowOpen() && ui && activeContactName === c.name) renderHistory();
     renderImgGate(); // cooldown odswiezony od razu po starcie wysylki
@@ -7461,7 +7471,15 @@ function buildComposerTools(): {
     ttlBtn.innerHTML = swIcon("clock");
     ttlBtn.setAttribute("aria-label", "Znikające wiadomości");
     ttlBtn.addEventListener("click", () => {
-        openTtlView();
+        // 4.0.9 pkt 1: ⏱ w kompozerze dziala jak toggle (wzorcem ⚙ W3b
+        // i chipa TTL z B4) — drugi klik zamyka; ESC zamyka od zawsze
+        if (ttlMenuOpen) {
+            ttlMenuOpen = false;
+            renderHistory();
+            applyScrollForActive();
+        } else {
+            openTtlView();
+        }
     });
 
     // U7c: emoji picker - czyste UI (wstawia do pola, nigdy nie wysyla)
@@ -7844,6 +7862,7 @@ function buildContent(): HTMLElement {
         encryptCheck: encryptCheck,
         enterCheck: enterCheck,
         toolTtl: toolTtl,
+        toolEmoji: toolRefs.emojiBtn,
         micBtn: toolRefs.micBtn,
         imgBtn: toolRefs.imgBtn,
         fileBtn: toolRefs.fileBtn,
