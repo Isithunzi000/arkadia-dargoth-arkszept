@@ -67,8 +67,8 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "4.0.10";
-const PLUGIN_BUILD_DATE = "15-10-2026";
+const PLUGIN_VERSION = "4.0.11";
+const PLUGIN_BUILD_DATE = "16-10-2026";
 
 const TAG = "arkszept";
 const POPUP_ID = "arkszept";
@@ -277,6 +277,8 @@ type UiRefs = {
     encryptCheck: HTMLInputElement;
     enterCheck: HTMLInputElement;
     toolTtl: HTMLButtonElement;
+    // 4.0.11: ⚙ w stopce listy - gate'owany na nagrywanie (abort)
+    settingsBtn: HTMLButtonElement;
     toolEmoji: HTMLButtonElement;
     micBtn: HTMLButtonElement;
     imgBtn: HTMLButtonElement;
@@ -2995,10 +2997,19 @@ function updateControlsEnabled(): void {
     ui.encryptCheck.disabled = !hasContact || busy;
     // U7a: interlock - TTL to metadane ramki szyfrowanej; przy OFF toggle
     // bylby mylacy (jawne wiadomosci nie znikaja), wiec ikona disabled
-    ui.toolTtl.disabled = !hasContact || !!(c && !c.encryptOut);
-    ui.toolTtl.title = c && !c.encryptOut
-        ? "Znikające wiadomości wymagają szyfrowania — włącz „Szyfruj szepty”"
-        : "Znikające wiadomości — wybierz czas";
+    // 4.0.11: ⏱ zablokowana tez w trakcie nagrywania (otwarcie widoku
+    // abortowalo nagrywanie); start nagrywania zamyka widoki toggle'ow
+    ui.toolTtl.disabled = !hasContact || !!(c && !c.encryptOut) || !!vosRecording;
+    ui.toolTtl.title = vosRecording
+        ? "Dostępne po zakończeniu nagrywania"
+        : c && !c.encryptOut
+          ? "Znikające wiadomości wymagają szyfrowania — włącz „Szyfruj szepty”"
+          : "Znikające wiadomości — wybierz czas";
+    // 4.0.11: ⚙ jak ⏱ - otwarcie Ustawien abortowalo nagrywanie
+    ui.settingsBtn.disabled = !!vosRecording;
+    ui.settingsBtn.title = vosRecording
+        ? "Dostępne po zakończeniu nagrywania"
+        : "Ustawienia";
     // 4.0.9 pkt 2: emoji jedzie wylacznie po szyfrze — gate identyczny z
     // wysylka (canSend) plus jawny tryb: zwyklym szeptem emoji nie dojdzie
     ui.toolEmoji.disabled = !canSend || !encOn;
@@ -4676,6 +4687,7 @@ function switchTo(name: string, openConversation = false): void {
     mcPicked = new Set<string>();
     mcAutoNote = null; // 1d: notka auto-zaznaczenia ginie z pickerem
     // U4b: podglad/nagrywanie glosowki porzucane przy przelaczeniu rozmowy
+    const recAborted = !!vosRecording; // 4.0.11: komunikat o aborcie nizej
     vosAbort();
     iosAbort(); // U5: podglad obrazu tez
     emojiOpen = false; // U7c: i panel emoji
@@ -4692,7 +4704,7 @@ function switchTo(name: string, openConversation = false): void {
     renderNewBelow();
     updateControlsEnabled();
     renderPicker();
-    setStatus("");
+    setStatus(recAborted ? "Nagrywanie przerwane" : "");
 }
 
 // klik w wierszu listy kontaktow (U1)
@@ -6306,6 +6318,13 @@ async function startVosRecording(): Promise<void> {
         setStatus("Brak dostępu do mikrofonu — sprawdź uprawnienia przeglądarki", "error");
         return;
     }
+    // 4.0.11: start zamyka widoki z toggle'ami (⏱/⚙) - gate blokady tych
+    // przyciskow jest bezwzgledny (disabled = !!vosRecording), wiec nie
+    // moga zostac otwarte widoki zamykane tymi samymi przyciskami (ESC/
+    // toggle w trakcie nagrywania bylaby dziura w blokadzie)
+    ttlMenuOpen = false;
+    settingsOpen = false;
+    renderHistory();
     const startedAt = Date.now();
     const tickTimer = window.setInterval(() => {
         if (!ui || !vosRecording) return;
@@ -6837,6 +6856,11 @@ function vosPurgeContact(name: string): void {
 // porzucenie nagrywania/podgladu bez wysylki (przelaczenie rozmowy,
 // otwarcie innego widoku modalnego)
 function vosAbort(): void {
+    if (!vosRecording && !vosPreview) return;
+    // 4.0.11: user musi wiedziec, ze nagranie przepadlo (wczesniej abort
+    // byl bezglossny), a gate ikonek liczy stan z vosRecording - bez
+    // odswiezenia mic wisialby podswietlony, a fileBtn zablokowany
+    const wasRecording = !!vosRecording;
     if (vosRecording) {
         window.clearInterval(vosRecording.tickTimer);
         window.clearTimeout(vosRecording.stopTimer);
@@ -6847,6 +6871,8 @@ function vosAbort(): void {
     if (vosPreview) {
         vosPreview = null;
     }
+    if (wasRecording) setStatus("Nagrywanie przerwane", "info");
+    updateControlsEnabled();
 }
 
 // ---------------------------------------------------------------------------
@@ -7039,7 +7065,11 @@ function renderImgGate(): void {
     const tele = !!(c && bearerOf(c) === "telepatia");
     const left = iosCooldownLeft();
     const btn = ui.imgBtn;
-    if (!paired) {
+    if (vosRecording) {
+        // 4.0.11: wybor obrazu abortowal nagrywanie (K2) - blokada
+        btn.disabled = true;
+        btn.title = "Obrazy — dostępne po zakończeniu nagrywania";
+    } else if (!paired) {
         btn.disabled = true;
         btn.title = "Obrazy — sparuj najpierw";
     } else if (!capsOk) {
@@ -7993,6 +8023,7 @@ function buildContent(): HTMLElement {
         encryptCheck: encryptCheck,
         enterCheck: enterCheck,
         toolTtl: toolTtl,
+        settingsBtn: settingsBtn,
         toolEmoji: toolRefs.emojiBtn,
         micBtn: toolRefs.micBtn,
         imgBtn: toolRefs.imgBtn,

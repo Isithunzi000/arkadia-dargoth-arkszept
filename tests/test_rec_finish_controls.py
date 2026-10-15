@@ -71,5 +71,82 @@ class TestRecFinishControls(unittest.TestCase):
                       "sukces bez odswiezenia kontrolek")
 
 
+class TestVosAbortRefresh(unittest.TestCase):
+    """Fala 4.0.11/1: vosAbort musi odswiezyc kontrolki i poinformowac.
+
+    Bez odswiezenia aborcja z jakiejkolwiek sciezki (nawigacja, przyszle
+    call-site'y) zostawia te same wiszace ikonki co fala 4.0.10. Komunikat
+    zdejmuje guchote - user wie, ze nagranie przepadlo."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.body = fn_body("vosAbort")
+        cls.assertTrue(cls.body, "brak funkcji vosAbort w index.ts")
+
+    def test_abort_odswieza_kontrolki(self):
+        self.assertIn("updateControlsEnabled()", self.body,
+                      "vosAbort bez odswiezenia gate'ow kontrolek")
+
+    def test_abort_komunikat(self):
+        self.assertIn("Nagrywanie przerwane", self.body,
+                      "abort aktywnego nagrywania bez komunikatu dla usera")
+
+    def test_abort_render_wskaznika(self):
+        self.assertIn("renderVosRecIndicator()", self.body,
+                      "kropka nagrywania musi zgasnac przy aborcie")
+
+
+class TestRecBlocksModalToggles(unittest.TestCase):
+    """Fala 4.0.11/2: w trakcie nagrywania zablokowane ⏱ ⚙ 🖼.
+
+    Gate musi byc bezwzgledny (disabled = !!vosRecording), a start
+    nagrywania zamyka widoki toggle'ow - inaczej kazda sciezka zamykania
+    widoku (ESC, toggle, switchTo) bylaby dziura w blokadzie (przycisk
+    do zamkniecia musialby zostac aktywny, a po zamknieciu gate juz nie
+    przelicza)."""
+
+    def test_start_zamyka_widoki_toggleow(self):
+        body = fn_body("startVosRecording")
+        self.assertIn("ttlMenuOpen = false", body,
+                      "start nagrywania ma zamykac widok TTL")
+        self.assertIn("settingsOpen = false", body,
+                      "start nagrywania ma zamykac Ustawienia")
+
+    def test_ttl_gate_nagrywanie(self):
+        body = fn_body("updateControlsEnabled")
+        m = re.search(r"ui\.toolTtl\.disabled = ([^;]+);", body)
+        self.assertIsNotNone(m, "brak gate'u toolTtl w updateControlsEnabled")
+        self.assertIn("vosRecording", m.group(1),
+                      "toolTtl nie blokowana podczas nagrywania")
+        self.assertIn("Dostępne po zakończeniu nagrywania", body,
+                      "tooltip blokady toolTtl")
+
+    def test_settings_btn_w_ui(self):
+        self.assertIn("settingsBtn:", SRC,
+                      "settingsBtn musi byc w structcie ui, aby gate dzialal")
+
+    def test_settings_gate_nagrywanie(self):
+        body = fn_body("updateControlsEnabled")
+        m = re.search(r"ui\.settingsBtn\.disabled = ([^;]+);", body)
+        self.assertIsNotNone(m, "settingsBtn nie jest gate'owany")
+        self.assertIn("vosRecording", m.group(1),
+                      "settingsBtn nie blokowana podczas nagrywania")
+        self.assertIn("Dostępne po zakończeniu nagrywania", body,
+                      "tooltip blokady settingsBtn")
+
+    def test_img_gate_nagrywanie(self):
+        body = fn_body("renderImgGate")
+        self.assertIn("vosRecording", body,
+                      "imgBtn nie gate'owany na nagrywanie")
+        self.assertIn("po zakończeniu nagrywania", body,
+                      "tooltip blokady imgBtn")
+
+    def test_switchto_zachowuje_komunikat(self):
+        body = fn_body("switchTo")
+        self.assertIn("Nagrywanie przerwane", body,
+                      "switchTo czysci status po vosAbort - komunikat o "
+                      "aborcie nigdy nie bylby widoczny")
+
+
 if __name__ == "__main__":
     unittest.main()
