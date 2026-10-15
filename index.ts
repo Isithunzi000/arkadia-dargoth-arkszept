@@ -67,8 +67,8 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "4.0.9";
-const PLUGIN_BUILD_DATE = "07-10-2026";
+const PLUGIN_VERSION = "4.0.10";
+const PLUGIN_BUILD_DATE = "15-10-2026";
 
 const TAG = "arkszept";
 const POPUP_ID = "arkszept";
@@ -6347,12 +6347,19 @@ async function finishVosRecording(): Promise<void> {
         console.error("arkszept vos stop error:", err);
         setStatus("Błąd nagrywania", "error");
         renderVosRecIndicator();
+        // fala 4.0.10/1: micBtn/fileBtn licza stan z vosRecording - bez
+        // odswiezenia klasa "nagrywa" i blokada pliku wisi do bodzca
+        // z zewnatrz (np. toggle szyfrowania)
+        updateControlsEnabled();
         return;
     }
     renderVosRecIndicator();
     const trimmed = trimSilence(res.pcm, res.sampleRate);
     if (trimmed.durationMs < 1) {
         setStatus("Za cicho — nic nie nagrano", "info");
+        // fala 4.0.10/1: j.w. - cisza tez wraca z nagrywania, gate ikonek
+        // musi sie przeliczyc (mic "wylaczony", plik odblokowany)
+        updateControlsEnabled();
         return;
     }
     vosPreview = {
