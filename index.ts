@@ -67,7 +67,7 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "4.0.11";
+const PLUGIN_VERSION = "4.0.12";
 const PLUGIN_BUILD_DATE = "16-10-2026";
 
 const TAG = "arkszept";
@@ -4201,6 +4201,24 @@ function renderMenu(): void {
     if (c) {
         const m = c.machine;
         const paired = m.state === "sparowany" && m.session.active;
+        // 4.0.12 (W28/W26-5): "Ustawienia" na pierwszej pozycji menu rozmowy.
+        // W trybie 1-panel stopka listy (z ⚙) znika, wiec z poziomu rozmowy
+        // nie bylo jak wejsc w ustawienia — 1:1 z www (W22). Gate jak ⚙
+        // w stopce (4.0.11): otwarcie Ustawien abortowaloby nagrywanie,
+        // wiec pozycja nieaktywna do zakonczenia nagrywania.
+        const settingsItem = menuItem(
+            "Ustawienia",
+            vosRecording
+                ? "Ustawienia — dostępne po zakończeniu nagrywania"
+                : "Ustawienia",
+            "",
+            () => {
+                closeMenu();
+                openSettingsView();
+            }
+        );
+        settingsItem.disabled = !!vosRecording;
+        menu.appendChild(settingsItem);
         if (paired) {
             menu.appendChild(
                 menuItem("Zweryfikuj", "Otwiera widok kodu bezpieczeństwa", "", () => {

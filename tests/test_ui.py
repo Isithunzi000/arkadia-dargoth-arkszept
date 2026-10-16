@@ -165,6 +165,26 @@ class TestF7UiFixes(unittest.TestCase):
         self.assertGreaterEqual(self.ts.count("if (ttlMenuOpen)"), 3,
                                 "TTL: brak toggle na drugi klik (ikona/chip)")
 
+    def test_4_0_12_settings_menu_item(self):
+        # Fala 4.0.12 (W28/W26-5): "Ustawienia" na pierwszej pozycji menu
+        # rozmowy — w 1-panelu ⚙ ze stopki listy znika, wiec z poziomu
+        # rozmowy nie bylo jak wejsc w ustawienia (1:1 z www W22).
+        m = re.search(r"function renderMenu\(\): void \{[\s\S]*?\n\}\n", self.ts)
+        self.assertIsNotNone(m, "brak renderMenu")
+        body = m.group(0)
+        i = body.rindex("const c = activeContact();")
+        head = body[i:i + 2600]
+        self.assertIn('"Ustawienia"', head,
+                      "4.0.12: brak pozycji Ustawienia na poczatku menu (w if (c))")
+        self.assertLess(head.index('"Ustawienia"'), head.index('"Zweryfikuj"'),
+                        "4.0.12: Ustawienia musi byc przed Zweryfikuj (pierwsza pozycja)")
+        self.assertLess(head.index('"Ustawienia"'), head.index('"Edytuj kontakt"'),
+                        "4.0.12: Ustawienia musi byc przed Edytuj kontakt")
+        self.assertIn("openSettingsView()", head,
+                      "4.0.12: pozycja Ustawienia musi otwierac openSettingsView()")
+        self.assertIn("settingsItem.disabled = !!vosRecording", head,
+                      "4.0.12: gate nagrywania jak ⚙ w stopce (abort nagrywania)")
+
     def test_f1b_menu_is_overlay(self):
         # F-1b: menu musi byc warstwa nad trescia, zeby nie bylo przycinane
         self.assertIn(".arkszept-menu-host{position:absolute", self.ts,
