@@ -67,7 +67,7 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "4.0.14";
+const PLUGIN_VERSION = "4.0.15";
 const PLUGIN_BUILD_DATE = "18-10-2026";
 
 const TAG = "arkszept";
@@ -7021,14 +7021,27 @@ function renderEmojiPanel(): void {
         grid.appendChild(row);
     }
     panel.appendChild(grid);
-    // W32: kotwica nad przyciskiem emoji, prawa krawedz do przycisku;
-    // liczone od swiezych rectow przy kazdym renderze (autoGrow textarei,
-    // resize okna) - host ma inset:0 w root, wiec rect hosta = rect roota
+    // W32: kotwica nad przyciskiem emoji; liczone od swiezych rectow
+    // przy kazdym renderze (autoGrow textarei, resize okna) - host ma
+    // inset:0 w root, wiec rect hosta = rect roota.
+    // 4.0.15a: pomiar PO doklejeniu panelu - pusty host chowa regula
+    // .arkszept-root>div:empty{display:none} (rect 0x0, kotwica clampowala
+    // do 0 i panel ladowal w rogu zamiast nad przyciskiem; e2e W32)
+    ui.emojiHost.appendChild(panel);
     const hostRect = ui.emojiHost.getBoundingClientRect();
     const btnRect = ui.toolEmoji.getBoundingClientRect();
-    panel.style.right = Math.max(0, hostRect.right - btnRect.right) + "px";
+    // 4.0.15b: kotwica pozioma do LEWEJ krawedzi przycisku z clampem do
+    // hosta - kotwica do prawej wypychala panel 240 px poza waski dokowany
+    // popup (kliki emoji ladowaly poza popup, intercept na #main-container)
+    const panelW = panel.offsetWidth || 240;
+    const maxLeft = Math.max(4, hostRect.width - panelW - 4);
+    const left = Math.min(Math.max(4, btnRect.left - hostRect.left), maxLeft);
+    panel.style.left = left + "px";
+    // 4.0.15c: wysokosc pod suffit - bez clampu szukajka wchodzila pod
+    // gorna krawedz roota (overflow-y:auto ucinal ja bez mozliwosci uzycia)
+    const spaceAbove = btnRect.top - hostRect.top - 8;
+    panel.style.maxHeight = Math.max(96, Math.min(176, spaceAbove)) + "px";
     panel.style.bottom = Math.max(0, hostRect.bottom - btnRect.top + 4) + "px";
-    ui.emojiHost.appendChild(panel);
 }
 
 // ---------------------------------------------------------------------------

@@ -1753,6 +1753,18 @@ class TestW32EmojiOverlay(unittest.TestCase):
                       "W32: kotwica liczona od recta przycisku emoji")
         self.assertIn("panel.style.bottom", body,
                       "W32: panel wyrasta NAD przyciskiem")
+        # 4.0.15b: kotwica pozioma do LEWEJ krawedzi przycisku z clampem
+        # do hosta (kotwica do prawej wypychala panel poza waski popup)
+        self.assertIn("panel.style.left", body,
+                      "W32/4.0.15: kotwica pozioma left, nie right")
+        self.assertIn("maxLeft", body,
+                      "W32/4.0.15: clamp poziomy do szerokosci hosta")
+        # 4.0.15c: clamp wysokosci pod suffit roota (szukajka nie moze
+        # wchodzic pod gorna krawedz przy overflow-y:auto)
+        self.assertIn("panel.style.maxHeight", body,
+                      "W32/4.0.15: clamp wysokosci panelu pod suffit")
+        self.assertNotIn("panel.style.right", body,
+                         "W32/4.0.15: stara kotwica right usunieta")
 
     def test_host_w_root_i_ui(self):
         self.assertIn('emojiHost.className = "arkszept-emoji-host"', self.ts,
@@ -1772,3 +1784,21 @@ class TestW32EmojiOverlay(unittest.TestCase):
         tb = self._func("toggleBearerMenu")
         self.assertIn("emojiOpen = false", tb,
                       "W32: dropdown nosnika zamyka overlay emoji")
+
+    def test_kotwica_liczona_po_doklejeniu_panelu(self):
+        # 4.0.15 (regresja zlapana e2e lista/kompozer W32 na zywym kliencie):
+        # pusty emojiHost chowa regula .arkszept-root>div:empty{display:none},
+        # wiec jego rect przed doklejeniem panelu to same zera - kotwica
+        # liczona PRZED appendChild dostawala hostRect 0x0 i clampowala
+        # right/bottom do 0 (panel w rogu zamiast nad przyciskiem).
+        # Kolejnosc w renderEmojiPanel musi byc: appendChild -> recty.
+        body = self._func("renderEmojiPanel")
+        i_append = body.find("ui.emojiHost.appendChild(panel)")
+        i_rect = body.find("ui.emojiHost.getBoundingClientRect()")
+        self.assertGreaterEqual(i_append, 0, "W32: brak doklejenia panelu")
+        self.assertGreaterEqual(i_rect, 0, "W32: brak pomiaru hosta")
+        self.assertLess(
+            i_append, i_rect,
+            "W32/4.0.15: kotwica MUSI byc liczona PO appendChild - "
+            "pusty host ma display:none (root>div:empty) i rect 0x0",
+        )
