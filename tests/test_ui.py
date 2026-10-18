@@ -1673,3 +1673,35 @@ class TestC1ScrollRestore(unittest.TestCase):
         close = body[body.find("if (helpOpen)"):]
         self.assertIn("applyScrollForActive()", close,
                       "toggle Pomocy (bez kontaktu) zamyka bez przywrocenia scrolla")
+
+
+class TestW32PreviewTtl(unittest.TestCase):
+    """W32 (2026-10-18): luka prywatnosci - podglad ostatniej wiadomosci
+    na liscie kontaktow pokazywal plaintext wpisu z TTL: przychodzaca
+    wiadomosc znikajaca byla czytelna przed kliknieciem dymka (tekst,
+    a takze podpis obrazu TTL, ktory siedzi w text przez imageLabelText),
+    a wlasna kopia TTL nadawcy ladowala w podgladzie do wygasniecia.
+    Wpis z ttlSec musi dac neutralny placeholder niezaleznie od kierunku
+    i stanu revealed - spojnie z placeholderem dymka (F9)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+        i = cls.ts.index("function contactPreview")
+        cls.body = cls.ts[i:i + 700]
+
+    def test_ttl_branch_before_text(self):
+        i_ttl = self.body.find("last.ttlSec")
+        i_txt = self.body.find("last.text.split")
+        self.assertNotEqual(i_ttl, -1,
+                            "W32: contactPreview nie sprawdza ttlSec - "
+                            "podglad zdradza tresc wiadomosci znikajacej")
+        self.assertNotEqual(i_txt, -1,
+                            "W32: contactPreview bez zwrotu tresci")
+        self.assertLess(i_ttl, i_txt,
+                        "W32: galaz TTL musi byc PRZED zwrotem plaintextu")
+
+    def test_placeholder_wording(self):
+        # 1:1 z placeholderem dymka (F9), bez CTA - sama etykieta
+        self.assertIn('"znikająca wiadomość"', self.body,
+                      "W32: placeholder podgladu TTL")

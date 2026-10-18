@@ -67,8 +67,8 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "4.0.12";
-const PLUGIN_BUILD_DATE = "16-10-2026";
+const PLUGIN_VERSION = "4.0.13";
+const PLUGIN_BUILD_DATE = "18-10-2026";
 
 const TAG = "arkszept";
 const POPUP_ID = "arkszept";
@@ -3059,9 +3059,14 @@ function sortedContacts(): Contact[] {
 // podglad ostatniej wiadomosci (dim, 1 linia); "• • •" gdy tresc
 // nieodszyfrowywalna (UI-v3 pkt 3 - defensywnie: historia jest RAM-only,
 // wiec dziś ta galezi nie osiagnie)
+// W32: wpis z TTL nigdy nie zdradza tresci w podgladzie listy -
+// neutralny placeholder niezaleznie od kierunku i stanu revealed
+// (1:1 placeholder dymka F9, bez CTA); zamyka tez podpis obrazu TTL
+// (siedzi w text przez imageLabelText) i wlasna kopie nadawcy
 function contactPreview(c: Contact): string {
     const last = c.history[c.history.length - 1];
     if (!last) return "—";
+    if (last.ttlSec) return "znikająca wiadomość";
     if (!last.text) return "• • •";
     return last.text.split("\n")[0];
 }
