@@ -67,7 +67,7 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "4.0.13";
+const PLUGIN_VERSION = "4.0.14";
 const PLUGIN_BUILD_DATE = "18-10-2026";
 
 const TAG = "arkszept";
@@ -286,6 +286,8 @@ type UiRefs = {
     lineCounter: HTMLElement;
     doBtn: HTMLButtonElement;
     pickerHost: HTMLElement;
+    // W32: overlay pickera emoji (absolutny w root, nie rozpycha layoutu)
+    emojiHost: HTMLElement;
     sendBtn: HTMLButtonElement;
     status: HTMLElement;
 };
@@ -2580,6 +2582,9 @@ const STYLE_CSS =
     // i przy braku miejsca scrolluje wewnetrznie zamiast ucinac pozycje
     // F12: top = padding 7.2 px + pasek 28 px + margines 4 px = 2.45 rem
     ".arkszept-menu-host{position:absolute;top:2.45rem;left:0.45rem;right:0.45rem;bottom:0.3rem;z-index:30;pointer-events:none;}" +
+    // W32: host overlay pickera emoji (wzorzec menu-host) - nad menu (z30),
+    // pod overlayem obrazu (z60); pusty chowa sie regula root>div:empty
+    ".arkszept-emoji-host{position:absolute;inset:0;pointer-events:none;z-index:40;}" +
     // F12: puste hosty (ukryty baner, nieaktywny inline) nie zostawiaja
     // szczelin po gap; zakres: div - textarea tez pasuje do :empty
     ".arkszept-root>div:empty{display:none}" +
@@ -2704,7 +2709,9 @@ const STYLE_CSS =
     ".arkszept-mute-toggle:hover{color:var(--arkszept-text);}" +
     ".arkszept-mute-toggle[aria-pressed='false']{color:var(--arkszept-danger);}" +
     // U7c: emoji picker
-    ".arkszept-emoji-panel{border:1px solid var(--arkszept-surface-2);border-radius:0.4rem;background:var(--arkszept-bg);padding:0.4rem 0.5rem;margin-bottom:0.25rem;display:flex;flex-direction:column;gap:0.3rem;max-height:11rem;overflow-y:auto;}" +
+    // U7c/W32: panel emoji jako overlay (position:absolute, kotwica nad
+    // przyciskiem liczona w renderEmojiPanel) - nie rozpycha layoutu
+    ".arkszept-emoji-panel{position:absolute;pointer-events:auto;width:240px;box-sizing:border-box;border:1px solid var(--arkszept-surface-2);border-radius:0.4rem;background:var(--arkszept-bg);padding:0.4rem 0.5rem;display:flex;flex-direction:column;gap:0.3rem;max-height:11rem;overflow-y:auto;box-shadow:0 4px 16px rgba(0,0,0,0.5);}" +
     ".arkszept-emoji-search{background:var(--arkszept-surface);color:var(--arkszept-text);border:1px solid var(--arkszept-surface-2);border-radius:0.3rem;padding:0.25rem 0.4rem;font-size:12px;}" +
     ".arkszept-emoji-recent{display:flex;gap:0.2rem;flex-wrap:wrap;padding-bottom:0.25rem;border-bottom:1px solid var(--arkszept-surface-2);}" +
     ".arkszept-emoji-head{font-size:10px;color:var(--arkszept-dim);margin-top:0.2rem;}" +
@@ -4083,6 +4090,7 @@ function toggleMenu(): void {
         cancelInline();
         bearerMenuOpen = false; // wzajemnie rozlaczne z przelacznikiem nosnika
         pickerOpen = false; // i z pickerem odbiorcow (U3)
+        emojiOpen = false; // W32: i z overlayem emoji
         renderPicker();
     }
     renderMenu();
@@ -4815,6 +4823,7 @@ function toggleBearerMenu(): void {
         bearerMenuOpen = true;
         menuOpen = false; // wzajemnie rozlaczne z menu trojkropkowym
         pickerOpen = false; // i z pickerem odbiorcow (U3)
+        emojiOpen = false; // W32: i z overlayem emoji
         renderPicker();
         pendingConfirm = null;
     }
@@ -5000,7 +5009,10 @@ function mcAutoSelect(names: string[], emptyNote: string): void {
 function renderPicker(): void {
     if (!ui) return;
     ui.pickerHost.replaceChildren();
-    renderEmojiPanel(); // U7c: panel emoji dzieli host z pickerem Do:
+    // W32: emoji ma wlasny host-overlay; renderPicker czysci go przy
+    // kazdym przerenderowaniu warstw (zamkniecie, przelaczenie, menu)
+    ui.emojiHost.replaceChildren();
+    renderEmojiPanel();
     const c = activeContact();
     if (!pickerOpen || !c) return;
 
@@ -6900,7 +6912,8 @@ function vosAbort(): void {
 
 // ---------------------------------------------------------------------------
 // U7c: emoji picker (czyste UI - wstawia na kursorze, NIGDY nie wysyla;
-// wspoldzieli host z pickerem Do: - wzajemnie rozlaczne)
+// W32: warstwa overlay w emojiHost - wzorzec menu-host; wzajemnie
+// rozlaczna z pickerem Do:, menu i dropdownem nosnika)
 // ---------------------------------------------------------------------------
 
 let emojiOpen = false;
@@ -6968,7 +6981,7 @@ function renderEmojiPanel(): void {
     search.addEventListener("input", () => {
         emojiQuery = search.value;
         renderPicker();
-        const again = ui.pickerHost.querySelector(".arkszept-emoji-search") as HTMLInputElement | null;
+        const again = ui.emojiHost.querySelector(".arkszept-emoji-search") as HTMLInputElement | null;
         if (again) {
             again.focus();
             again.setSelectionRange(again.value.length, again.value.length);
@@ -7008,7 +7021,14 @@ function renderEmojiPanel(): void {
         grid.appendChild(row);
     }
     panel.appendChild(grid);
-    ui.pickerHost.appendChild(panel);
+    // W32: kotwica nad przyciskiem emoji, prawa krawedz do przycisku;
+    // liczone od swiezych rectow przy kazdym renderze (autoGrow textarei,
+    // resize okna) - host ma inset:0 w root, wiec rect hosta = rect roota
+    const hostRect = ui.emojiHost.getBoundingClientRect();
+    const btnRect = ui.toolEmoji.getBoundingClientRect();
+    panel.style.right = Math.max(0, hostRect.right - btnRect.right) + "px";
+    panel.style.bottom = Math.max(0, hostRect.bottom - btnRect.top + 4) + "px";
+    ui.emojiHost.appendChild(panel);
 }
 
 // ---------------------------------------------------------------------------
@@ -7920,6 +7940,10 @@ function buildContent(): HTMLElement {
     metaRow.appendChild(recInd);
     const pickerHost = document.createElement("div");
     pickerHost.className = "arkszept-picker-host";
+    // W32: host overlay pickera emoji - absolutny w root (wzorzec
+    // menu-host); doklejany do root, nie do convPane (layout nietkniety)
+    const emojiHost = document.createElement("div");
+    emojiHost.className = "arkszept-emoji-host";
 
     // Row 5: checkboxy rozmowy (Szyfruj szepty zostaje - pkt 7; Enter
     // wysyla - zachowanie v2). W3a: master Telepatia usuniety calkowicie
@@ -7987,6 +8011,7 @@ function buildContent(): HTMLElement {
     bodyRow.appendChild(listPane);
     bodyRow.appendChild(convPane);
     root.appendChild(bodyRow);
+    root.appendChild(emojiHost);
     // U6b: nasluch binda nagrywania; U8d (poprawka E3 2026-09-22): listener
     // na WINDOW w fazie capture, nie na roocie - klik checkboxa w pickerze
     // powoduje renderPicker() i fokus spada na body, wiec Esc trafial poza
@@ -8054,6 +8079,7 @@ function buildContent(): HTMLElement {
         lineCounter: lineCounter,
         doBtn: doBtn,
         pickerHost: pickerHost,
+        emojiHost: emojiHost,
         sendBtn: sendBtn,
         status: status,
     };

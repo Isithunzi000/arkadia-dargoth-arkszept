@@ -1705,3 +1705,70 @@ class TestW32PreviewTtl(unittest.TestCase):
         # 1:1 z placeholderem dymka (F9), bez CTA - sama etykieta
         self.assertIn('"znikająca wiadomość"', self.body,
                       "W32: placeholder podgladu TTL")
+
+
+class TestW32EmojiOverlay(unittest.TestCase):
+    """W32 (2026-10-18): panel emoji w dg byl INLINE w pickerHost
+    (w przeplywie flex convPane) - rozpychal kompozer i historie
+    w malym oknie. Fix: warstwa overlay jak menu-host - dedykowany
+    host absolutny w root, panel position:absolute kotwiczony nad
+    przyciskiem emoji; zawartosc pickera bez zmian."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def _func(self, name):
+        m = re.search(r"function " + name + r"\([\s\S]*?\n\}\n", self.ts)
+        self.assertIsNotNone(m, f"brak funkcji {name}")
+        return m.group(0)
+
+    def test_overlay_host_css(self):
+        self.assertIn('".arkszept-emoji-host{', self.ts,
+                      "W32: brak CSS hosta overlay emoji")
+        i = self.ts.index('".arkszept-emoji-host{')
+        css = self.ts[i:i + 200]
+        self.assertIn("position:absolute", css, "W32: host emoji absolutny")
+        self.assertIn("pointer-events:none", css,
+                      "W32: host przepuszcza kliki poza panelem")
+        self.assertIn("z-index:40", css,
+                      "W32: host nad menu (z30), pod overlayem obrazu (z60)")
+
+    def test_panel_absolute_css(self):
+        i = self.ts.index('".arkszept-emoji-panel{')
+        css = self.ts[i:i + 400]
+        self.assertIn("position:absolute", css,
+                      "W32: panel emoji poza przeplywem layoutu")
+
+    def test_panel_w_emoji_host_nie_picker_host(self):
+        body = self._func("renderEmojiPanel")
+        self.assertIn("emojiHost", body,
+                      "W32: panel renderuje sie do overlay hosta")
+        self.assertNotIn("pickerHost", body,
+                         "W32: panel NIE dokleja sie do pickerHost (inline)")
+
+    def test_kotwica_nad_przyciskiem(self):
+        body = self._func("renderEmojiPanel")
+        self.assertIn("toolEmoji.getBoundingClientRect()", body,
+                      "W32: kotwica liczona od recta przycisku emoji")
+        self.assertIn("panel.style.bottom", body,
+                      "W32: panel wyrasta NAD przyciskiem")
+
+    def test_host_w_root_i_ui(self):
+        self.assertIn('emojiHost.className = "arkszept-emoji-host"', self.ts,
+                      "W32: host tworzony w buildUi")
+        self.assertIn("root.appendChild(emojiHost)", self.ts,
+                      "W32: host doklejany do root (pusty chowa sie regula "
+                      ".arkszept-root>div:empty)")
+        self.assertIn("emojiHost: emojiHost", self.ts,
+                      "W32: host w obiekcie ui")
+
+    def test_wzajemna_rozlacznosc_warstw(self):
+        # overlay naklada sie wizualnie z menu/dropdownem nosnika -
+        # otwarcie tych warstw musi zamykac emoji (jak picker Do:)
+        tm = self._func("toggleMenu")
+        self.assertIn("emojiOpen = false", tm,
+                      "W32: menu trojkropkowe zamyka overlay emoji")
+        tb = self._func("toggleBearerMenu")
+        self.assertIn("emojiOpen = false", tb,
+                      "W32: dropdown nosnika zamyka overlay emoji")
