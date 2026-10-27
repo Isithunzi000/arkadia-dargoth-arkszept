@@ -689,7 +689,7 @@ function createWebIosAdapter(): IosAdapter {
                 // A3 (1a): WebP w skali szarosci — preferowany filtr CSS
                 // (jeden pass GPU), fallback reczna luma Rec.601 (Safari
                 // bez ctx.filter, stary Chromium)
-                const g3 = scaled.getContext("2d");
+                const g3 = scaled.getContext("2d") as (Omit<CanvasRenderingContext2D, "filter"> & { filter?: string }) | null;
                 if (!g3) throw new Error("brak canvas 2d");
                 if ("filter" in g3) {
                     g3.filter = "grayscale(1)";
@@ -1730,8 +1730,8 @@ async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void>
 
 function colorWhole(line: AnsiAwareBuffer): AnsiAwareBuffer {
     try {
-        if (apiRef && line.length > 0) {
-            line.color([0, line.length], apiRef.colors.fromHex(ORANGE_HEX));
+        if (apiRef && line.text.length > 0) {
+            line.color([0, line.text.length], apiRef.colors.fromHex(ORANGE_HEX));
         }
     } catch {
         // ignore
@@ -5862,12 +5862,14 @@ async function mcDeleteAll(c: Contact, entry: HistoryEntry): Promise<void> {
 
 // C2: po echu DELETE nogi — oznacz noga; jesli wszystkie dostarczone nogi
 // wpisu grupowego oznaczono, wpis znika lokalnie (razem ze statusem).
+// Noga pending nadal moze zostac dostarczona, wiec blokuje usuniecie wpisu;
+// failed nie ma zdalnej kopii do kasowania i nie blokuje sprzatania.
 function mcDelLegDelivered(meta: { hostName?: string; entry?: HistoryEntry; leg?: McLeg }): void {
     if (!meta.leg || !meta.entry) return;
     meta.leg.deleted = true;
     mcAggregate(meta.entry);
     const legs = meta.entry.recipients || [];
-    if (legs.every((l) => l.deleted || l.status !== "delivered")) {
+    if (legs.every((l) => l.deleted || l.status === "failed")) {
         const host = meta.hostName ? contacts.get(meta.hostName) : null;
         if (host) removeEntry(host, meta.entry);
     }
@@ -6971,6 +6973,7 @@ function emojiInsert(ch: string): void {
 
 function renderEmojiPanel(): void {
     if (!ui || !emojiOpen || !activeContact()) return;
+    const current = ui;
     const panel = document.createElement("div");
     panel.className = "arkszept-emoji-panel";
 
@@ -6981,7 +6984,7 @@ function renderEmojiPanel(): void {
     search.addEventListener("input", () => {
         emojiQuery = search.value;
         renderPicker();
-        const again = ui.emojiHost.querySelector(".arkszept-emoji-search") as HTMLInputElement | null;
+        const again = current.emojiHost.querySelector(".arkszept-emoji-search") as HTMLInputElement | null;
         if (again) {
             again.focus();
             again.setSelectionRange(again.value.length, again.value.length);
