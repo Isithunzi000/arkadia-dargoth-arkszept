@@ -53,14 +53,12 @@ import {
     VOICE_HARD_STOP_MS,
     VOICE_HARD_STOP_SOLO_MS,
     cutVoiceCap,
-    downmixToMono,
     planMulticastVariants,
-    resampleTo8k,
     trimSilence,
     voiceTierLines,
 } from "./vos.js";
-import { CODEC2_WASM_B64, OPUS_WASM_B64 } from "./vos_wasm.js";
 import { demuxOpusWebM, muxOpusWebM, packOpusDiet, unpackOpusDiet } from "./webm.js";
+import { createWebVosAdapter } from "./arkszept_audio.js";
 import { EMOJI_SECTIONS } from "./emoji.js";
 
 // ---------------------------------------------------------------------------
@@ -311,6 +309,7 @@ type VosStopResult = { pcm: Int16Array; sampleRate: number; webm: Uint8Array | n
 type VosAdapter = {
     start(): Promise<void>;
     stop(): Promise<VosStopResult>;
+    abort?(): Promise<void>;
     encodeCodec2(pcm: Int16Array, codecId: number): Promise<Uint8Array>;
     decodeCodec2(bits: Uint8Array, codecId: number): Promise<Int16Array>;
     playPcm(pcm: Int16Array, sampleRate: number): Promise<void>;
@@ -331,266 +330,6 @@ function wasmFromB64(b64: string): Uint8Array {
     const out = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
     return out;
-}
-
-function createWebVosAdapter(): VosAdapter {
-    let stream: MediaStream | null = null;
-    let ctx: AudioContext | null = null;
-    let recorder: MediaRecorder | null = null;
-    let pcmChunks: Float32Array[] = [];
-    let webmChunks: Blob[] = [];
-    let processor: ScriptProcessorNode | null = null;
-    let c2Mod: any = null;
-    let opusMod: any = null;
-    let playCtx: AudioContext | null = null;
-
-    async function c2(): Promise<any> {
-        if (!c2Mod) {
-            const mod = await import("./arkszept_codec2.js");
-            c2Mod = await mod.default({ wasmBinary: wasmFromB64(CODEC2_WASM_B64), locateFile: (p: string) => p });
-        }
-        return c2Mod;
-    }
-
-    async function opus(): Promise<any> {
-        if (!opusMod) {
-            const mod = await import("./arkszept_opus.js");
-            opusMod = await mod.default({ wasmBinary: wasmFromB64(OPUS_WASM_B64), locateFile: (p: string) => p });
-        }
-        return opusMod;
-    }
-
-    return {
-        async start() {
-            // spec 16.6 pkt 1a: mono + echokancelaria + noise + AGC
-            stream = await navigator.mediaDevices.getUserMedia({
-                audio: {
-                    channelCount: 1,
-                    echoCancellation: true,
-                    noiseSuppression: true,
-                    autoGainControl: true,
-                },
-            });
-            // Firefox (i starszy Safari): MediaStreamSource podpiety do
-            // AudioContextu o sample-rate innym niz urzadzenie rzuca
-            // NotSupportedError przy connect (brak resamplingu miedzy
-            // rate). Zmierzone e2e na firefox-1495 (PW 1.56, 2026-09-22).
-            // Fallback: tor w natywnym rate urzadzenia — stop() i tak
-            // resampluje do 8 kHz (galeaz sr !== 8000).
-            const setupGraph = (c: AudioContext) => {
-                const src = c.createMediaStreamSource(stream!);
-                // ScriptProcessor: brak osobnego pliku workletu w bundlu blob:
-                pcmChunks = [];
-                processor = c.createScriptProcessor(4096, 1, 1);
-                processor.onaudioprocess = (ev) => {
-                    pcmChunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
-                };
-                src.connect(processor);
-                processor.connect(c.destination);
-            };
-            ctx = new AudioContext({ sampleRate: 8000 });
-            try {
-                setupGraph(ctx);
-            } catch (graphErr) {
-                await ctx.close().catch(() => undefined);
-                ctx = new AudioContext();
-                setupGraph(ctx);
-            }
-            // kandydat Opus rownolegle (wybor po trimie - drabinka)
-            webmChunks = [];
-            if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported("audio/webm;codecs=opus")) {
-                recorder = new MediaRecorder(stream, {
-                    mimeType: "audio/webm;codecs=opus",
-                    audioBitsPerSecond: 6000,
-                });
-                recorder.ondataavailable = (e) => {
-                    if (e.data.size > 0) webmChunks.push(e.data);
-                };
-                recorder.start();
-            }
-        },
-        async stop() {
-            if (recorder && recorder.state !== "inactive") {
-                const done = new Promise<void>((r) => {
-                    recorder!.onstop = () => r();
-                });
-                recorder.stop();
-                await done;
-            }
-            if (processor) processor.disconnect();
-            if (ctx) await ctx.close().catch(() => undefined);
-            if (stream) for (const t of stream.getTracks()) t.stop();
-            const sr = ctx ? ctx.sampleRate : 8000;
-            const total = pcmChunks.reduce((n, c) => n + c.length, 0);
-            const f32 = new Float32Array(total);
-            let off = 0;
-            for (const c of pcmChunks) {
-                f32.set(c, off);
-                off += c.length;
-            }
-            const pcm = new Int16Array(total);
-            for (let i = 0; i < total; i++) {
-                const v = Math.max(-1, Math.min(1, f32[i]));
-                pcm[i] = Math.round(v * 32767);
-            }
-            const webm =
-                webmChunks.length > 0
-                    ? new Uint8Array(await new Blob(webmChunks, { type: "audio/webm" }).arrayBuffer())
-                    : null;
-            stream = null;
-            ctx = null;
-            recorder = null;
-            processor = null;
-            // AudioContext z sampleRate 8000 jest wspierany przez Chromium;
-            // gdy przegladarka zignoruje sampleRate, resampling do 8 kHz:
-            if (sr !== 8000) {
-                const ratio = sr / 8000;
-                const n = Math.floor(pcm.length / ratio);
-                const ds = new Int16Array(n);
-                for (let i = 0; i < n; i++) ds[i] = pcm[Math.floor(i * ratio)];
-                return { pcm: ds, sampleRate: 8000, webm };
-            }
-            return { pcm, sampleRate: 8000, webm };
-        },
-        async encodeCodec2(pcm, codecId) {
-            const M = await c2();
-            const st = M._c2_create(codecId);
-            const spf = M._c2_samples_per_frame(st);
-            const bpf = M._c2_bytes_per_frame(st);
-            const frames = Math.floor(pcm.length / spf);
-            const pcmPtr = M._malloc(spf * 2);
-            const outPtr = M._malloc(bpf);
-            const out = new Uint8Array(frames * bpf);
-            for (let f = 0; f < frames; f++) {
-                M.HEAPU8.set(new Uint8Array(pcm.buffer, pcm.byteOffset + f * spf * 2, spf * 2), pcmPtr);
-                M._c2_encode(st, pcmPtr, outPtr);
-                out.set(M.HEAPU8.slice(outPtr, outPtr + bpf), f * bpf);
-            }
-            M._c2_destroy(st);
-            M._free(pcmPtr);
-            M._free(outPtr);
-            return out;
-        },
-        async decodeCodec2(bits, codecId) {
-            const M = await c2();
-            const st = M._c2_create(codecId);
-            const spf = M._c2_samples_per_frame(st);
-            const bpf = M._c2_bytes_per_frame(st);
-            const frames = Math.floor(bits.length / bpf);
-            const bitsPtr = M._malloc(bpf);
-            const pcmPtr = M._malloc(spf * 2);
-            const pcm = new Int16Array(frames * spf);
-            for (let f = 0; f < frames; f++) {
-                M.HEAPU8.set(bits.subarray(f * bpf, (f + 1) * bpf), bitsPtr);
-                M._c2_decode(st, bitsPtr, pcmPtr);
-                pcm.set(new Int16Array(M.HEAPU8.buffer, pcmPtr, spf), f * spf);
-            }
-            M._c2_destroy(st);
-            M._free(bitsPtr);
-            M._free(pcmPtr);
-            return pcm;
-        },
-        async playPcm(pcm, sampleRate) {
-            if (!playCtx) playCtx = new AudioContext();
-            if (playCtx.state === "suspended") await playCtx.resume();
-            const buf = playCtx.createBuffer(1, pcm.length, sampleRate);
-            const ch = buf.getChannelData(0);
-            for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
-            const srcNode = playCtx.createBufferSource();
-            srcNode.buffer = buf;
-            srcNode.connect(playCtx.destination);
-            await new Promise<void>((r) => {
-                srcNode.onended = () => r();
-                srcNode.start();
-            });
-        },
-        async playWebm(bytes) {
-            if (!playCtx) playCtx = new AudioContext();
-            if (playCtx.state === "suspended") await playCtx.resume();
-            try {
-                const copy = bytes.slice().buffer;
-                const buf = await playCtx.decodeAudioData(copy);
-                const srcNode = playCtx.createBufferSource();
-                srcNode.buffer = buf;
-                srcNode.connect(playCtx.destination);
-                await new Promise<void>((r) => {
-                    srcNode.onended = () => r();
-                    srcNode.start();
-                });
-            } catch {
-                // Safari: brak natywnego WebM/Opus - demux + dekoder WASM
-                // (decyzja 23; pakiety z cap 5760 probek wg README)
-                const M = await opus();
-                const d = demuxOpusWebM(bytes);
-                const dec = M._vos_dec_create();
-                const pktPtr = M._malloc(4000);
-                const outPtr = M._malloc(5760 * 2);
-                const parts: Int16Array[] = [];
-                for (const p of d.packets) {
-                    M.HEAPU8.set(p, pktPtr);
-                    const n = M._vos_dec_decode(dec, pktPtr, p.length, outPtr, 5760);
-                    if (n > 0) parts.push(new Int16Array(M.HEAPU8.buffer, outPtr, n).slice());
-                }
-                M._vos_dec_destroy(dec);
-                M._free(pktPtr);
-                M._free(outPtr);
-                const total = parts.reduce((n, a) => n + a.length, 0);
-                const pcm = new Int16Array(total);
-                let off = 0;
-                for (const a of parts) {
-                    pcm.set(a, off);
-                    off += a.length;
-                }
-                await this.playPcm(pcm, 48000);
-            }
-        },
-        // U4c: dekodowanie pliku przez decodeAudioData (mp3/wav/ogg/flac/
-        // m4a - co strawi przegladarka), downmix mono + resample 8 kHz
-        async decodeAudioFile(bytes) {
-            const tmpCtx = new AudioContext();
-            try {
-                const buf = await tmpCtx.decodeAudioData(bytes.slice().buffer as ArrayBuffer);
-                const ch: Float32Array[] = [];
-                for (let c = 0; c < buf.numberOfChannels; c++) {
-                    ch.push(new Float32Array(buf.getChannelData(c)));
-                }
-                const mono = downmixToMono(ch);
-                return resampleTo8k(mono, buf.sampleRate);
-            } finally {
-                void tmpCtx.close().catch(() => undefined);
-            }
-        },
-        // U4c: kandydat Opus dla pliku czysto z WASM: upsampling 8k->48k,
-        // vos_enc po 960 probek, mux WebM (webm.js) - deterministycznie,
-        // bez MediaRecorder i bez real-time (spike 11 + decyzja 23)
-        async encodeOpusWebm(pcm8k) {
-            const M = await opus();
-            const up = new Int16Array(pcm8k.length * 6);
-            for (let i = 0; i < up.length; i++) up[i] = pcm8k[Math.floor(i / 6)];
-            const enc = M._vos_enc_create();
-            const pcmPtr = M._malloc(960 * 2);
-            const outPtr = M._malloc(4000);
-            const packets: Uint8Array[] = [];
-            for (let o = 0; o + 960 <= up.length; o += 960) {
-                M.HEAPU8.set(new Uint8Array(up.buffer, up.byteOffset + o * 2, 960 * 2), pcmPtr);
-                const len = M._vos_enc_encode(enc, pcmPtr, outPtr, 4000);
-                if (len > 0) packets.push(M.HEAPU8.slice(outPtr, outPtr + len));
-            }
-            M._vos_enc_destroy(enc);
-            M._free(pcmPtr);
-            M._free(outPtr);
-            return muxOpusWebM(packets);
-        },
-        async close() {
-            // F-4b (audyt W8): best-effort teardown przy destroy pluginu;
-            // stop() zwykle zdazy to samo, ale destroy moze przyjsc
-            // w trakcie nagrywania albo po samym odtwarzaniu (playCtx)
-            try { if (recorder && recorder.state !== "inactive") recorder.stop(); } catch { /* ignore */ }
-            if (stream) { for (const t of stream.getTracks()) t.stop(); stream = null; }
-            if (ctx) { await ctx.close().catch(() => undefined); ctx = null; }
-            if (playCtx) { await playCtx.close().catch(() => undefined); playCtx = null; }
-        },
-    };
 }
 
 const vos: VosAdapter =
@@ -2225,7 +1964,7 @@ function onVoiceBindKeyup(ev: KeyboardEvent): void {
     // keyup glownego klawisza bez trzymanego CTRL (puszczenie CTRL przed V)
     // albo gdy puszczono modyfikator, a glowny klawisz nadal byl trzymany.
     if (ev.code === bind.code) {
-        if (vosRecording) void finishVosRecording();
+        if (vosRecording || vosStartPending) void finishVosRecording();
         return;
     }
     if (
@@ -2233,7 +1972,7 @@ function onVoiceBindKeyup(ev: KeyboardEvent): void {
         (bind.alt && (ev.code === "AltLeft" || ev.code === "AltRight")) ||
         (bind.shift && (ev.code === "ShiftLeft" || ev.code === "ShiftRight"))
     ) {
-        if (vosRecording) void finishVosRecording();
+        if (vosRecording || vosStartPending) void finishVosRecording();
     }
 }
 
@@ -6241,6 +5980,9 @@ async function sendMulticast(host: Contact, m: string): Promise<void> {
 // mode v1.8 (V5): "solo" = jeden odbiorca (cap 30 s), "multi" = wielu
 // (cap 10 s); tryb liczony z pickerow Wybrani w chwili startu nagrywania
 let vosRecording: { tickTimer: number; stopTimer: number; startedAt: number; mode: "solo" | "multi" } | null = null;
+let vosStartPending: { generation: number; promise: Promise<void> } | null = null;
+let vosStopPending: { generation: number; promise: Promise<void> } | null = null;
+let vosGeneration = 0;
 // F-4a (audyt W8): id interwalu sweep + URL podgladu obrazu do teardown
 let sweepTimerId: number | null = null;
 let iosPreviewUrl: string | null = null;
@@ -6341,6 +6083,7 @@ function mcVoiceTargets(c: Contact): { targets: Contact[]; skipped: { name: stri
 }
 
 async function startVosRecording(): Promise<void> {
+    if (vosStartPending) return vosStartPending.promise;
     if (!apiRef || !ui || vosRecording || vosPreview) return;
     const c = activeContact();
     if (!c) return;
@@ -6348,92 +6091,127 @@ async function startVosRecording(): Promise<void> {
         setStatus("Wiadomości głosowe wymagają szyfrowania — włącz „Szyfruj szepty”", "error");
         return;
     }
-    try {
-        await vos.start();
-    } catch (err) {
-        console.error("arkszept vos start error:", err);
-        setStatus("Brak dostępu do mikrofonu — sprawdź uprawnienia przeglądarki", "error");
-        return;
-    }
-    // 4.0.11: start zamyka widoki z toggle'ami (⏱/⚙) - gate blokady tych
-    // przyciskow jest bezwzgledny (disabled = !!vosRecording), wiec nie
-    // moga zostac otwarte widoki zamykane tymi samymi przyciskami (ESC/
-    // toggle w trakcie nagrywania bylaby dziura w blokadzie)
-    ttlMenuOpen = false;
-    settingsOpen = false;
-    renderHistory();
-    const startedAt = Date.now();
-    const tickTimer = window.setInterval(() => {
-        if (!ui || !vosRecording) return;
-        const el = ui.root.querySelector(".arkszept-rec-time");
-        if (el) {
-            const s = Math.floor((Date.now() - startedAt) / 1000);
-            el.textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+    const generation = vosGeneration;
+    const operation = (async () => {
+        try {
+            await vos.start();
+        } catch (err) {
+            if (generation !== vosGeneration) return;
+            console.error("arkszept vos start error:", err);
+            setStatus("Brak dostępu do mikrofonu — sprawdź uprawnienia przeglądarki", "error");
+            return;
         }
-    }, 500);
-    // V2/V5 (v1.8): twardy stop per tryb — solo 30 s, multi (wielu
-    // odbiorcow) 10 s — z auto-podgladem
-    const mode: "solo" | "multi" = mcVoiceTargets(c).targets.length >= 2 ? "multi" : "solo";
-    const capMs = mode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
-    const stopTimer = window.setTimeout(() => {
-        void finishVosRecording();
-    }, capMs);
-    vosRecording = { tickTimer, stopTimer, startedAt, mode };
-    renderVosRecIndicator();
-    const maxTxt = mode === "multi" ? "max 10 s — wielu odbiorców" : "max 30 s";
-    setStatus(
-        loadVoicePtt()
-            ? "Nagrywanie… puść klawisz, aby zakończyć (" + maxTxt + ")"
-            : "Nagrywanie… kliknij ponownie 🎤, aby zakończyć (" + maxTxt + ")",
-        "info"
-    );
-    updateControlsEnabled();
+        if (generation !== vosGeneration) return;
+        // 4.0.11: start zamyka widoki z toggle'ami (⏱/⚙) - gate blokady tych
+        // przyciskow jest bezwzgledny (disabled = !!vosRecording), wiec nie
+        // moga zostac otwarte widoki zamykane tymi samymi przyciskami (ESC/
+        // toggle w trakcie nagrywania bylaby dziura w blokadzie)
+        ttlMenuOpen = false;
+        settingsOpen = false;
+        renderHistory();
+        const startedAt = Date.now();
+        const tickTimer = window.setInterval(() => {
+            if (!ui || !vosRecording) return;
+            const el = ui.root.querySelector(".arkszept-rec-time");
+            if (el) {
+                const s = Math.floor((Date.now() - startedAt) / 1000);
+                el.textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+            }
+        }, 500);
+        // V2/V5 (v1.8): twardy stop per tryb — solo 30 s, multi (wielu
+        // odbiorcow) 10 s — z auto-podgladem
+        const mode: "solo" | "multi" = mcVoiceTargets(c).targets.length >= 2 ? "multi" : "solo";
+        const capMs = mode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
+        const stopTimer = window.setTimeout(() => {
+            void finishVosRecording();
+        }, capMs);
+        vosRecording = { tickTimer, stopTimer, startedAt, mode };
+        renderVosRecIndicator();
+        const maxTxt = mode === "multi" ? "max 10 s — wielu odbiorców" : "max 30 s";
+        setStatus(
+            loadVoicePtt()
+                ? "Nagrywanie… puść klawisz, aby zakończyć (" + maxTxt + ")"
+                : "Nagrywanie… kliknij ponownie 🎤, aby zakończyć (" + maxTxt + ")",
+            "info"
+        );
+        updateControlsEnabled();
+    })();
+    const token = { generation, promise: operation };
+    vosStartPending = token;
+    try {
+        await operation;
+    } finally {
+        if (vosStartPending === token) vosStartPending = null;
+    }
 }
 
 async function finishVosRecording(): Promise<void> {
+    if (vosStopPending) return vosStopPending.promise;
+    if (vosStartPending) {
+        vosAbort();
+        return;
+    }
     if (!vosRecording) return;
+    const generation = vosGeneration;
     window.clearInterval(vosRecording.tickTimer);
     window.clearTimeout(vosRecording.stopTimer);
     const recMode = vosRecording.mode; // V5: cap per tryb (przed zerowaniem stanu)
     vosRecording = null;
-    let res: VosStopResult;
-    try {
-        res = await vos.stop();
-    } catch (err) {
-        console.error("arkszept vos stop error:", err);
-        setStatus("Błąd nagrywania", "error");
+    const operation = (async () => {
+        let res: VosStopResult;
+        try {
+            res = await vos.stop();
+        } catch (err) {
+            if (generation !== vosGeneration) {
+                updateControlsEnabled();
+                return;
+            }
+            console.error("arkszept vos stop error:", err);
+            setStatus("Błąd nagrywania", "error");
+            renderVosRecIndicator();
+            // fala 4.0.10/1: micBtn/fileBtn licza stan z vosRecording - bez
+            // odswiezenia klasa "nagrywa" i blokada pliku wisi do bodzca
+            // z zewnatrz (np. toggle szyfrowania)
+            updateControlsEnabled();
+            return;
+        }
+        if (generation !== vosGeneration) {
+            updateControlsEnabled();
+            return;
+        }
         renderVosRecIndicator();
-        // fala 4.0.10/1: micBtn/fileBtn licza stan z vosRecording - bez
-        // odswiezenia klasa "nagrywa" i blokada pliku wisi do bodzca
-        // z zewnatrz (np. toggle szyfrowania)
+        const trimmed = trimSilence(res.pcm, res.sampleRate);
+        if (trimmed.durationMs < 1) {
+            setStatus("Za cicho — nic nie nagrano", "info");
+            // fala 4.0.10/1: j.w. - cisza tez wraca z nagrywania, gate ikonek
+            // musi sie przeliczyc (mic "wylaczony", plik odblokowany)
+            updateControlsEnabled();
+            return;
+        }
+        vosPreview = {
+            pcm: trimmed.pcm,
+            durationMs: Math.min(trimmed.durationMs, recMode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS),
+            diet: dietFromWebm(res.webm),
+            caption: "",
+        };
+        settingsOpen = false;
+        helpOpen = false;
+        ttlMenuOpen = false;
+        sasViewOpen = false;
+        pickerOpen = false;
+        iosAbort(); // K2: podglad VoS wzajemnie rozlaczny z podgladem IoS
+        renderPicker();
+        renderHistory();
+        setStatus("");
         updateControlsEnabled();
-        return;
+    })();
+    const token = { generation, promise: operation };
+    vosStopPending = token;
+    try {
+        await operation;
+    } finally {
+        if (vosStopPending === token) vosStopPending = null;
     }
-    renderVosRecIndicator();
-    const trimmed = trimSilence(res.pcm, res.sampleRate);
-    if (trimmed.durationMs < 1) {
-        setStatus("Za cicho — nic nie nagrano", "info");
-        // fala 4.0.10/1: j.w. - cisza tez wraca z nagrywania, gate ikonek
-        // musi sie przeliczyc (mic "wylaczony", plik odblokowany)
-        updateControlsEnabled();
-        return;
-    }
-    vosPreview = {
-        pcm: trimmed.pcm,
-        durationMs: Math.min(trimmed.durationMs, recMode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS),
-        diet: dietFromWebm(res.webm),
-        caption: "",
-    };
-    settingsOpen = false;
-    helpOpen = false;
-    ttlMenuOpen = false;
-    sasViewOpen = false;
-    pickerOpen = false;
-    iosAbort(); // K2: podglad VoS wzajemnie rozlaczny z podgladem IoS
-    renderPicker();
-    renderHistory();
-    setStatus("");
-    updateControlsEnabled();
 }
 
 function renderVosRecIndicator(): void {
@@ -6893,22 +6671,30 @@ function vosPurgeContact(name: string): void {
 // porzucenie nagrywania/podgladu bez wysylki (przelaczenie rozmowy,
 // otwarcie innego widoku modalnego)
 function vosAbort(): void {
-    if (!vosRecording && !vosPreview) return;
-    // 4.0.11: user musi wiedziec, ze nagranie przepadlo (wczesniej abort
-    // byl bezglossny), a gate ikonek liczy stan z vosRecording - bez
-    // odswiezenia mic wisialby podswietlony, a fileBtn zablokowany
-    const wasRecording = !!vosRecording;
+    if (!vosRecording && !vosPreview && !vosStartPending && !vosStopPending) return;
+    const wasRecording = !!(vosRecording || vosStartPending || vosStopPending);
+    const shouldAbortAdapter = wasRecording;
+    vosGeneration += 1;
+    vosStartPending = null;
+    vosStopPending = null;
     if (vosRecording) {
         window.clearInterval(vosRecording.tickTimer);
         window.clearTimeout(vosRecording.stopTimer);
         vosRecording = null;
-        void vos.stop().catch(() => undefined);
+    }
+    if (shouldAbortAdapter) {
+        try {
+            const pending = vos.abort ? vos.abort() : vos.stop();
+            void pending.catch(() => undefined);
+        } catch {
+            // adapter jest juz zamkniety albo odrzucil przerwanie synchronicznie
+        }
+    }
+    vosPreview = null;
+    if (wasRecording) {
         renderVosRecIndicator();
+        setStatus("Nagrywanie przerwane", "info");
     }
-    if (vosPreview) {
-        vosPreview = null;
-    }
-    if (wasRecording) setStatus("Nagrywanie przerwane", "info");
     updateControlsEnabled();
 }
 
@@ -8410,13 +8196,7 @@ export async function destroy(): Promise<void> {
     window.removeEventListener("keydown", onRootKeydown, true);
     window.removeEventListener("keyup", onVoiceBindKeyup);
     window.removeEventListener("blur", onWindowBlur);
-    if (vosRecording) {
-        window.clearInterval(vosRecording.tickTimer);
-        window.clearTimeout(vosRecording.stopTimer);
-        vosRecording = null;
-        try { await vos.stop(); } catch { /* ignore */ }
-        renderVosRecIndicator();
-    }
+    vosAbort();
     try { await vos.close?.(); } catch { /* ignore */ }
     for (const c of contacts.values()) {
         for (const e of c.history) revokeImageUrl(e);

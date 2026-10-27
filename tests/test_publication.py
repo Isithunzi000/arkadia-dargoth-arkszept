@@ -119,6 +119,7 @@ class TestThirdPartyNotices(unittest.TestCase):
             for name in ("index.ts", "wire.js", "plugin.json",
                          "THIRD-PARTY-NOTICES.md", "emoji.js", "ios.js",
                          "vos.js", "vos_wasm.js", "webm.js",
+                         "arkszept_audio.js", "arkszept_audio_worklet.js",
                          "arkszept_codec2.js", "arkszept_opus.js",
                          "avif_enc.js", "avif_wasm.js"):
                 src_f = ROOT / name
@@ -133,3 +134,7 @@ class TestThirdPartyNotices(unittest.TestCase):
             with zipfile.ZipFile(tmp_root / "dist" / "arkszept.zip") as zf:
                 self.assertIn("THIRD-PARTY-NOTICES.md", zf.namelist(),
                               "ZIP bez THIRD-PARTY-NOTICES.md")
+                self.assertIn("arkszept_audio.js", zf.namelist(),
+                              "ZIP bez produkcyjnego adaptera AudioWorklet")
+                self.assertIn("arkszept_audio_worklet.js", zf.namelist(),
+                              "ZIP bez osadzonego zrodla workleta")

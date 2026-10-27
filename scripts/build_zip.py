@@ -23,6 +23,8 @@ FILES = [
     "avif_enc.js",
     "avif_wasm.js",
     "THIRD-PARTY-NOTICES.md",
+    "arkszept_audio.js",
+    "arkszept_audio_worklet.js",
     "arkszept_codec2.js",
     "arkszept_opus.js",
     "emoji.js",
