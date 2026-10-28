@@ -1,0 +1,117 @@
+name: E2E
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "index.ts"
+      - "arkszept_audio.js"
+      - "arkszept_audio_worklet.js"
+      - "dist/arkszept.zip"
+      - "e2e/**"
+      - "playwright.arkszept.config.ts"
+      - ".github/workflows/e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arkszept-e2e-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  playwright:
+    name: ${{ matrix.project }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: chromium
+            browser: chromium
+          - project: firefox
+            browser: firefox
+          - project: webkit-a
+            browser: webkit
+          - project: webkit-b
+            browser: webkit
+
+    steps:
+      - name: Checkout plugin
+        uses: actions/checkout@v4
+
+      - name: Checkout pinned web client
+        uses: actions/checkout@v4
+        with:
+          repository: Delwing/arkadia-web-client-extension
+          ref: db48e635750a0993dcb304fb17b7f341f8d0a46b
+          path: client
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: yarn
+          cache-dependency-path: client/yarn.lock
+
+      - name: Install client dependencies
+        working-directory: client
+        run: |
+          corepack enable
+          yarn install --frozen-lockfile
+
+      - name: Install ArkSzept E2E harness
+        run: |
+          cp playwright.arkszept.config.ts client/playwright.arkszept.config.ts
+          cp -R e2e/. client/e2e/
+
+      - name: Build web client
+        working-directory: client
+        run: yarn build
+
+      - name: Install browser
+        working-directory: client
+        run: npx playwright install --with-deps "${{ matrix.browser }}"
+
+      - name: Run E2E project
+        working-directory: client
+        env:
+          ARKSZEPT_ZIP_PATH: ${{ github.workspace }}/dist/arkszept.zip
+          ARKSZEPT_SHOTS: ${{ github.workspace }}/e2e-artifacts/${{ matrix.project }}/screenshots
+          ARKSZEPT_AUDIT_DIR: ${{ github.workspace }}/e2e-artifacts/${{ matrix.project }}/audit-results
+        run: |
+          export ARKSZEPT_CHROMIUM="$(node --input-type=module -e "import {chromium} from 'playwright'; console.log(chromium.executablePath())")"
+          mkdir -p "$ARKSZEPT_SHOTS" "$ARKSZEPT_AUDIT_DIR"
+          yarn preview --host 127.0.0.1 --port 4174 --strictPort > preview.log 2>&1 &
+          PREVIEW_PID=$!
+          trap 'kill "$PREVIEW_PID" 2>/dev/null || true' EXIT
+          READY=0
+          for attempt in $(seq 1 120); do
+            if curl -fsS http://127.0.0.1:4174/ >/dev/null; then
+              READY=1
+              break
+            fi
+            if ! kill -0 "$PREVIEW_PID" 2>/dev/null; then
+              cat preview.log
+              exit 1
+            fi
+            sleep 1
+          done
+          if [ "$READY" -ne 1 ]; then
+            cat preview.log
+            exit 1
+          fi
+          npx playwright test -c playwright.arkszept.config.ts --project="${{ matrix.project }}" --workers=1
+
+      - name: Upload E2E artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arkszept-e2e-${{ matrix.project }}
+          path: |
+            e2e-artifacts/${{ matrix.project }}/
+            client/test-results/
+            client/preview.log
+          if-no-files-found: warn
