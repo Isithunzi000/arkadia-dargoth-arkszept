@@ -77,6 +77,13 @@ function compileHarness(vos) {
     spareKeyPair: null,
     mcMode: "current",
     mcPicked: new Set(),
+    mcAutoNote: null,
+    singlePaneView: "conversation",
+    helpOpen: false,
+    sasViewOpen: false,
+    bindCapturing: false,
+    resetTransientOverlays: () => undefined,
+    iosAbort: () => undefined,
     TAG: "test",
   };
   const factory = new Function("deps", `
@@ -87,7 +94,8 @@ function compileHarness(vos) {
       controlEcho, noticedEchoes, sweepTimerId, contacts, iosPreviewUrl,
       iosOverlayUrl, activeContactName, inlineMode, inlineDirty, inlineSubmit,
       inlineGuardAction, lastSentAt, lastSentRef, busy, entropyPool, keygenAsync,
-      spareKeyPair, mcMode, mcPicked, TAG,
+      spareKeyPair, mcMode, mcPicked, mcAutoNote, singlePaneView, helpOpen,
+      sasViewOpen, bindCapturing, resetTransientOverlays, iosAbort, TAG,
     } = deps;
     let vosRecording = null;
     let vosPreview = null;

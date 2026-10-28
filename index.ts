@@ -1980,22 +1980,46 @@ function onRootKeydown(ev: KeyboardEvent): void {
     // window-level (capture): reagujemy tylko gdy popup otwarty - inaczej
     // Esc i bindi naleza do klienta/gry
     if (!ui || !isWindowOpen()) return;
-    // W3e/G2: przytrzymany klawisz generuje powtorzone keydowny; w trybie
-    // przelacznika tluklyby start/stop nagrywania, w PTT restartowaly
-    // start (keyup nieszczelny). Ignorujemy repeat zawsze.
     if (ev.repeat) return;
-    // Esc zamyka warstwy wewnetrzne zamiast calego okna (U8d): klient
-    // Dargoth zamyka niepiety popup na keydown Escape na window i ignoruje
-    // defaultPrevented, wiec obsluga warstwy musi stopowac propagacje.
-    // Kolejnosc = wierzch stosu warstw. Przed obsluga binda nagrywania.
+    // Jeden stos: Escape obsluguje dokladnie najwyzsza warstwe. Dargoth
+    // ignoruje defaultPrevented przy niepietym popupie, dlatego obsluzony
+    // klawisz musi tez zatrzymac propagacje.
     if (ev.code === "Escape" && !bindCapturing) {
-        // B3: warstwy modalne zamyka Esc od najglebszej (kolejnosc =
-        // wierzch stosu). Aborty zamiast suchej flagi: podglady kasuja
-        // nagranie/URL, inline przechodzi kanoniczny cancel (dirty, hosty)
-        // K6: picker odbiorcow renderuje sie NA podgladem
-        // IoS/VoS (do-btn wewnatrz podgladu) — w stosie Esc
-        // musi byc nad nimi, inaczej Esc zabija podglad
-        // (abort nagrania/URL) zamiast pickera (e2e vos6 01).
+        if (typeof iosOverlayUrl !== "undefined" && iosOverlayUrl) {
+            iosCloseOverlay();
+            ev.preventDefault();
+            ev.stopPropagation();
+            return;
+        }
+        if (inlineGuardAction) {
+            removeInlineGuard();
+            ev.preventDefault();
+            ev.stopPropagation();
+            return;
+        }
+        if (typeof reactPickerFor !== "undefined" && reactPickerFor) {
+            reactPickerFor = null;
+            renderHistory();
+            ev.preventDefault();
+            ev.stopPropagation();
+            return;
+        }
+        if (typeof delConfirmEntry !== "undefined" && delConfirmEntry) {
+            delConfirmEntry = null;
+            renderHistory();
+            ev.preventDefault();
+            ev.stopPropagation();
+            return;
+        }
+        if (pendingConfirm) {
+            pendingConfirm = null;
+            renderMenu();
+            ev.preventDefault();
+            ev.stopPropagation();
+            return;
+        }
+        // Picker moze celowo wspolistniec z podgladem IoS/VoS: pierwszy
+        // Escape zamyka picker, dopiero kolejny porzuca podglad.
         if (pickerOpen) {
             pickerOpen = false;
             renderPicker();
@@ -2004,17 +2028,17 @@ function onRootKeydown(ev: KeyboardEvent): void {
             return;
         }
         if (iosPreview) {
-            iosAbort(); // U5: anulowanie wysylki obrazu
+            iosAbort();
             renderHistory();
-            applyScrollForActive(); // 1c
+            applyScrollForActive();
             ev.preventDefault();
             ev.stopPropagation();
             return;
         }
         if (vosPreview) {
-            vosAbort(); // U4b: anulowanie wysylki glosowki
+            vosAbort();
             renderHistory();
-            applyScrollForActive(); // 1c
+            applyScrollForActive();
             ev.preventDefault();
             ev.stopPropagation();
             return;
@@ -2022,7 +2046,7 @@ function onRootKeydown(ev: KeyboardEvent): void {
         if (sasViewOpen) {
             sasViewOpen = false;
             renderHistory();
-            applyScrollForActive(); // 1c
+            applyScrollForActive();
             ev.preventDefault();
             ev.stopPropagation();
             return;
@@ -2030,7 +2054,7 @@ function onRootKeydown(ev: KeyboardEvent): void {
         if (ttlMenuOpen) {
             ttlMenuOpen = false;
             renderHistory();
-            applyScrollForActive(); // 1c
+            applyScrollForActive();
             ev.preventDefault();
             ev.stopPropagation();
             return;
@@ -2038,7 +2062,7 @@ function onRootKeydown(ev: KeyboardEvent): void {
         if (settingsOpen) {
             settingsOpen = false;
             renderHistory();
-            applyScrollForActive(); // 1c
+            applyScrollForActive();
             ev.preventDefault();
             ev.stopPropagation();
             return;
@@ -2046,13 +2070,14 @@ function onRootKeydown(ev: KeyboardEvent): void {
         if (helpOpen) {
             helpOpen = false;
             renderHistory();
-            applyScrollForActive(); // 1c
+            applyScrollForActive();
             ev.preventDefault();
             ev.stopPropagation();
             return;
         }
         if (inlineMode) {
-            cancelInline(); // kanoniczny cancel formularza kontaktu
+            if (inlineDirty) showInlineGuard(() => cancelInline());
+            else cancelInline();
             ev.preventDefault();
             ev.stopPropagation();
             return;
@@ -2077,12 +2102,10 @@ function onRootKeydown(ev: KeyboardEvent): void {
             ev.stopPropagation();
             return;
         }
-        // 1i (B5d): klient zamyka niepiety popup na tym Escape mimo
-        // defaultPrevented — konczymy nagrywanie, zanim okno zniknie
+        // Klient moze zamknac niepiety popup na tym Escape mimo
+        // defaultPrevented — nagranie konczymy przed zniknieciem okna.
         if (vosRecording) void finishVosRecording();
     }
-    // tryb przechwytywania w Ustawieniach: Esc anuluje, modyfikatory same
-    // w sobie ignorowane, kazda inna kombinacja zapisuje bind
     if (bindCapturing) {
         ev.preventDefault();
         ev.stopPropagation();
@@ -2109,13 +2132,14 @@ function onRootKeydown(ev: KeyboardEvent): void {
         ev.altKey !== bind.alt ||
         ev.shiftKey !== bind.shift
     ) return;
-    // klawisz bez modyfikatora w polu tekstowym = pisanie, nie bind
     const plain = !bind.ctrl && !bind.alt && !bind.shift;
     const t = ev.target as HTMLElement | null;
     if (plain && t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT")) return;
+    // Modalny zoom/dialog przejmuje klawiature. Menu i emoji sa niemodalne,
+    // wiec bind pozostaje przy nich dostepny. Keyup PTT ma osobna sciezke i
+    // zawsze moze domknac juz trwajace nagranie.
+    if (iosOverlayUrl || inlineGuardAction || pendingConfirm || reactPickerFor || delConfirmEntry) return;
     ev.preventDefault();
-    // W3e: PTT = keydown startuje (keyup konczy w onVoiceBindKeyup);
-    // przelacznik = kazde nacisniecie zmienia stan
     if (loadVoicePtt()) voiceBindStart();
     else voiceBindToggle();
 }
@@ -3613,6 +3637,10 @@ function renderShield(): void {
 function onShieldClick(): void {
     const c = activeContact();
     if (!c) return;
+    if (inlineMode !== null && inlineDirty && ui) {
+        showInlineGuard(() => onShieldClick());
+        return;
+    }
     // B4: tarcza dziala jak przelacznik — ponowny klik zamyka kody SAS
     if (sasViewOpen) {
         sasViewOpen = false;
@@ -3862,6 +3890,10 @@ function onMenuBtn(): void {
         toggleMenu();
         return;
     }
+    if (inlineMode !== null && inlineDirty && ui) {
+        showInlineGuard(() => onMenuBtn());
+        return;
+    }
     // W3b: bez kontaktu klik otwiera Pomoc od razu (bez menu)
     // 1b: drugi klik zamyka Pomoc (przycisk dziala jako przelacznik)
     if (helpOpen) {
@@ -4073,6 +4105,10 @@ function renderHelpView(): void {
 // toolbarze kompozera + chip TTL w naglowku (gdy wlaczone)
 function openTtlView(): void {
     if (!activeContact()) return;
+    if (inlineMode !== null && inlineDirty && ui) {
+        showInlineGuard(() => openTtlView());
+        return;
+    }
     settingsOpen = false;
     helpOpen = false;
     sasViewOpen = false;
@@ -4460,6 +4496,8 @@ function switchTo(name: string, openConversation = false): void {
     const recAborted = !!vosRecording; // 4.0.11: komunikat o aborcie nizej
     vosAbort();
     iosAbort(); // U5: podglad obrazu tez
+    reactPickerFor = null;
+    iosCloseOverlay();
     emojiOpen = false; // U7c: i panel emoji
     activeContactName = name;
     if (openConversation && !twoPane) singlePaneView = "conversation";
@@ -4991,6 +5029,10 @@ function renderSettingsView(): void {
 
 function openSettingsView(): void {
     if (!ui) return;
+    if (inlineMode !== null && inlineDirty) {
+        showInlineGuard(() => openSettingsView());
+        return;
+    }
     // widoki modalne wzajemnie rozlaczne (jak SAS/Pomoc/TTL)
     sasViewOpen = false;
     helpOpen = false;
@@ -5041,12 +5083,16 @@ function renderEmptyState(): void {
     activeContactName = null;
     singlePaneView = "list"; // U1: bez kontaktow lądujemy na liscie
     settingsOpen = false;
-    bearerMenuOpen = false;
-    // U3: bez kontaktow nie ma odbiorcow - picker i zaznaczenie znikaja
-    pickerOpen = false;
+    helpOpen = false;
+    ttlMenuOpen = false;
+    sasViewOpen = false;
+    cancelInline();
+    resetTransientOverlays();
+    vosAbort();
+    iosAbort();
     mcMode = "current";
     mcPicked = new Set<string>();
-    mcAutoNote = null; // 1d: notka auto-zaznaczenia ginie z pickerem
+    mcAutoNote = null;
     if (!ui) return;
     renderContactList();
     renderConvName();
@@ -7270,6 +7316,35 @@ function iosAbort(): void {
     }
 }
 
+function iosCloseOverlay(): void {
+    if (ui) ui.root.querySelector(".arkszept-img-overlay")?.remove();
+    if (iosOverlayUrl) {
+        try { URL.revokeObjectURL(iosOverlayUrl); } catch { /* jsdom: brak revoke */ }
+        iosOverlayUrl = null;
+    }
+}
+
+// Reopen/destroy zamyka wylacznie transienty. Szkic formularza, historia,
+// kontakty, parowanie i trwale ustawienia nie sa danymi tej funkcji.
+function resetTransientOverlays(): void {
+    menuOpen = false;
+    bearerMenuOpen = false;
+    emojiOpen = false;
+    pickerOpen = false;
+    pendingConfirm = null;
+    reactPickerFor = null;
+    delConfirmEntry = null;
+    removeInlineGuard();
+    iosCloseOverlay();
+    if (ui) {
+        renderMenu();
+        renderPicker();
+        // Brudny formularz zostaje w cache DOM razem z wartosciami pol.
+        // Poza formularzem render przywraca tresc po reakcjach/confirmach.
+        if (inlineMode === null) renderHistory();
+    }
+}
+
 // overlay powiekszenia obrazu (15.6 pkt 2): klik miniaturki otwiera,
 // klik w overlay zamyka
 function iosOpenOverlay(e: HistoryEntry): void {
@@ -7285,11 +7360,7 @@ function iosOpenOverlay(e: HistoryEntry): void {
     img.alt = e.text;
     ov.appendChild(img);
     ov.addEventListener("click", () => {
-        ov.remove();
-        if (iosOverlayUrl) {
-            try { URL.revokeObjectURL(iosOverlayUrl); } catch { /* jsdom: brak revoke */ }
-            iosOverlayUrl = null;
-        }
+        iosCloseOverlay();
     });
     ui.root.appendChild(ov);
 }
@@ -8009,6 +8080,7 @@ function togglePopup(): void {
             popup.close();
         } else {
             void popup.open();
+            resetTransientOverlays();
             // U1: lądowanie w trybie jednopanelowym (nieprzeczytane
             // wygrywaja); bezpieczne tez przy pierwszym otwarciu (ui
             // jeszcze nie istnieje -> renderPaneVisibility odpada)
@@ -8196,7 +8268,15 @@ export async function destroy(): Promise<void> {
     window.removeEventListener("keydown", onRootKeydown, true);
     window.removeEventListener("keyup", onVoiceBindKeyup);
     window.removeEventListener("blur", onWindowBlur);
+    singlePaneView = "list";
+    settingsOpen = false;
+    helpOpen = false;
+    ttlMenuOpen = false;
+    sasViewOpen = false;
+    bindCapturing = false;
+    resetTransientOverlays();
     vosAbort();
+    iosAbort();
     try { await vos.close?.(); } catch { /* ignore */ }
     for (const c of contacts.values()) {
         for (const e of c.history) revokeImageUrl(e);
@@ -8231,4 +8311,5 @@ export async function destroy(): Promise<void> {
     // wisi z zaznaczeniami po kontaktach, ktorych juz nie ma w pamieci
     mcMode = "current";
     mcPicked = new Set<string>();
+    mcAutoNote = null;
 }
