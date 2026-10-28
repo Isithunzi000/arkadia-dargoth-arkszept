@@ -4,7 +4,7 @@ Wersja dokumentu: 1.1 (2026-09-28)
 Status: normatywny — zatwierdzony 2026-09-28 (decyzja ownera: zero
 kompatybilności wstecznej, ratchet twardo obowiązkowy).
 
-**Stan implementacji (2026-10-18, aktualny plugin 4.0.15):** zrealizowane
+**Stan implementacji (2026-10-27, aktualny plugin 4.0.16):** zrealizowane
 i zwolnione — fale W1–W4 zamknięte: rdzeń ratcheta w wire.js (plugin
 3.9.0, rp `a3ee207`), mirror `arkadia-dargoth-testy` + wektory
 ratcheta w Lua (32/32), release v3.9.0, macierz e2e 5/5 (chromium,
@@ -52,6 +52,11 @@ z otwartego pickera odbiorców na podglądzie VoS/IoS zamykał podgląd
 (abort nagrania) zamiast pickera — B3 ustawił podglądy nad pickerem
 w stosie ESC; picker renderuje się na podglądem, więc w stosie musi
 być nad nim (pin TestC1EscStackOrder, e2e vos6.spec.ts webkit-b).
+4.0.16 (2026-10-27, fala AUDIO/UI): pełne `strictNullChecks`, poprawione
+sprzątanie dostarczonych nóg multicastu, AudioWorklet z ACK i kompletny
+cykl życia nagrania; dirty guardy, jednolity stos Escape, outside-click,
+geometria emoji, modalny zoom z fokusem oraz teardown listenerów i
+obserwatorów bez kasowania trwałych danych. Wire/GMCP/LPC bez zmian.
 
 Zmiany v1.1 (2026-09-28, fala A1 — korekty z audytu przyrostowego):
 stan implementacji zaktualizowany po zamknięciu W2–W4; w pkt 6.7.5
