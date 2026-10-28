@@ -1,0 +1,282 @@
+{
+  "schemaVersion": 1,
+  "contractId": "arkszept-dargoth-www-parity-v1",
+  "appliesTo": [
+    "dargoth",
+    "www"
+  ],
+  "principles": {
+    "productBehavior": "identical",
+    "productStrings": "identical-except-declared-host-strings",
+    "visualLanguage": "identical",
+    "architecture": "host-specific",
+    "protocolChangesAllowed": false,
+    "silentDataLossAllowed": false
+  },
+  "byteIdenticalFiles": [
+    {
+      "dargoth": "arkszept_audio_worklet.js",
+      "www": "src/arkadia_arkszept/arkszept_audio_worklet.js"
+    },
+    {
+      "dargoth": "arkszept_codec2.js",
+      "www": "src/arkadia_arkszept/arkszept_codec2.js"
+    },
+    {
+      "dargoth": "arkszept_opus.js",
+      "www": "src/arkadia_arkszept/arkszept_opus.js"
+    },
+    {
+      "dargoth": "emoji.js",
+      "www": "src/arkadia_arkszept/emoji.js"
+    },
+    {
+      "dargoth": "ios.js",
+      "www": "src/arkadia_arkszept/ios.js"
+    },
+    {
+      "dargoth": "vos.js",
+      "www": "src/arkadia_arkszept/vos.js"
+    },
+    {
+      "dargoth": "webm.js",
+      "www": "src/arkadia_arkszept/webm.js"
+    },
+    {
+      "dargoth": "wire.js",
+      "www": "src/arkadia_arkszept/wire.js"
+    }
+  ],
+  "byteIdenticalDocumentation": [
+    "docs/PORT.md",
+    "docs/UI-v2.md",
+    "docs/WIRE-v2.md"
+  ],
+  "allowedArchitectureDifferences": [
+    "www-shadow-dom",
+    "dargoth-persistent-popup",
+    "www-owned-window-drag-resize-geometry",
+    "dargoth-client-owned-window-docking-resize",
+    "www-static-codec-imports",
+    "dargoth-dynamic-codec-imports-and-locate-file",
+    "host-specific-event-attachment",
+    "host-specific-rendering-dom"
+  ],
+  "allowedHostStringGroups": [
+    "www-window-controls",
+    "www-extension-updates",
+    "www-bootloader-diagnostics",
+    "dargoth-client-window-diagnostics"
+  ],
+  "textAndMedia": {
+    "iosBaseCapabilityMask": 2,
+    "iosAvifCapabilityMask": 4,
+    "telepathyMaxLines": 2,
+    "telepathyOvercap": {
+      "sendDisabled": true,
+      "counterState": "error",
+      "tooltip": "Za długie na telepatię — skróć albo przełącz nośnik na szept",
+      "protocolValidationRetained": true
+    },
+    "outgoingText": {
+      "trailingWhitespace": "strip",
+      "clearDraft": "after-accepted-send",
+      "preserveDraftOn": [
+        "ok-false",
+        "exception"
+      ]
+    },
+    "plainOutgoingTelepathy": {
+      "historyBearer": "telepatia",
+      "historyIcon": "telepatia"
+    },
+    "iosCooldown": {
+      "rounding": "ceil-total-seconds-then-split-minutes-seconds",
+      "emptyAtOrBelowZero": true,
+      "vectors": [
+        {
+          "milliseconds": 60001,
+          "expected": "1:01"
+        },
+        {
+          "milliseconds": 60000,
+          "expected": "1:00"
+        },
+        {
+          "milliseconds": 59999,
+          "expected": "1:00"
+        },
+        {
+          "milliseconds": 1000,
+          "expected": "0:01"
+        },
+        {
+          "milliseconds": 999,
+          "expected": "0:01"
+        },
+        {
+          "milliseconds": 0,
+          "expected": ""
+        }
+      ]
+    }
+  },
+  "audioLifecycle": {
+    "pendingStart": {
+      "pttRelease": "abort",
+      "windowBlur": "abort",
+      "escape": "abort",
+      "windowClose": "abort",
+      "createPreview": false,
+      "lateCompletionMayStartRecording": false
+    },
+    "activeRecording": {
+      "windowClose": "finish-to-preview",
+      "repeatedStopSignals": "single-effective-stop"
+    },
+    "windowCloseOrder": [
+      "dirty-guard",
+      "abort-pending-start",
+      "finish-active-recording-to-preview",
+      "preserve-vos-and-ios-previews",
+      "preserve-product-state",
+      "close-transient-layers"
+    ],
+    "preservedAcrossCloseReopen": [
+      "history",
+      "contacts",
+      "pairing",
+      "settings",
+      "drafts",
+      "vos-preview",
+      "ios-preview"
+    ],
+    "adapter": {
+      "publicAbort": true,
+      "publicClose": true,
+      "audioContextFallbackOnlyFor": "NotSupportedError",
+      "lateResultsFromPreviousGeneration": "ignored"
+    },
+    "recordingStart": {
+      "clickAndBindUseSameUiPath": true,
+      "closeViews": [
+        "ttl",
+        "settings",
+        "sas",
+        "help"
+      ]
+    }
+  },
+  "conversationNavigation": {
+    "activeConversationPersistence": "memory-only",
+    "openLandingPriority": [
+      "newest-unread-conversation",
+      "last-active-conversation-in-memory",
+      "first-contact-fallback"
+    ],
+    "emptySinglePanelInitialView": "contact-list",
+    "scrollStorage": "per-contact-in-memory",
+    "historyModalChangesConversationScroll": false,
+    "reopenScroll": "bottom",
+    "contactSwitchScroll": "restore-contact-position",
+    "newMessage": {
+      "whenAtBottom": "stick-to-bottom",
+      "whenReadingHistory": "preserve-position-and-show-new-below"
+    }
+  },
+  "emoji": {
+    "dirtyFormRequiresGuard": true,
+    "closeOnOpen": [
+      "clean-inline-forms",
+      "settings",
+      "help",
+      "ttl",
+      "sas",
+      "contact-picker",
+      "menu",
+      "bearer-menu"
+    ],
+    "afterInsert": [
+      "auto-grow-composer",
+      "update-telepathy-counter",
+      "update-send-enabled",
+      "refresh-picker"
+    ],
+    "localizedTooltipNames": true,
+    "invalidAnchorOrInsufficientSpace": "close",
+    "reanchorOn": [
+      "composer-auto-grow",
+      "window-resize"
+    ],
+    "ariaControls": true
+  },
+  "layers": {
+    "escape": {
+      "strategy": "one-topmost-layer-per-keypress",
+      "audioPendingAndActiveHandledBeforeWindowClose": true,
+      "handledDargothEvent": [
+        "prevent-default",
+        "stop-propagation"
+      ]
+    },
+    "outsideClick": {
+      "preventDefault": false,
+      "stopPropagation": false,
+      "action": "close-transient-layers-without-invoking-action",
+      "dirtyGuard": "close-and-preserve-draft",
+      "contactDeleteConfirmation": "close-and-preserve-contact"
+    },
+    "voiceBindBlockedBy": [
+      "image-zoom",
+      "dirty-guard",
+      "pending-confirmation",
+      "reaction-picker",
+      "message-delete-confirmation",
+      "contact-delete-confirmation"
+    ],
+    "imageZoomAccessibility": {
+      "role": "dialog",
+      "ariaModal": true,
+      "ariaLabel": "Podgląd obrazu",
+      "initialFocus": true,
+      "focusTrap": true,
+      "restoreFocus": true
+    },
+    "dirtyGuardAccessibility": {
+      "role": "alertdialog",
+      "ariaLabel": "Niezapisane zmiany"
+    }
+  },
+  "visualContract": {
+    "avatarColors": [
+      "#d99a4e",
+      "#6fbf73",
+      "#9aa0ab",
+      "#e6e8ec"
+    ],
+    "avatarColorTarget": "letter",
+    "contactHoverToken": "surface-2",
+    "recordingIndicator": {
+      "elements": [
+        "red-dot",
+        "elapsed-time"
+      ],
+      "additionalVisibleLabel": null
+    },
+    "canonicalStrings": {
+      "settingsUnavailableDuringRecording": "Dostępne po zakończeniu nagrywania",
+      "telepathyOvercapTooltip": "Za długie na telepatię — skróć albo przełącz nośnik na szept",
+      "imageZoomAriaLabel": "Podgląd obrazu",
+      "dirtyGuardAriaLabel": "Niezapisane zmiany"
+    },
+    "emojiAppearance": "match-dargoth-size-layout-and-typography"
+  },
+  "completionAudit": {
+    "unclassifiedProductDifferencesAllowed": false,
+    "sharedCoreMustRemainByteIdentical": true,
+    "adapterRequirement": "semantic-equivalence-not-byte-identity",
+    "sensitiveDataAllowed": false,
+    "realCharacterNamesAllowed": false,
+    "profanityAllowed": false
+  }
+}
