@@ -121,6 +121,21 @@
       ]
     }
   },
+  "cooldowns": {
+    "appliesTo": [
+      "vos",
+      "ios"
+    ],
+    "durationMs": 120000,
+    "invalidStoredTimestamp": "zero",
+    "futureStoredTimestamp": "full-duration",
+    "remainingMs": "max-zero-duration-minus-elapsed"
+  },
+  "controls": {
+    "ttl": {
+      "disabledDuringBusy": false
+    }
+  },
   "audioLifecycle": {
     "pendingStart": {
       "pttRelease": "abort",
