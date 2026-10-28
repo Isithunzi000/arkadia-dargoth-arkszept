@@ -10,8 +10,13 @@ on:
       - "dist/arkszept.zip"
       - "e2e/**"
       - "playwright.arkszept.config.ts"
-      - ".github/workflows/e2e.yml"
   workflow_dispatch:
+    inputs:
+      project:
+        description: "Projekt E2E do uruchomienia"
+        type: choice
+        default: all
+        options: [all, chromium, firefox, webkit-a, webkit-b]
 
 permissions:
   contents: read
@@ -25,6 +30,7 @@ jobs:
     name: ${{ matrix.project }}
     runs-on: ubuntu-24.04
     timeout-minutes: 360
+    if: github.event_name != 'workflow_dispatch' || inputs.project == 'all' || inputs.project == matrix.project
     strategy:
       fail-fast: false
       matrix:
@@ -75,6 +81,28 @@ jobs:
         working-directory: client
         run: npx playwright install --with-deps "${{ matrix.browser }}"
 
+      - name: Start PulseAudio for Firefox
+        if: matrix.project == 'firefox'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pulseaudio
+          PULSE_RUNTIME="$RUNNER_TEMP/pulse-runtime"
+          mkdir -p "$PULSE_RUNTIME"
+          chmod 700 "$PULSE_RUNTIME"
+          export XDG_RUNTIME_DIR="$PULSE_RUNTIME"
+          export PULSE_SERVER="unix:$PULSE_RUNTIME/pulse/native"
+          echo "XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR" >> "$GITHUB_ENV"
+          echo "PULSE_SERVER=$PULSE_SERVER" >> "$GITHUB_ENV"
+          nohup pulseaudio --daemonize=no --exit-idle-time=-1 --load="module-null-sink sink_name=dummy" > "$RUNNER_TEMP/pulseaudio.log" 2>&1 &
+          for attempt in $(seq 1 30); do
+            if [ -S "$PULSE_RUNTIME/pulse/native" ]; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/pulseaudio.log"
+          exit 1
+
       - name: Run E2E project
         working-directory: client
         env:
@@ -114,4 +142,5 @@ jobs:
             e2e-artifacts/${{ matrix.project }}/
             client/test-results/
             client/preview.log
+            ${{ runner.temp }}/pulseaudio.log
           if-no-files-found: warn
