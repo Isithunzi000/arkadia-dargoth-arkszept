@@ -2115,7 +2115,11 @@ function onRootKeydown(ev: KeyboardEvent): void {
         }
         // Klient moze zamknac niepiety popup na tym Escape mimo
         // defaultPrevented — nagranie konczymy przed zniknieciem okna.
-        if (vosRecording) void finishVosRecording();
+        if (vosRecording || vosStartPending || vosStopPending) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            void finishVosRecording();
+        }
     }
     if (bindCapturing) {
         ev.preventDefault();
@@ -6095,7 +6099,7 @@ let iosOverlayUrl: string | null = null;
 let iosOverlayReturnFocus: HTMLElement | null = null;
 // bezpiecznik blur (alt-tab nie dostarcza keyupu) — named, zdejmowalny
 function onWindowBlur(): void {
-    if (vosRecording) void finishVosRecording();
+    if (vosRecording || vosStartPending || vosStopPending) void finishVosRecording();
 }
 
 // F-4c (audyt W8): URL obrazu pamietany na wpisie (jeden na wpis zamiast
@@ -6211,6 +6215,8 @@ async function startVosRecording(): Promise<void> {
         // toggle w trakcie nagrywania bylaby dziura w blokadzie)
         ttlMenuOpen = false;
         settingsOpen = false;
+        sasViewOpen = false;
+        helpOpen = false;
         renderHistory();
         const startedAt = Date.now();
         const tickTimer = window.setInterval(() => {
@@ -8172,13 +8178,13 @@ function togglePopup(): void {
                     // 1i (B5d): zamkniecie okna w trakcie nagrywania je
                     // konczy (persistent popup zyje dalej — po reopen
                     // wskaznik nagrywania ma byc martwy)
-                    if (vosRecording) void finishVosRecording();
+                    if (vosRecording || vosStartPending || vosStopPending) void finishVosRecording();
                     if (popup) popup.close();
                 });
                 return;
             }
             // 1i (B5d): jak wyzej — prosta sciezka zamkniecia
-            if (vosRecording) void finishVosRecording();
+            if (vosRecording || vosStartPending || vosStopPending) void finishVosRecording();
             popup.close();
         } else {
             void popup.open();

@@ -24,6 +24,7 @@ function functionSource(name, nextName) {
 function compileUi(vos) {
   const snippet = [
     functionSource("onVoiceBindKeyup", "onRootKeydown"),
+    functionSource("onWindowBlur", "imageUrlFor"),
     functionSource("startVosRecording", "finishVosRecording"),
     functionSource("finishVosRecording", "renderVosRecIndicator"),
     functionSource("vosAbort", "loadEmojiRecent"),
@@ -33,7 +34,8 @@ function compileUi(vos) {
     .replace('const mode: "solo" | "multi" =', "const mode =")
     .replace("let res: VosStopResult;", "let res;")
     .replace("function vosAbort(): void", "function vosAbort()")
-    .replace("function onVoiceBindKeyup(ev: KeyboardEvent): void", "function onVoiceBindKeyup(ev)");
+    .replace("function onVoiceBindKeyup(ev: KeyboardEvent): void", "function onVoiceBindKeyup(ev)")
+    .replace("function onWindowBlur(): void", "function onWindowBlur()");
   const statuses = [];
   const contact = { encryptOut: true };
   const deps = {
@@ -81,8 +83,12 @@ function compileUi(vos) {
     const iosAbort = () => undefined;
     ${snippet}
     return {
-      onVoiceBindKeyup, startVosRecording, finishVosRecording, vosAbort, statuses,
-      state: () => ({ vosRecording, vosPreview, vosStartPending, vosStopPending, vosGeneration }),
+      onVoiceBindKeyup, onWindowBlur, startVosRecording, finishVosRecording, vosAbort, statuses,
+      openViews: () => { ttlMenuOpen = true; settingsOpen = true; sasViewOpen = true; helpOpen = true; },
+      state: () => ({
+        vosRecording, vosPreview, vosStartPending, vosStopPending, vosGeneration,
+        ttlMenuOpen, settingsOpen, sasViewOpen, helpOpen,
+      }),
     };
   `);
   return factory(deps);
@@ -217,4 +223,36 @@ test("UI audio PTT: keyup podczas oczekujacego startu przerywa bez stop", async 
   assert.equal(aborts, 1);
   assert.equal(stops, 0);
   assert.equal(h.state().vosRecording, null);
+});
+
+
+test("UI audio: blur podczas oczekujacego startu przerywa bez stop i bez poznego nagrania", async () => {
+  const gate = deferred();
+  let aborts = 0;
+  let stops = 0;
+  const h = compileUi({
+    start: () => gate.promise,
+    stop: async () => { stops += 1; return voiceResult(); },
+    abort: async () => { aborts += 1; },
+  });
+  const starting = h.startVosRecording();
+  h.onWindowBlur();
+  gate.resolve();
+  await starting;
+  assert.equal(aborts, 1);
+  assert.equal(stops, 0);
+  assert.equal(h.state().vosRecording, null);
+  assert.equal(h.state().vosPreview, null);
+});
+
+test("UI audio: start zamyka TTL, ustawienia, SAS i pomoc", async () => {
+  const h = compileUi({ start: async () => undefined });
+  h.openViews();
+  await h.startVosRecording();
+  const state = h.state();
+  assert.equal(state.ttlMenuOpen, false);
+  assert.equal(state.settingsOpen, false);
+  assert.equal(state.sasViewOpen, false);
+  assert.equal(state.helpOpen, false);
+  h.vosAbort();
 });

@@ -9,14 +9,18 @@ assert.ok(start >= 0 && end > start);
 const togglePopup = source.slice(start, end + 3)
   .replace("function togglePopup(): void", "function togglePopup()");
 
-function compile({ stale = false, dirty = false } = {}) {
+function compile({ stale = false, dirty = false, pending = false, recording = false, preview = false } = {}) {
   const calls = { open: 0, close: 0, finish: 0, guard: 0, cancel: 0, reset: 0, landing: 0, scroll: 0 };
   const factory = new Function("deps", `
-    const { calls, stale, dirty } = deps;
+    const { calls, stale, dirty, pending, recording, preview } = deps;
     let popup = { isOpen: false, open() { calls.open += 1; this.isOpen = true; }, close() { calls.close += 1; this.isOpen = false; } };
     let inlineMode = dirty ? "edit" : null;
     let inlineDirty = dirty;
-    let vosRecording = null;
+    let vosRecording = recording ? {} : null;
+    let vosStartPending = pending ? {} : null;
+    let vosStopPending = null;
+    let vosPreview = preview ? { caption: "szkic" } : null;
+    let iosPreview = preview ? { caption: "obraz" } : null;
     let iosOverlayUrl = stale ? "blob:zoom" : null;
     let reactPickerFor = stale ? {} : null;
     let delConfirmEntry = stale ? {} : null;
@@ -38,16 +42,21 @@ function compile({ stale = false, dirty = false } = {}) {
     };
     const showInlineGuard = () => { calls.guard += 1; };
     const cancelInline = () => { calls.cancel += 1; inlineMode = null; inlineDirty = false; };
-    const finishVosRecording = () => { calls.finish += 1; };
+    const finishVosRecording = () => {
+      calls.finish += 1;
+      vosStartPending = null;
+      if (vosRecording) { vosRecording = null; vosPreview = { caption: "" }; }
+    };
     const applyOpenLanding = () => { calls.landing += 1; };
     const scheduleInitialScroll = () => { calls.scroll += 1; };
     ${togglePopup}
     return { calls, popup, togglePopup, state: () => ({
       inlineMode, inlineDirty, iosOverlayUrl, reactPickerFor, delConfirmEntry,
       pendingConfirm, inlineGuardAction, menuOpen, bearerMenuOpen, emojiOpen,
+      vosRecording, vosStartPending, vosPreview, iosPreview,
     }) };
   `);
-  return factory({ calls, stale, dirty });
+  return factory({ calls, stale, dirty, pending, recording, preview });
 }
 
 test("UI1 reopen sprzata osierocone warstwy, nie kasujac brudnego formularza", () => {
@@ -93,4 +102,35 @@ test("UI1 zamkniecie czystego formularza zamyka popup", () => {
   h.togglePopup();
   assert.equal(h.calls.close, 1);
   assert.equal(h.calls.guard, 0);
+});
+
+
+test("UI audio: zamkniecie podczas pending start przechodzi przez abort bez podgladu", () => {
+  const h = compile({ pending: true });
+  h.popup.isOpen = true;
+  h.togglePopup();
+  assert.equal(h.calls.finish, 1);
+  assert.equal(h.calls.close, 1);
+  assert.equal(h.state().vosStartPending, null);
+  assert.equal(h.state().vosPreview, null);
+});
+
+test("UI audio: zamkniecie aktywnego nagrania konczy do podgladu, reopen go zachowuje", () => {
+  const h = compile({ recording: true });
+  h.popup.isOpen = true;
+  h.togglePopup();
+  assert.equal(h.calls.finish, 1);
+  assert.ok(h.state().vosPreview);
+  h.togglePopup();
+  assert.ok(h.state().vosPreview);
+});
+
+test("UI audio: close/reopen zachowuje istniejace podglady VoS i IoS", () => {
+  const h = compile({ preview: true });
+  h.popup.isOpen = true;
+  h.togglePopup();
+  h.togglePopup();
+  assert.equal(h.calls.finish, 0);
+  assert.ok(h.state().vosPreview);
+  assert.ok(h.state().iosPreview);
 });

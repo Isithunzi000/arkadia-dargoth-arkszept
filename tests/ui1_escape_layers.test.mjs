@@ -12,7 +12,7 @@ const onRoot = source.slice(start, end + 3)
   .replace('const overlay = ui.root.querySelector(".arkszept-img-overlay") as HTMLElement | null;', 'const overlay = ui.root.querySelector(".arkszept-img-overlay");');
 
 function compile(layer) {
-  const calls = { zoomClose: 0, guardClose: 0, history: 0, picker: 0, menu: 0, closeMenu: 0 };
+  const calls = { zoomClose: 0, guardClose: 0, history: 0, picker: 0, menu: 0, closeMenu: 0, finish: 0 };
   const factory = new Function("deps", `
     const { calls, layer } = deps;
     let ui = {};
@@ -35,6 +35,8 @@ function compile(layer) {
     let delConfirmEntry = layer === "delete" ? {} : null;
     let iosOverlayUrl = layer === "zoom" ? "blob:zoom" : null;
     let vosRecording = null;
+    let vosStartPending = layer === "pendingStart" ? {} : null;
+    let vosStopPending = null;
     const isWindowOpen = () => true;
     const loadVoiceBind = () => null;
     const loadVoicePtt = () => false;
@@ -48,7 +50,7 @@ function compile(layer) {
     const removeInlineGuard = () => { calls.guardClose += 1; inlineGuardAction = null; };
     const cancelInline = () => { inlineMode = null; inlineDirty = false; inlineGuardAction = null; };
     const closeMenu = () => { calls.closeMenu += 1; menuOpen = false; pendingConfirm = null; };
-    const finishVosRecording = () => undefined;
+    const finishVosRecording = () => { calls.finish += 1; vosStartPending = null; };
     const startVosRecording = () => undefined;
     ${onRoot}
     return {
@@ -143,3 +145,10 @@ for (const [layer, flag, call] of [
     assert.ok(h.calls[call] > 0);
   });
 }
+
+
+test("UI audio: koncowy Escape anuluje oczekujacy start", () => {
+  const h = compile("pendingStart");
+  handled(h);
+  assert.equal(h.calls.finish, 1);
+});

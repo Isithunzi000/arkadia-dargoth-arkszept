@@ -1431,7 +1431,7 @@ class TestB3EscapeLayers(unittest.TestCase):
     def _escape_block(self):
         m = re.search(
             r'if \(ev\.code === "Escape" && !bindCapturing\) \{([\s\S]*?)'
-            r'if \(vosRecording\) void finishVosRecording\(\);', self.ts)
+            r'if \([^\n]*vosRecording[^\n]*\) void finishVosRecording\(\);', self.ts)
         self.assertIsNotNone(m, "blok Escape w onRootKeydown")
         return m.group(1)
 
@@ -1601,7 +1601,9 @@ class TestC1EscStackOrder(unittest.TestCase):
     def setUpClass(cls):
         cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
         i = cls.ts.index('if (ev.code === "Escape" && !bindCapturing)')
-        j = cls.ts.index('if (vosRecording) void finishVosRecording();', i)
+        m = re.search(r'if \([^\n]*vosRecording[^\n]*\) void finishVosRecording\(\);', cls.ts[i:])
+        assert m is not None, "brak koncowego finish w stosie Escape"
+        j = i + m.start()
         cls.block = cls.ts[i:j]
 
     def test_picker_above_ios_preview(self):
@@ -1631,7 +1633,7 @@ class TestC1ScrollRestore(unittest.TestCase):
     def _escape_block(self):
         m = re.search(
             r'if \(ev\.code === "Escape" && !bindCapturing\) \{([\s\S]*?)'
-            r'if \(vosRecording\) void finishVosRecording\(\);',
+            r'if \([^\n]*vosRecording[^\n]*\) void finishVosRecording\(\);',
             self.ts)
         self.assertIsNotNone(m, "blok Escape w onRootKeydown")
         return m.group(1)
