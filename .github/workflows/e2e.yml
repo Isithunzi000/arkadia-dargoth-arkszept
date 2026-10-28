@@ -26,23 +26,38 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  select:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+    steps:
+      - id: select
+        env:
+          SELECTED: ${{ inputs.project || 'all' }}
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const all = [
+            {project: 'chromium', browser: 'chromium'},
+            {project: 'firefox', browser: 'firefox'},
+            {project: 'webkit-a', browser: 'webkit'},
+            {project: 'webkit-b', browser: 'webkit'},
+          ];
+          const selected = process.env.SELECTED;
+          const matrix = selected === 'all' ? all : all.filter((item) => item.project === selected);
+          if (matrix.length === 0) throw new Error(`Unknown E2E project: ${selected}`);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify(matrix)}\n`);
+          NODE
+
   playwright:
     name: ${{ matrix.project }}
+    needs: select
     runs-on: ubuntu-24.04
     timeout-minutes: 360
-    if: github.event_name != 'workflow_dispatch' || inputs.project == 'all' || inputs.project == matrix.project
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - project: chromium
-            browser: chromium
-          - project: firefox
-            browser: firefox
-          - project: webkit-a
-            browser: webkit
-          - project: webkit-b
-            browser: webkit
+        include: ${{ fromJSON(needs.select.outputs.matrix) }}
 
     steps:
       - name: Checkout plugin
