@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-const source = readFileSync(process.env.ARKSZEPT_INDEX || new URL("../audio-work/index.ts", import.meta.url), "utf8");
+const source = readFileSync(process.env.ARKSZEPT_INDEX || new URL("../index.ts", import.meta.url), "utf8");
 const start = source.indexOf("function onRootKeydown(");
 const end = source.indexOf("\n}\n", start);
 assert.ok(start >= 0 && end > start);

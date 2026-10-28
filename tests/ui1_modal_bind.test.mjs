@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-const source = readFileSync(process.env.ARKSZEPT_INDEX || new URL("../audio-work/index.ts", import.meta.url), "utf8");
+const source = readFileSync(process.env.ARKSZEPT_INDEX || new URL("../index.ts", import.meta.url), "utf8");
 function extract(name, signature, replacement) {
   const start = source.indexOf(`function ${name}(`);
   const end = source.indexOf("\n}\n", start);
