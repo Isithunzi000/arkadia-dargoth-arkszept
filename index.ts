@@ -5757,7 +5757,7 @@ async function sendText(): Promise<void> {
             setStatus("Błąd wysyłki", "error");
             return;
         }
-        const plainEntry: HistoryEntry = { ts: Date.now(), dir: "out", text: m, plain: true };
+        const plainEntry: HistoryEntry = { ts: Date.now(), dir: "out", text: m, plain: true, bearer: bearer };
         pushCapped(c.history, plainEntry, HISTORY_CAP);
         noteSent(c.name, plainEntry);
         c.unseenCount = 0;
@@ -7062,7 +7062,7 @@ function renderImgGate(): void {
     // odliczanie na ikonie (UI-v3 pkt 7): "1:47" przy aktywnym cooldownie
     const cd = btn.querySelector(".arkszept-img-cd");
     if (cd) cd.textContent = left > 0
-        ? Math.floor(left / 60000) + ":" + String(Math.ceil(left / 1000) % 60).padStart(2, "0")
+        ? Math.floor(Math.ceil(left / 1000) / 60) + ":" + String(Math.ceil(left / 1000) % 60).padStart(2, "0")
         : "";
     if (left > 0 && iosCooldownTimer === null) {
         iosCooldownTimer = window.setInterval(() => {
