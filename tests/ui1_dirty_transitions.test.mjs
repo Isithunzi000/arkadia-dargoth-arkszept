@@ -14,7 +14,8 @@ function fn(name) {
   return source.slice(start, end + 3)
     .replace(`function ${name}(): void`, `function ${name}()`)
     .replace(`function ${name}(ev: KeyboardEvent): void`, `function ${name}(ev)`)
-    .replace("const t = ev.target as HTMLElement | null;", "const t = ev.target;");
+    .replace("const t = ev.target as HTMLElement | null;", "const t = ev.target;")
+    .replace('const overlay = ui.root.querySelector(".arkszept-img-overlay") as HTMLElement | null;', 'const overlay = ui.root.querySelector(".arkszept-img-overlay");');
 }
 
 function compile({ twoPane = false, hasContact = true, dirty = true } = {}) {

@@ -46,8 +46,10 @@ class TestTypecheckGuards(unittest.TestCase):
         callback = body.split('search.addEventListener("input", () => {', 1)[1].split("    });", 1)[0]
         self.assertNotRegex(callback, r"\bui\.emojiHost\b")
         self.assertIn("ui.emojiHost.appendChild(panel);", body)
-        self.assertIn("const hostRect = ui.emojiHost.getBoundingClientRect();", body)
-        self.assertIn("const btnRect = ui.toolEmoji.getBoundingClientRect();", body)
+        self.assertIn("positionEmojiPanel();", body)
+        position = fn_body("positionEmojiPanel")
+        self.assertIn("const hostRect = ui.emojiHost.getBoundingClientRect();", position)
+        self.assertIn("const btnRect = ui.toolEmoji.getBoundingClientRect();", position)
 
     def test_zrodlo_nie_ma_tsc_nocheck(self):
         self.assertNotIn("@ts-nocheck", SRC)

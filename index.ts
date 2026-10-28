@@ -474,6 +474,7 @@ let aliasId: string | null = null;
 let twoPane = true; // domyslnie desktop; RO przestawi przy pierwszym pomiarze
 let singlePaneView: "list" | "conversation" = "list";
 let listSearch = "";
+let rootResizeObserver: ResizeObserver | null = null;
 
 const contacts = new Map<string, Contact>();
 // skladanie fragmentow - czysta maszyna stanu z wire.js; onComplete dopiety nizej
@@ -1976,11 +1977,21 @@ function onVoiceBindKeyup(ev: KeyboardEvent): void {
     }
 }
 
+
 function onRootKeydown(ev: KeyboardEvent): void {
     // window-level (capture): reagujemy tylko gdy popup otwarty - inaczej
     // Esc i bindi naleza do klienta/gry
     if (!ui || !isWindowOpen()) return;
     if (ev.repeat) return;
+    if (ev.code === "Tab" && iosOverlayUrl) {
+        const overlay = ui.root.querySelector(".arkszept-img-overlay") as HTMLElement | null;
+        if (overlay) {
+            overlay.focus();
+            ev.preventDefault();
+            ev.stopPropagation();
+            return;
+        }
+    }
     // Jeden stos: Escape obsluguje dokladnie najwyzsza warstwe. Dargoth
     // ignoruje defaultPrevented przy niepietym popupie, dlatego obsluzony
     // klawisz musi tez zatrzymac propagacje.
@@ -2142,6 +2153,42 @@ function onRootKeydown(ev: KeyboardEvent): void {
     ev.preventDefault();
     if (loadVoicePtt()) voiceBindStart();
     else voiceBindToggle();
+}
+
+function onOutsideClick(ev: MouseEvent): void {
+    if (!ui || !isWindowOpen()) return;
+    const target: any = ev.target;
+    if (!target) return;
+    if (iosOverlayUrl && !target.closest(".arkszept-img-overlay")) iosCloseOverlay();
+    if (inlineGuardAction && !target.closest(".arkszept-inline-guard")) removeInlineGuard();
+    if (reactPickerFor && !target.closest(".arkszept-react-row")) {
+        reactPickerFor = null;
+        renderHistory();
+    }
+    if (delConfirmEntry && !target.closest(".arkszept-msg-confirm")) {
+        delConfirmEntry = null;
+        renderHistory();
+    }
+    if (pendingConfirm && !ui.menuHost.contains(target)) {
+        pendingConfirm = null;
+        renderMenu();
+    }
+    if (menuOpen && !ui.menuHost.contains(target) && !ui.menuBtn.contains(target)) {
+        menuOpen = false;
+        renderMenu();
+    }
+    if (bearerMenuOpen && !ui.menuHost.contains(target) && !ui.bearerChip.contains(target)) {
+        bearerMenuOpen = false;
+        renderMenu();
+    }
+    if (emojiOpen && !ui.emojiHost.contains(target) && !ui.toolEmoji.contains(target)) {
+        emojiOpen = false;
+        renderPicker();
+    }
+    if (pickerOpen && !ui.pickerHost.contains(target) && !ui.doBtn.contains(target)) {
+        pickerOpen = false;
+        renderPicker();
+    }
 }
 
 function loadVoiceAutoplay(): boolean {
@@ -2338,7 +2385,7 @@ const STYLE_CSS =
     // scrollowac (fallback), zamiast pozwalac krawedzi okna ciac zawartosc;
     // mniejszy gap obniza próg wejscia w scroll
     // F12: budzet pikseli - gap 0.25/padding 0.45 rem oddaja ~12 px historii
-    ".arkszept-root{" + ARKSZEPT_CSS_VARS + "position:relative;display:flex;flex-direction:column;gap:0.25rem;flex:1 1 auto;min-height:0;min-width:0;box-sizing:border-box;padding:0.45rem;overflow-y:auto;background-color:var(--arkszept-bg);color:var(--arkszept-text);}" +
+    ".arkszept-root{" + ARKSZEPT_CSS_VARS + "position:relative;display:flex;flex-direction:column;gap:0.25rem;flex:1 1 auto;min-height:0;min-width:0;box-sizing:border-box;padding:0.45rem;background-color:var(--arkszept-bg);color:var(--arkszept-text);}" +
     // F-1b: menu jako nakladka pod paskiem kontaktu (dropdown), nie wiersz
     // w ukladzie — przy domyslnej wysokosci okna (288 px) wersja w-flow
     // ucinala "Usun parowanie" i chowala "Pomoc"; nakladka kryje historie
@@ -2352,6 +2399,8 @@ const STYLE_CSS =
     // szczelin po gap; zakres: div - textarea tez pasuje do :empty
     ".arkszept-root>div:empty{display:none}" +
     ".arkszept-root>*{flex:0 0 auto;}" +
+    ".arkszept-scroll-content{display:flex;flex-direction:column;gap:0.25rem;min-height:0;min-width:0;overflow-y:auto;}" +
+    ".arkszept-root>.arkszept-scroll-content{flex:1 1 auto;min-height:0;}" +
     // The client mounts plugin content via a display:contents portal and two
     // unstyled wrapper divs, so its content-fill rule never reaches our body and
     // the column collapses. Re-establish the flex fill for our popup only.
@@ -2366,7 +2415,7 @@ const STYLE_CSS =
     // U1: dwupanelowy layout z auto-doborem (UI-v3 pkt 2); .arkszept-body
     // musi nadpisac regule .arkszept-root>*{flex:0 0 auto}
     ".arkszept-body{display:flex;flex:1 1 auto;min-height:0;min-width:0;gap:0.4rem;}" +
-    ".arkszept-root>.arkszept-body{flex:1 1 auto;min-height:0;}" +
+    ".arkszept-scroll-content>.arkszept-body{flex:1 1 auto;min-height:0;}" +
     ".arkszept-list-pane{display:flex;flex-direction:column;gap:0.4rem;min-height:0;min-width:0;}" +
     ".arkszept-two-pane .arkszept-list-pane{flex:0 0 13.5rem;border-right:1px solid var(--arkszept-border);padding-right:0.4rem;}" +
     ".arkszept-root:not(.arkszept-two-pane) .arkszept-list-pane{flex:1 1 auto;}" +
@@ -3878,7 +3927,9 @@ function renderMenuBtn(): void {
         ui.menuBtn.innerHTML = swIcon("dots");
         ui.menuBtn.title = "Menu akcji";
         ui.menuBtn.setAttribute("aria-label", "Menu akcji");
-    } else {
+    }
+    ui.menuBtn.setAttribute("aria-expanded", c ? String(menuOpen) : String(helpOpen));
+    if (!c) {
         ui.menuBtn.innerHTML = swIcon("help");
         ui.menuBtn.title = "Pomoc";
         ui.menuBtn.setAttribute("aria-label", "Pomoc");
@@ -3951,6 +4002,7 @@ function renderMenu(): void {
     if (!menuOpen) return;
     const menu = document.createElement("div");
     menu.className = "arkszept-menu";
+    menu.setAttribute("role", pendingConfirm ? "alertdialog" : "menu");
 
     if (pendingConfirm) {
         const q = document.createElement("span");
@@ -4644,6 +4696,7 @@ function renderDoBtn(): void {
     const c = activeContact();
     ui.doBtn.textContent = "Odbiorcy: " + mcLabel() + " ▾";
     ui.doBtn.disabled = !c;
+    ui.doBtn.setAttribute("aria-expanded", String(pickerOpen));
 }
 
 function renderComposerMeta(): void {
@@ -5163,6 +5216,8 @@ function showInlineGuard(after: () => void): void {
     if (existing) return; // pasek juz widoczny - podmieniono tylko akcje
     const bar = document.createElement("div");
     bar.className = "arkszept-inline arkszept-inline-guard";
+    bar.setAttribute("role", "alertdialog");
+    bar.setAttribute("aria-label", "Niezapisane zmiany");
     const text = document.createElement("span");
     text.className = "arkszept-inline-text arkszept-grow arkszept-c-info";
     text.textContent = "Masz niezapisane zmiany.";
@@ -5672,6 +5727,7 @@ function autoGrowTextarea(): void {
     const ta = ui.textarea;
     ta.style.height = "auto";
     ta.style.height = ta.scrollHeight + "px";
+    if (emojiOpen) positionEmojiPanel();
 }
 
 async function sendText(): Promise<void> {
@@ -6036,6 +6092,7 @@ let iosPreviewUrl: string | null = null;
 // dostac revoke (sweep TTL / ewiccja) POD OTWARTYM overlayem; klon
 // przezywa i jest zwalniany przy zamknieciu/destroy
 let iosOverlayUrl: string | null = null;
+let iosOverlayReturnFocus: HTMLElement | null = null;
 // bezpiecznik blur (alt-tab nie dostarcza keyupu) — named, zdejmowalny
 function onWindowBlur(): void {
     if (vosRecording) void finishVosRecording();
@@ -6808,6 +6865,8 @@ function renderEmojiPanel(): void {
     const current = ui;
     const panel = document.createElement("div");
     panel.className = "arkszept-emoji-panel";
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-label", "Wstaw emoji");
 
     const search = document.createElement("input");
     search.className = "arkszept-emoji-search";
@@ -6863,19 +6922,37 @@ function renderEmojiPanel(): void {
     // .arkszept-root>div:empty{display:none} (rect 0x0, kotwica clampowala
     // do 0 i panel ladowal w rogu zamiast nad przyciskiem; e2e W32)
     ui.emojiHost.appendChild(panel);
+    positionEmojiPanel();
+}
+
+function positionEmojiPanel(): void {
+    if (!ui || !emojiOpen) return;
+    const panel = ui.emojiHost.querySelector(".arkszept-emoji-panel") as HTMLElement | null;
+    if (!panel) return;
+    if (!ui.toolEmoji.isConnected) {
+        emojiOpen = false;
+        renderPicker();
+        return;
+    }
     const hostRect = ui.emojiHost.getBoundingClientRect();
     const btnRect = ui.toolEmoji.getBoundingClientRect();
-    // 4.0.15b: kotwica pozioma do LEWEJ krawedzi przycisku z clampem do
-    // hosta - kotwica do prawej wypychala panel 240 px poza waski dokowany
-    // popup (kliki emoji ladowaly poza popup, intercept na #main-container)
+    if (btnRect.bottom < hostRect.top || btnRect.top > hostRect.bottom) {
+        emojiOpen = false;
+        renderPicker();
+        return;
+    }
+    const spaceAbove = btnRect.top - hostRect.top - 8;
+    if (spaceAbove < 96) {
+        emojiOpen = false;
+        renderPicker();
+        return;
+    }
     const panelW = panel.offsetWidth || 240;
+    panel.style.maxWidth = Math.max(0, hostRect.width - 8) + "px";
     const maxLeft = Math.max(4, hostRect.width - panelW - 4);
     const left = Math.min(Math.max(4, btnRect.left - hostRect.left), maxLeft);
     panel.style.left = left + "px";
-    // 4.0.15c: wysokosc pod suffit - bez clampu szukajka wchodzila pod
-    // gorna krawedz roota (overflow-y:auto ucinal ja bez mozliwosci uzycia)
-    const spaceAbove = btnRect.top - hostRect.top - 8;
-    panel.style.maxHeight = Math.max(96, Math.min(176, spaceAbove)) + "px";
+    panel.style.maxHeight = Math.min(176, spaceAbove) + "px";
     panel.style.bottom = Math.max(0, hostRect.bottom - btnRect.top + 4) + "px";
 }
 
@@ -7316,14 +7393,18 @@ function iosAbort(): void {
     }
 }
 
-function iosCloseOverlay(): void {
+function iosCloseOverlay(restoreFocus = true): void {
     if (ui) ui.root.querySelector(".arkszept-img-overlay")?.remove();
+    const returnFocus = iosOverlayReturnFocus;
+    iosOverlayReturnFocus = null;
     if (iosOverlayUrl) {
         try { URL.revokeObjectURL(iosOverlayUrl); } catch { /* jsdom: brak revoke */ }
         iosOverlayUrl = null;
     }
+    if (restoreFocus && returnFocus && returnFocus.isConnected && returnFocus.getClientRects().length > 0) {
+        returnFocus.focus();
+    }
 }
-
 // Reopen/destroy zamyka wylacznie transienty. Szkic formularza, historia,
 // kontakty, parowanie i trwale ustawienia nie sa danymi tej funkcji.
 function resetTransientOverlays(): void {
@@ -7335,7 +7416,7 @@ function resetTransientOverlays(): void {
     reactPickerFor = null;
     delConfirmEntry = null;
     removeInlineGuard();
-    iosCloseOverlay();
+    iosCloseOverlay(false);
     if (ui) {
         renderMenu();
         renderPicker();
@@ -7350,8 +7431,13 @@ function resetTransientOverlays(): void {
 function iosOpenOverlay(e: HistoryEntry): void {
     if (!ui || !e.image) return;
     if (ui.root.querySelector(".arkszept-img-overlay")) return;
+    iosOverlayReturnFocus = document.activeElement as HTMLElement | null;
     const ov = document.createElement("div");
     ov.className = "arkszept-img-overlay";
+    ov.setAttribute("role", "dialog");
+    ov.setAttribute("aria-modal", "true");
+    ov.setAttribute("aria-label", "Podgląd obrazu");
+    ov.tabIndex = 0;
     const img = document.createElement("img");
     // W9 (audyt): klon URL na czas zycia overlayu — stary kod dzielil URL
     // z wpisem i sweep TTL/ewiccja zabieral obraz spod otwartego zoomu
@@ -7363,6 +7449,7 @@ function iosOpenOverlay(e: HistoryEntry): void {
         iosCloseOverlay();
     });
     ui.root.appendChild(ov);
+    ov.focus();
 }
 
 // ---------------------------------------------------------------------------
@@ -7563,6 +7650,8 @@ function buildComposerTools(): {
     const emojiBtn = makeButton("arkszept-tool-btn arkszept-tool-emoji", "", "Wstaw emoji");
     emojiBtn.innerHTML = swIcon("smile");
     emojiBtn.setAttribute("aria-label", "Wstaw emoji");
+    emojiBtn.setAttribute("aria-haspopup", "dialog");
+    emojiBtn.setAttribute("aria-controls", "arkszept-emoji-host");
     emojiBtn.addEventListener("click", () => toggleEmojiPanel());
 
     // W3c: TTL nie zyje w toolbarze - laduje miedzy textarea a Wyślij
@@ -7682,6 +7771,8 @@ function buildContent(): HTMLElement {
     const menuBtn = makeButton("arkszept-menu-btn", "", "Menu akcji");
     menuBtn.innerHTML = swIcon("dots");
     menuBtn.setAttribute("aria-label", "Menu akcji");
+    menuBtn.setAttribute("aria-haspopup", "menu");
+    menuBtn.setAttribute("aria-controls", "arkszept-menu-host");
     menuBtn.addEventListener("click", () => {
         onMenuBtn();
     });
@@ -7697,6 +7788,7 @@ function buildContent(): HTMLElement {
     // zeby nigdy nie zostalo przyciete przez maly rozmiar panelu klienta
     const menuHost = document.createElement("div");
     menuHost.className = "arkszept-menu-host";
+    menuHost.id = "arkszept-menu-host";
 
     const contactInlineHost = document.createElement("div");
 
@@ -7817,6 +7909,7 @@ function buildContent(): HTMLElement {
     // menu-host); doklejany do root, nie do convPane (layout nietkniety)
     const emojiHost = document.createElement("div");
     emojiHost.className = "arkszept-emoji-host";
+    emojiHost.id = "arkszept-emoji-host";
 
     // Row 5: checkboxy rozmowy (Szyfruj szepty zostaje - pkt 7; Enter
     // wysyla - zachowanie v2). W3a: master Telepatia usuniety calkowicie
@@ -7867,7 +7960,6 @@ function buildContent(): HTMLElement {
     const convPane = document.createElement("div");
     convPane.className = "arkszept-conv-pane";
     convPane.appendChild(contactRow);
-    convPane.appendChild(menuHost);
     convPane.appendChild(contactInlineHost);
     convPane.appendChild(bannerHost);
     convPane.appendChild(historyWrap);
@@ -7883,7 +7975,11 @@ function buildContent(): HTMLElement {
     bodyRow.className = "arkszept-body";
     bodyRow.appendChild(listPane);
     bodyRow.appendChild(convPane);
-    root.appendChild(bodyRow);
+    const scrollContent = document.createElement("div");
+    scrollContent.className = "arkszept-scroll-content";
+    scrollContent.appendChild(bodyRow);
+    root.appendChild(scrollContent);
+    root.appendChild(menuHost);
     root.appendChild(emojiHost);
     // U6b: nasluch binda nagrywania; U8d (poprawka E3 2026-09-22): listener
     // na WINDOW w fazie capture, nie na roocie - klik checkboxa w pickerze
@@ -7892,6 +7988,7 @@ function buildContent(): HTMLElement {
     // (klient ignoruje defaultPrevented) zatrzymuje window-level zamykajke
     // klienta; bez otwartej warstwy handler przepuszcza Esc dalej.
     window.addEventListener("keydown", onRootKeydown, true);
+    window.addEventListener("click", onOutsideClick, true);
     // W3e: PTT (keyup konczy nagrywanie) + bezpiecznik blur - puszczenie
     // klawisza poza oknem (alt-tab) nie dostarczy keyupu, wiec bez
     // tego nagrywanie pobiegloby do recznego stopu
@@ -7910,14 +8007,17 @@ function buildContent(): HTMLElement {
     // ON zmniejsza padding -> pomiar rosnie -> OFF -> ... -> flapping,
     // "element is not stable" w e2e)
     if (typeof ResizeObserver !== "undefined") {
-        new ResizeObserver(() => {
+        rootResizeObserver = new ResizeObserver(() => {
+            if (!ui || ui.root !== root) return;
             const rect = root.getBoundingClientRect();
             root.classList.toggle("arkszept-compact", rect.height < 240);
             // U1: auto-dobor layoutu z szerokosci (prog 640 px, UI-v3 pkt 2);
             // pomiar border-box jak wyzej - klasa layoutu nie rusza
             // poziomego paddingu roota, wiec nie ma petli sprzezenia
             applyLayout(rect.width);
-        }).observe(root);
+            positionEmojiPanel();
+        });
+        rootResizeObserver.observe(root);
     }
 
     ui = {
@@ -7994,6 +8094,8 @@ function buildContent(): HTMLElement {
         scrollHistoryToBottom();
         onHistoryScroll();
     });
+
+    scrollContent.addEventListener("scroll", positionEmojiPanel);
 
     textarea.addEventListener("input", () => {
         autoGrowTextarea();
@@ -8266,6 +8368,9 @@ export async function destroy(): Promise<void> {
         sweepTimerId = null;
     }
     window.removeEventListener("keydown", onRootKeydown, true);
+    window.removeEventListener("click", onOutsideClick, true);
+    rootResizeObserver?.disconnect();
+    rootResizeObserver = null;
     window.removeEventListener("keyup", onVoiceBindKeyup);
     window.removeEventListener("blur", onWindowBlur);
     singlePaneView = "list";

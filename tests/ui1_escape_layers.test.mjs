@@ -8,7 +8,8 @@ const end = source.indexOf("\n}\n", start);
 assert.ok(start >= 0 && end > start);
 const onRoot = source.slice(start, end + 3)
   .replace("function onRootKeydown(ev: KeyboardEvent): void", "function onRootKeydown(ev)")
-  .replace("const t = ev.target as HTMLElement | null;", "const t = ev.target;");
+  .replace("const t = ev.target as HTMLElement | null;", "const t = ev.target;")
+  .replace('const overlay = ui.root.querySelector(".arkszept-img-overlay") as HTMLElement | null;', 'const overlay = ui.root.querySelector(".arkszept-img-overlay");');
 
 function compile(layer) {
   const calls = { zoomClose: 0, guardClose: 0, history: 0, picker: 0, menu: 0, closeMenu: 0 };

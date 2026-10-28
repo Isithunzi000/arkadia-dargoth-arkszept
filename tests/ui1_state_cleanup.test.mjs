@@ -150,6 +150,7 @@ test("UI1 destroy resetuje caly stan transient i widokow", async () => {
     let vosRecording = {};
     let bindCapturing = true;
     let sweepTimerId = 1;
+    let rootResizeObserver = null;
     const window = { clearInterval() {}, removeEventListener() {} };
     const reassembly = { clear() {} };
     const pendingSends = new Map();
@@ -157,6 +158,7 @@ test("UI1 destroy resetuje caly stan transient i widokow", async () => {
     const noticedEchoes = { clear() {} };
     const removeStyle = () => undefined;
     const onRootKeydown = () => undefined;
+    const onOutsideClick = () => undefined;
     const onVoiceBindKeyup = () => undefined;
     const onWindowBlur = () => undefined;
     const revokeImageUrl = () => undefined;

@@ -82,6 +82,8 @@ function compileHarness(vos) {
     helpOpen: false,
     sasViewOpen: false,
     bindCapturing: false,
+    rootResizeObserver: null,
+    onOutsideClick: () => undefined,
     resetTransientOverlays: () => undefined,
     iosAbort: () => undefined,
     TAG: "test",
@@ -95,7 +97,8 @@ function compileHarness(vos) {
       iosOverlayUrl, activeContactName, inlineMode, inlineDirty, inlineSubmit,
       inlineGuardAction, lastSentAt, lastSentRef, busy, entropyPool, keygenAsync,
       spareKeyPair, mcMode, mcPicked, mcAutoNote, singlePaneView, helpOpen,
-      sasViewOpen, bindCapturing, resetTransientOverlays, iosAbort, TAG,
+      sasViewOpen, bindCapturing, rootResizeObserver, onOutsideClick,
+      resetTransientOverlays, iosAbort, TAG,
     } = deps;
     let vosRecording = null;
     let vosPreview = null;

@@ -523,13 +523,13 @@ class TestHistoryFlexWins(unittest.TestCase):
         self.assertGreater(over, star,
                            "override musi byc pozniej niz regula gwiazdkowa")
 
-    def test_root_scrolls_as_fallback(self):
-        # sztywne wiersze + baner (~282 px) przekraczaja minimalna wysokosc
-        # okna (250 px) — root ma scrollowac, nie pozwalac krawedzi okna ciac
-        m = re.search(r'"\.arkszept-root\{"[\s\S]{0,500}', self.ts)
-        self.assertIsNotNone(m, "nie znaleziono reguly .arkszept-root")
+    def test_scroll_content_scrolls_as_fallback(self):
+        # Warstwy zostaja w root; wrapper tresci przejmuje fallback scrolla,
+        # dzieki czemu przewijanie nie przesuwa samych hostow overlay.
+        m = re.search(r'"\.arkszept-scroll-content\{[^}]*\}"', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .arkszept-scroll-content")
         self.assertIn("overflow-y:auto", m.group(0),
-                      "przy zbyt niskim oknie root scrolluje zamiast ciac")
+                      "przy zbyt niskim oknie tresc scrolluje zamiast ciac")
 
     def test_history_base_rule_compressible(self):
         # F11: bazowa regula historii tez 1.5 rem (nie 5 rem) - inaczej
@@ -1748,7 +1748,7 @@ class TestW32EmojiOverlay(unittest.TestCase):
                          "W32: panel NIE dokleja sie do pickerHost (inline)")
 
     def test_kotwica_nad_przyciskiem(self):
-        body = self._func("renderEmojiPanel")
+        body = self._func("positionEmojiPanel")
         self.assertIn("toolEmoji.getBoundingClientRect()", body,
                       "W32: kotwica liczona od recta przycisku emoji")
         self.assertIn("panel.style.bottom", body,
@@ -1792,13 +1792,16 @@ class TestW32EmojiOverlay(unittest.TestCase):
         # liczona PRZED appendChild dostawala hostRect 0x0 i clampowala
         # right/bottom do 0 (panel w rogu zamiast nad przyciskiem).
         # Kolejnosc w renderEmojiPanel musi byc: appendChild -> recty.
-        body = self._func("renderEmojiPanel")
-        i_append = body.find("ui.emojiHost.appendChild(panel)")
-        i_rect = body.find("ui.emojiHost.getBoundingClientRect()")
+        render = self._func("renderEmojiPanel")
+        position = self._func("positionEmojiPanel")
+        i_append = render.find("ui.emojiHost.appendChild(panel)")
+        i_position = render.find("positionEmojiPanel()")
+        i_rect = position.find("ui.emojiHost.getBoundingClientRect()")
         self.assertGreaterEqual(i_append, 0, "W32: brak doklejenia panelu")
+        self.assertGreaterEqual(i_position, 0, "W32: brak wspolnego pozycjonowania")
         self.assertGreaterEqual(i_rect, 0, "W32: brak pomiaru hosta")
         self.assertLess(
-            i_append, i_rect,
-            "W32/4.0.15: kotwica MUSI byc liczona PO appendChild - "
+            i_append, i_position,
+            "W32/4.0.15: pozycjonowanie MUSI byc wywolane PO appendChild - "
             "pusty host ma display:none (root>div:empty) i rect 0x0",
         )

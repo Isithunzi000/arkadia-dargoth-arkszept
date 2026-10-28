@@ -10,7 +10,8 @@ function extract(name, signature, replacement) {
   return source.slice(start, end + 3).replace(signature, replacement);
 }
 const onRoot = extract("onRootKeydown", "function onRootKeydown(ev: KeyboardEvent): void", "function onRootKeydown(ev)")
-  .replace("const t = ev.target as HTMLElement | null;", "const t = ev.target;");
+  .replace("const t = ev.target as HTMLElement | null;", "const t = ev.target;")
+  .replace('const overlay = ui.root.querySelector(".arkszept-img-overlay") as HTMLElement | null;', 'const overlay = ui.root.querySelector(".arkszept-img-overlay");');
 const onKeyup = extract("onVoiceBindKeyup", "function onVoiceBindKeyup(ev: KeyboardEvent): void", "function onVoiceBindKeyup(ev)");
 
 function compileRoot(layer) {
