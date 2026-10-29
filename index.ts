@@ -2480,7 +2480,7 @@ const STYLE_CSS =
     ".arkszept-composer-meta{display:flex;align-items:center;gap:0.5rem;min-height:1rem;font-size:11px;}" +
     ".arkszept-composer-meta:empty{display:none;}" +
     // U3 (UI-v3 pkt 7.2): wiersz Do: + picker odbiorcow + status multicast
-    ".arkszept-do-btn{background:none;border:none;color:var(--arkszept-dim);cursor:pointer;font-size:11px;padding:0.15rem 0.25rem;min-height:1.5rem;}" +
+    ".arkszept-do-btn{background:none;border:none;color:var(--arkszept-text-dim);cursor:pointer;font-size:11px;padding:0.15rem 0.25rem;min-height:1.5rem;}" +
     ".arkszept-do-btn:hover{color:var(--arkszept-text);}" +
     ".arkszept-picker{border:1px solid var(--arkszept-surface-2);border-radius:0.4rem;background:var(--arkszept-bg);padding:0.4rem 0.5rem;margin-bottom:0.25rem;display:flex;flex-direction:column;gap:0.3rem;font-size:12px;}" +
     ".arkszept-picker-head{font-weight:600;color:var(--arkszept-text);}" +
@@ -2488,47 +2488,47 @@ const STYLE_CSS =
     ".arkszept-picker-radio[aria-checked='true']{color:var(--arkszept-accent);}" +
     ".arkszept-pick-list{display:flex;flex-wrap:wrap;gap:0.15rem 0.6rem;padding-left:1rem;}" +
     ".arkszept-pick-item{display:inline-flex;align-items:center;gap:0.25rem;color:var(--arkszept-text);cursor:pointer;min-height:1.5rem;}" +
-    ".arkszept-pick-item:has(input:disabled){color:var(--arkszept-dim);cursor:not-allowed;}" +
+    ".arkszept-pick-item:has(input:disabled){color:var(--arkszept-text-dim);cursor:not-allowed;}" +
     ".arkszept-pick-auto{display:flex;gap:0.4rem;padding-left:1rem;flex-wrap:wrap;}" +
-    ".arkszept-pick-count{color:var(--arkszept-dim);padding-left:1rem;}" +
-    ".arkszept-picker-note{color:var(--arkszept-dim);}" +
-    ".arkszept-mc-status{display:flex;align-items:baseline;gap:0.4rem;flex-wrap:wrap;font-size:11px;color:var(--arkszept-dim);margin-top:0.15rem;}" +
+    ".arkszept-pick-count{color:var(--arkszept-text-dim);padding-left:1rem;}" +
+    ".arkszept-picker-note{color:var(--arkszept-text-dim);}" +
+    ".arkszept-mc-status{display:flex;align-items:baseline;gap:0.4rem;flex-wrap:wrap;font-size:11px;color:var(--arkszept-text-dim);margin-top:0.15rem;}" +
     ".arkszept-mc-toggle{background:none;border:none;color:var(--arkszept-accent);cursor:pointer;font-size:11px;padding:0 0.2rem;min-height:1.25rem;}" +
-    ".arkszept-mc-row{font-size:11px;color:var(--arkszept-dim);padding-left:0.5rem;}" +
+    ".arkszept-mc-row{font-size:11px;color:var(--arkszept-text-dim);padding-left:0.5rem;}" +
     // U4b: VoS - wskaznik nagrywania + podglad glosowki + replay
     ".arkszept-rec{display:inline-flex;align-items:center;gap:0.3rem;color:var(--arkszept-danger);font-size:11px;}" +
     ".arkszept-rec-dot{width:0.5rem;height:0.5rem;border-radius:50%;background:var(--arkszept-danger);animation:arkszept-rec-pulse 1s infinite;}" +
     "@keyframes arkszept-rec-pulse{50%{opacity:0.35;}}" +
     ".arkszept-vos-preview{display:flex;flex-direction:column;gap:0.5rem;padding:0.5rem;}" +
-    ".arkszept-vos-meta{color:var(--arkszept-dim);font-size:12px;}" +
+    ".arkszept-vos-meta{color:var(--arkszept-text-dim);font-size:12px;}" +
     ".arkszept-vos-caplabel{display:flex;align-items:center;gap:0.4rem;font-size:12px;color:var(--arkszept-text);}" +
     ".arkszept-vos-caption{flex:1;background:var(--arkszept-surface);color:var(--arkszept-text);border:1px solid var(--arkszept-surface-2);border-radius:0.3rem;padding:0.25rem 0.4rem;}" +
-    ".arkszept-vos-capcount{font-size:11px;color:var(--arkszept-dim);}" +
-    ".arkszept-vos-recipients{font-size:12px;color:var(--arkszept-dim);}" +
+    ".arkszept-vos-capcount{font-size:11px;color:var(--arkszept-text-dim);}" +
+    ".arkszept-vos-recipients{font-size:12px;color:var(--arkszept-text-dim);}" +
     ".arkszept-vos-skipped{font-size:11px;color:var(--arkszept-danger);}" +
     ".arkszept-vos-replay{background:none;border:none;color:var(--arkszept-accent);cursor:pointer;font-size:11px;padding:0 0.2rem;min-height:1.25rem;}" +
     // U5: IoS - podglad, miniatura, overlay
     ".arkszept-ios-preview{display:flex;flex-direction:column;gap:0.5rem;padding:0.5rem;}" +
     ".arkszept-ios-img{max-width:100%;border-radius:0.4rem;align-self:center;}" +
-    ".arkszept-ios-meta{color:var(--arkszept-dim);font-size:12px;}" +
+    ".arkszept-ios-meta{color:var(--arkszept-text-dim);font-size:12px;}" +
     ".arkszept-ios-grayrow{display:flex;align-items:center;gap:0.35rem;font-size:12px;color:var(--arkszept-text);cursor:pointer;}" +
     ".arkszept-ios-caption{flex:1;background:var(--arkszept-surface);color:var(--arkszept-text);border:1px solid var(--arkszept-surface-2);border-radius:0.3rem;padding:0.25rem 0.4rem;}" +
-    ".arkszept-ios-capcount{font-size:11px;color:var(--arkszept-dim);}" +
-    ".arkszept-ios-recipients{font-size:12px;color:var(--arkszept-dim);}" +
+    ".arkszept-ios-capcount{font-size:11px;color:var(--arkszept-text-dim);}" +
+    ".arkszept-ios-recipients{font-size:12px;color:var(--arkszept-text-dim);}" +
     ".arkszept-ios-note{font-size:11px;color:var(--arkszept-accent);}" +
     ".arkszept-img-thumb{max-width:100%;max-height:9rem;border-radius:0.35rem;margin-top:0.25rem;cursor:zoom-in;display:block;}" +
     ".arkszept-img-overlay{position:absolute;inset:0;background:rgba(0,0,0,0.85);display:flex;align-items:center;justify-content:center;cursor:zoom-out;z-index:60;}" +
     ".arkszept-img-overlay img{max-width:96%;max-height:96%;border-radius:0.4rem;}" +
     ".arkszept-img-cd{font-size:9px;color:var(--arkszept-danger);position:absolute;bottom:0;right:0;}" +
     // U6c: reakcje emoji
-    ".arkszept-react-btn{background:none;border:none;color:var(--arkszept-dim);cursor:pointer;font-size:11px;padding:0 0.15rem;min-height:1.25rem;}" +
+    ".arkszept-react-btn{background:none;border:none;color:var(--arkszept-text-dim);cursor:pointer;font-size:11px;padding:0 0.15rem;min-height:1.25rem;}" +
     ".arkszept-react-btn:hover{color:var(--arkszept-text);}" +
     ".arkszept-reactions{display:flex;gap:0.35rem;flex-wrap:wrap;margin-top:0.15rem;font-size:11px;}" +
     ".arkszept-reaction{background:var(--arkszept-surface-2);border-radius:0.6rem;padding:0.05rem 0.4rem;color:var(--arkszept-text);}" +
     ".arkszept-react-row{display:flex;gap:0.3rem;margin-top:0.2rem;}" +
     ".arkszept-react-pick{background:var(--arkszept-surface);border:1px solid var(--arkszept-surface-2);border-radius:0.4rem;cursor:pointer;font-size:14px;padding:0.1rem 0.35rem;min-height:2rem;}" +
     // U7b: toggle wyciszenia w wierszu kontaktu
-    ".arkszept-mute-toggle{background:none;border:none;color:var(--arkszept-dim);cursor:pointer;padding:0.1rem;min-width:1.25rem;min-height:1.25rem;}" +
+    ".arkszept-mute-toggle{background:none;border:none;color:var(--arkszept-text-dim);cursor:pointer;padding:0.1rem;min-width:1.25rem;min-height:1.25rem;}" +
     ".arkszept-mute-toggle:hover{color:var(--arkszept-text);}" +
     ".arkszept-mute-toggle[aria-pressed='false']{color:var(--arkszept-danger);}" +
     // U7c: emoji picker
@@ -2537,7 +2537,7 @@ const STYLE_CSS =
     ".arkszept-emoji-panel{position:absolute;pointer-events:auto;width:240px;box-sizing:border-box;border:1px solid var(--arkszept-surface-2);border-radius:0.4rem;background:var(--arkszept-bg);padding:0.4rem 0.5rem;display:flex;flex-direction:column;gap:0.3rem;max-height:11rem;overflow-y:auto;box-shadow:0 4px 16px rgba(0,0,0,0.5);}" +
     ".arkszept-emoji-search{background:var(--arkszept-surface);color:var(--arkszept-text);border:1px solid var(--arkszept-surface-2);border-radius:0.3rem;padding:0.25rem 0.4rem;font-size:12px;}" +
     ".arkszept-emoji-recent{display:flex;gap:0.2rem;flex-wrap:wrap;padding-bottom:0.25rem;border-bottom:1px solid var(--arkszept-surface-2);}" +
-    ".arkszept-emoji-head{font-size:10px;color:var(--arkszept-dim);margin-top:0.2rem;}" +
+    ".arkszept-emoji-head{font-size:10px;color:var(--arkszept-text-dim);margin-top:0.2rem;}" +
     ".arkszept-emoji-row{display:flex;gap:0.2rem;flex-wrap:wrap;}" +
     ".arkszept-emoji-item{background:none;border:none;cursor:pointer;font-size:16px;padding:0.15rem;min-width:1.75rem;min-height:1.75rem;border-radius:0.3rem;}" +
     ".arkszept-emoji-item:hover{background:var(--arkszept-surface-2);}" +
