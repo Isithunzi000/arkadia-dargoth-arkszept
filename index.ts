@@ -65,8 +65,8 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "4.0.16";
-const PLUGIN_BUILD_DATE = "28-10-2026";
+const PLUGIN_VERSION = "4.0.17";
+const PLUGIN_BUILD_DATE = "29-10-2026";
 
 const TAG = "arkszept";
 const POPUP_ID = "arkszept";
