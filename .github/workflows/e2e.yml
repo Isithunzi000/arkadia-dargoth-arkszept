@@ -33,6 +33,7 @@ jobs:
     steps:
       - id: select
         env:
+          EVENT_NAME: ${{ github.event_name }}
           SELECTED: ${{ inputs.project || 'all' }}
         run: |
           node --input-type=module <<'NODE'
@@ -43,7 +44,7 @@ jobs:
             {project: 'webkit-a', browser: 'webkit'},
             {project: 'webkit-b', browser: 'webkit'},
           ];
-          const selected = process.env.SELECTED;
+          const selected = process.env.EVENT_NAME === 'push' ? 'chromium' : process.env.SELECTED;
           const matrix = selected === 'all' ? all : all.filter((item) => item.project === selected);
           if (matrix.length === 0) throw new Error(`Unknown E2E project: ${selected}`);
           fs.appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify(matrix)}\n`);
