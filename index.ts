@@ -2153,7 +2153,14 @@ function onRootKeydown(ev: KeyboardEvent): void {
     // Modalny zoom/dialog przejmuje klawiature. Menu i emoji sa niemodalne,
     // wiec bind pozostaje przy nich dostepny. Keyup PTT ma osobna sciezke i
     // zawsze moze domknac juz trwajace nagranie.
-    if (iosOverlayUrl || inlineGuardAction || pendingConfirm || reactPickerFor || delConfirmEntry) return;
+    if (
+        iosOverlayUrl ||
+        inlineGuardAction ||
+        pendingConfirm ||
+        reactPickerFor ||
+        delConfirmEntry ||
+        inlineMode === "confirmDelete"
+    ) return;
     ev.preventDefault();
     if (loadVoicePtt()) voiceBindStart();
     else voiceBindToggle();

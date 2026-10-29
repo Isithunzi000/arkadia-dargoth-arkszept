@@ -27,7 +27,7 @@ function compileRoot(layer) {
     let ttlMenuOpen = false;
     let settingsOpen = false;
     let helpOpen = false;
-    let inlineMode = null;
+    let inlineMode = layer === "contactDelete" ? "confirmDelete" : null;
     let inlineDirty = false;
     let inlineGuardAction = layer === "guard" ? (() => undefined) : null;
     let emojiOpen = layer === "emoji";
@@ -72,7 +72,7 @@ function keydown() {
   };
 }
 
-for (const layer of ["zoom", "guard", "confirm", "reaction", "delete"]) {
+for (const layer of ["zoom", "guard", "confirm", "reaction", "delete", "contactDelete"]) {
   test(`UI1 bind nie startuje za warstwa ${layer}`, () => {
     const h = compileRoot(layer);
     h.onRootKeydown(keydown());
