@@ -127,6 +127,11 @@ test.describe.serial('arkszept e2e: VoS-6linie (fala W, spec v1.8)', () => {
         await expect(pv).toContainText('przycięte do 9 s');
         await expect(pv).toContainText('8,7 s');
         const before = await sentWhisperCount(P.A.page);
+        // snapshot PRZED wysylka: autoplay u B odpala w ~sekunde po
+        // pumpAll za kliknieciem — odebrany wczesniej wpis zniknalby
+        // przy slice(played0) i dawal falszywy timeout (wzorzec z
+        // vos6 02 i media3: played0 zawsze przed klikiem Wyślij)
+        const played0 = (await P.B.page.evaluate(() => (window as any).__playedAudio.length)) as number;
         await pickRecipients(P.A.page, ['Bartek', 'Czeslaw']);
         await pumpAll(P.A, P.B);
         await pv.locator('.arkszept-vos-send').click();
@@ -135,9 +140,8 @@ test.describe.serial('arkszept e2e: VoS-6linie (fala W, spec v1.8)', () => {
         await expect(P.A.page.locator('.arkszept-status')).not.toContainText(
             'może iść tylko do jednego odbiorcy');
         expect(await sentWhisperCount(P.A.page)).toBeGreaterThan(before);
-        // B dostaje Codec2 8 kHz tego samego 8,7 s PCM (diet 12 802 B
+        // B dostaje Codec2 8 kHz tego samego 8,7 s PCM (diet 13 954 B
         // nie wchodzi do 6 975 B): nowy wpis w probe 8 kHz ~69,7k probek
-        const played0 = (await P.B.page.evaluate(() => (window as any).__playedAudio.length)) as number;
         await expect.poll(async () => {
             await pumpAll(P.A, P.B);
             const played: Array<{sampleRate: number; length: number}> =
