@@ -1,4 +1,4 @@
-import PluginApi, { PluginInfo, AnsiAwareBuffer } from "plugin-api";
+import PluginApi, { PluginInfo, AnsiAwareBuffer, FooterButtonHandle } from "plugin-api";
 import {
     ContactMachine2,
     EchoTracker,
@@ -65,8 +65,8 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "4.0.17";
-const PLUGIN_BUILD_DATE = "29-10-2026";
+const PLUGIN_VERSION = "4.0.18";
+const PLUGIN_BUILD_DATE = "30-10-2026";
 
 const TAG = "arkszept";
 const POPUP_ID = "arkszept";
@@ -295,6 +295,10 @@ type PopupHandle = {
     isOpen: boolean;
     open: () => Promise<void> | void;
     close: () => void;
+    // v4.0.18: persistent popup handle klienta daje onClose — odpala sie
+    // tez przy zamknieciu inicjowanym przez klienta (pointerdown poza
+    // panelem, X, Escape); guard footer-toggle na tym polega
+    onClose: (callback: () => void) => void;
 } | null;
 
 // ---------------------------------------------------------------------------
@@ -467,7 +471,22 @@ const ios: IosAdapter =
 let apiRef: PluginApi | null = null;
 let popup: PopupHandle = null;
 let menuHandle: MenuHandle = null;
+let footerHandle: FooterButtonHandle | null = null;
 let aliasId: string | null = null;
+
+// v4.0.18: footer button (jak w ArkMail) wysyla /arkszept przez onClick,
+// ale klient (useDockablePopup) zamyka nieprzypiety popup na pointerdown
+// poza nim — a klawisz stopki zyje poza panelem. Mousedown zamyka wiec
+// okno, zanim onClick emituje komende, i toggle widzi isOpen=false:
+// klawisz otwiera okno, ale nigdy go nie zamyka (alias z klawiatury
+// dziala, bo nie ma mousedown). Guard: onClose handle'a odpala sie tez
+// przy zamknieciu inicjowanym przez klienta (X, Escape, pointerdown
+// poza panelem). Zapamietujemy taki moment i pomijamy reopen toggle'a
+// wykonanego zaraz po nim — to ta sama gesta uzytkownika (mousedown
+// zamknal, click mial zamknac), wiec okno zamkniete zostaje.
+let lastClientCloseAt = 0;
+let selfCloseInProgress = false;
+const CLIENT_CLOSE_GUARD_MS = 500;
 
 // U1 (UI-v3 pkt 2/9): stan layoutu i nawigacji jednopanelowej - RAM per
 // okno; ResizeObserver koryguje twoPane na zywo z szerokosci roota
@@ -2398,8 +2417,8 @@ const STYLE_CSS =
     // F12: budzet pikseli - gap 0.25/padding 0.45 rem oddaja ~12 px historii
     ".arkszept-root{" + ARKSZEPT_CSS_VARS + "position:relative;display:flex;flex-direction:column;gap:0.25rem;flex:1 1 auto;min-height:0;min-width:0;box-sizing:border-box;padding:0.45rem;background-color:var(--arkszept-bg);color:var(--arkszept-text);}" +
     // F-1b: menu jako nakladka pod paskiem kontaktu (dropdown), nie wiersz
-    // w ukladzie — przy domyslnej wysokosci okna (288 px) wersja w-flow
-    // ucinala "Usun parowanie" i chowala "Pomoc"; nakladka kryje historie
+    // w ukladzie — przy niskim oknie (dawny domysl klienta 288 px) wersja
+    // w-flow ucinala "Usun parowanie" i chowala "Pomoc"; nakladka kryje historie
     // i przy braku miejsca scrolluje wewnetrznie zamiast ucinac pozycje
     // F12: top = padding 7.2 px + pasek 28 px + margines 4 px = 2.45 rem
     ".arkszept-menu-host{position:absolute;top:2.45rem;left:0.45rem;right:0.45rem;bottom:0.3rem;z-index:30;pointer-events:none;}" +
@@ -2590,7 +2609,7 @@ const STYLE_CSS =
     // .arkszept-conv-pane>*{flex:0 0 auto} (0,1,1), zeby historia
     // rosla na wolne miejsce. F11: historia jest elementem kompresyjnym
     // — sztywne min 5 rem (F-1) wypychalo rzad wysylki (checkboxy +
-    // przycisk) o ~21 px pod dolna krawedz panelu przy domyslnym
+    // przycisk) o ~21 px pod dolna krawedz panelu przy dawny domyslnym
     // 640x288 z banerem SAS (klient: 40% viewportu, clamp 250-500 px).
     // Min 1.5 rem: kontrolki zawsze widoczne, historia kurczy sie i
     // przewija wlasnym scrollem; min-height:0 z F-UI-1 nadal zabronione
@@ -2686,7 +2705,8 @@ const STYLE_CSS =
     // w viewporcie, ikona i podpis sa przewijalnym akcentem (F-5)
     ".arkszept-empty-icon{color:var(--arkszept-text-dim);opacity:0.6;order:5;}" +
     // kompaktowa ikona: ikona+naglowek musza sie miescic w krotkiej historii
-    // (domyslny popup 288 px -> historia ok. 80 px), inaczej naglowek uciety
+    // (niskie okno, dawny domysl 288 px -> historia ok. 80 px), inaczej
+    // naglowek uciety
     ".arkszept-empty-icon .arkszept-ic{width:28px;height:28px;}" +
     ".arkszept-empty-text{color:var(--arkszept-text);font-size:0.9rem;}" +
     ".arkszept-empty-cta{min-width:7.5rem;}" +
@@ -2929,6 +2949,10 @@ function renderContactList(): void {
         const nm = document.createElement("span");
         nm.className = "arkszept-contact-name";
         nm.textContent = c.name;
+        // Pelny tekst w title: przy wezym panelu listy (nowy start 1000x650
+        // daje w trybie dwupanelowym ~250px) dluga nazwa sie ucina (ellipsis),
+        // a hover musi pokazac calosc (kontrakt wizualny).
+        nm.title = c.name;
         top.appendChild(nm);
 
         // W3e: znaki w wierszu = zasada "tylko tam, gdzie trzeba uwagi".
@@ -8186,14 +8210,35 @@ function togglePopup(): void {
                     // konczy (persistent popup zyje dalej — po reopen
                     // wskaznik nagrywania ma byc martwy)
                     if (vosRecording || vosStartPending || vosStopPending) void finishVosRecording();
-                    if (popup) popup.close();
+                    if (popup) {
+                        // self-close: nie licz jako client-close (guard)
+                        selfCloseInProgress = true;
+                        try {
+                            popup.close();
+                        } finally {
+                            selfCloseInProgress = false;
+                        }
+                    }
                 });
                 return;
             }
             // 1i (B5d): jak wyzej — prosta sciezka zamkniecia
             if (vosRecording || vosStartPending || vosStopPending) void finishVosRecording();
-            popup.close();
+            selfCloseInProgress = true;
+            try {
+                popup.close();
+            } finally {
+                selfCloseInProgress = false;
+            }
         } else {
+            // v4.0.18: klient zamknal okno na pointerdown (footer button
+            // zyje poza panelem — useDockablePopup zamyka przed onClick).
+            // Komenda toggle z tej samej gesty ma je zamknac, a nie otworzyc
+            // — pomijamy reopen. Guard zuzywa sie jednorazowo.
+            if (lastClientCloseAt && Date.now() - lastClientCloseAt < CLIENT_CLOSE_GUARD_MS) {
+                lastClientCloseAt = 0;
+                return;
+            }
             void popup.open();
             resetTransientOverlays();
             // U1: lądowanie w trybie jednopanelowym (nieprzeczytane
@@ -8233,11 +8278,40 @@ export async function init(api: PluginApi): Promise<PluginInfo> {
         id: POPUP_ID,
         title: "ArkSzept",
         createContent: async () => buildContent(),
+        // v4.0.18: startowy rozmiar okna — po wejsciu w ustawienia wszystko
+        // widac bez scrolla (dawny domysl klienta 640x288 ucinal sekcje
+        // bindu). Kapy 85vw/85vh: okno zawsze miesci sie w viewportcie;
+        // rozmiar ustawiony przez usera (resize) zawsze wygrywa z initial.
+        initialWidth: "min(1000px, 85vw)",
+        initialHeight: "min(650px, 85vh)",
     })) as PopupHandle;
+
+    // v4.0.18: guard footer-toggle — onClose odpala sie tez przy
+    // zamknieciu inicjowanym przez klienta (pointerdown poza panelem,
+    // X, Escape); self-close oznacza togglePopup/destroy i guarda nie
+    // uzbraja (bez tego klawiaturowy alias sam siebie blokowalby).
+    // Klient odpala closeCallbacks NAWET gdy popup byl juz zamkniety
+    // (PluginApi.closePopup nie sprawdza isOpen), wiec guard uzbrajamy
+    // tylko przy faktycznie otwartym oknie — inaczej pierwszy klik
+    // w stopke wlasnym pointerdownem zjadalby sam siebie.
+    popup.onClose(() => {
+        if (!selfCloseInProgress && popup && popup.isOpen) lastClientCloseAt = Date.now();
+    });
 
     menuHandle = api.ui.addPopupMenuEntry("ArkSzept", () => {
         togglePopup();
     }) as MenuHandle;
+
+    // v4.0.18: footer button w globalnym pasku klawiszy klienta (ten sam
+    // mechanizm co ArkMail). DOKLADNIE to, co oferuje API klienta:
+    // tone "danger" (czerwony styl klienta), bez state (brak is-on/
+    // kropki), bez order, bez wlasnego CSS — dashed border dokleja sam
+    // klient przez .footer-button--plugin.
+    footerHandle = api.ui.registerFooterButton(POPUP_ID, {
+        label: "ArkSzept",
+        command: "/arkszept",
+        tone: "danger",
+    });
 
     aliasId = api.aliases.register(ALIAS_REGEX, () => {
         togglePopup();
@@ -8302,10 +8376,10 @@ export async function init(api: PluginApi): Promise<PluginInfo> {
     sweepTimerId = window.setInterval(sweepExpired, 1000);
 
     return {
-        name: "arkszept",
+        name: "ArkSzept",
         version: PLUGIN_VERSION,
         author: "Isithunzi000",
-        description: "Prywatne, szyfrowane szepty między graczami — serwer gry nie widzi treści",
+        description: "Prywatne, szyfrowane szepty między graczami (alias /arkszept)",
     };
 }
 
@@ -8336,14 +8410,35 @@ export async function destroy(): Promise<void> {
         menuHandle = null;
     }
 
+    // v4.0.18: teardown footer buttona — restart pluginu nie moze
+    // zostawiac wiszacego klawisza w pasku klienta
+    if (footerHandle) {
+        try {
+            footerHandle.remove();
+        } catch {
+            // ignore
+        }
+        footerHandle = null;
+    }
+
     if (popup) {
         try {
-            if (popup.isOpen) popup.close();
+            if (popup.isOpen) {
+                // self-close: destroy nie moze zostawiac uzbrojonego guarda
+                selfCloseInProgress = true;
+                try {
+                    popup.close();
+                } finally {
+                    selfCloseInProgress = false;
+                }
+            }
         } catch {
             // ignore
         }
         popup = null;
     }
+    lastClientCloseAt = 0;
+    selfCloseInProgress = false;
 
     removeStyle();
 

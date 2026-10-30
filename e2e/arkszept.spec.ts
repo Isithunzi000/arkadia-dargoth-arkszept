@@ -215,7 +215,11 @@ async function gotoList(page: Page): Promise<void> {
 
 async function openConversation(page: Page, name: string): Promise<void> {
     await gotoList(page);
-    await page.locator(`${POPUP} .arkszept-contact-row`, {hasText: name}).click();
+    // jak w audit-helpers: klik w nazwe kontaktu, nie centrum wiersza
+    // (przy waskiej liscie i dluzszym podpisie centrum trafia na
+    // klikalna pigulke "sparuj" -> doPairClick zamiast otwarcia)
+    await page.locator(`${POPUP} .arkszept-contact-row`, {hasText: name})
+        .locator('.arkszept-contact-name').first().click();
     await page.locator(`${POPUP} .arkszept-conv-name`, {hasText: name}).waitFor({state: 'visible'});
 }
 
@@ -400,6 +404,23 @@ test.describe('arkszept ArkSzept-v1 UI F3 - dwaj gracze, pelna macierz', () => {
 
     test('01 import ZIP-a przez edytor (A) i plugin wstaje', async () => {
         await importPluginZip(pageA.context(), pageA, 'Adam');
+        // v4.0.18: footer button w pasku klawiszy klienta. ID jest
+        // dynamiczne (plugin:<pluginId>:arkszept), wiec lokalizator po
+        // data-footer-button + labelu. tone danger (czerwony), dashed
+        // border dokleja klient (footer-button--plugin), bez is-on
+        // (button bez state - brak kropki i wypelnienia).
+        const footerBtn = pageA.locator('#footer-buttons [data-footer-button]', {hasText: 'ArkSzept'});
+        await expect(footerBtn).toBeVisible();
+        await expect(footerBtn).toHaveClass(/footer-button--danger/);
+        await expect(footerBtn).toHaveClass(/footer-button--plugin/);
+        await expect(footerBtn).not.toHaveClass(/is-on/);
+        await expect(footerBtn.locator('.footer-button__dot')).toHaveCount(0);
+        // klik = komenda /arkszept (jak z klawiatury): otwiera popup
+        await footerBtn.click();
+        await expect(pageA.locator(POPUP)).toBeVisible();
+        // drugi klik zamyka
+        await footerBtn.click();
+        await expect(pageA.locator(POPUP)).not.toBeVisible({timeout: 15000});
         await openPopup(pageA);
         await expect(pageA.locator(`${POPUP} .arkszept-footer`)).toContainText(/^v\d+\.\d+\.\d+/);
         await shot(pageA, '01-plugin-imported-popup');

@@ -1,6 +1,6 @@
 # ArkSzept
 
-Szyfrowane szepty między graczami — serwer gry nie widzi treści.
+Szyfrowane szepty między graczami (alias `/arkszept`) — serwer gry nie widzi treści.
 Klucze sesji ustalane są automatycznie przy parowaniu (X25519) — bez haseł do przepisywania. Wystarczy porównać z rozmówcą kod bezpieczeństwa poza grą.
 
 ## Instalacja
@@ -9,11 +9,11 @@ Klucze sesji ustalane są automatycznie przy parowaniu (X25519) — bez haseł d
 2. Otwórz [edytor pluginów](https://delwing.github.io/arkadia-web-client-extension/editor/).
 3. **Upload** → wskaż pobrany `arkszept.zip`.
 4. Zrestartuj klienta (albo przeloguj) — plugin ładuje się automatycznie.
-5. Weryfikacja: konsola przeglądarki pokazuje `[PluginManager] Plugin loaded: arkszept vX.Y.Z`.
+5. Weryfikacja: konsola przeglądarki pokazuje `[PluginManager] Plugin loaded: ArkSzept vX.Y.Z`.
 
 ## Użycie
 
-- Okno: alias `/arkszept` albo wpis „ArkSzept" w menu klienta.
+- Okno: alias `/arkszept`, wpis „ArkSzept" w menu klienta albo klawisz **ArkSzept** w dolnym pasku klawiszy.
 - Dodaj kontakt: imię, dopełniacz (forma „kogo", np. `bartka`) i celownik (forma „komu", np. `bartkowi`) — gra jest czuła na przypadek komendy, wtyczka nigdy nie zgaduje odmiany.
 - Formy można później poprawić: menu ⋮ → **Edytuj kontakt** (np. po zmianie odmiany imienia przez MG) — bez utraty parowania.
 - Opcjonalny nośnik: checkbox **Telepatia** w stopce + menu ⋮ → **Nośnik: telepatia** wysyła `pomysl do` zamiast `szepnij` (gra potwierdza echem „Myslisz do X: ..." — dostarczenie śledzone jak przy szepcie; odbiór telepatii działa zawsze). Telepatia: tekst max 2 linie na wiadomość (dłuższy = komunikat i odrzut przed wysyłką), tylko 1:1; parowanie zawsze szeptem (osoba na lokacji).

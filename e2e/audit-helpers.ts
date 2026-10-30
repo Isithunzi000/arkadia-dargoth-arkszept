@@ -550,10 +550,16 @@ export async function gotoList(page: Page): Promise<void> {
     }
 }
 
-// otwarcie rozmowy z kontaktem (klik wiersza na liscie)
+// otwarcie rozmowy z kontaktem (klik wiersza na liscie). Klik w sama
+// nazwe kontaktu, nie w centrum wiersza/maina: przy wezszym panelu
+// listy (v4.0.18: start 1000x650 = two-pane) i dluzszym podpisie
+// (np. "Oferta parowania od X") centrum bbox przesuwa sie na klikalna
+// pigulke "sparuj" (stopPropagation -> doPairClick zamiast otwarcia
+// rozmowy — skrzyzowane oferty zabijaja parowanie, audit-1 06).
 export async function openConversation(page: Page, name: string): Promise<void> {
     await gotoList(page);
-    await page.locator(`${POPUP} .arkszept-contact-row`, {hasText: name}).click();
+    await page.locator(`${POPUP} .arkszept-contact-row`, {hasText: name})
+        .locator('.arkszept-contact-name').first().click();
     await page.locator(`${POPUP} .arkszept-conv-name`, {hasText: name}).waitFor({state: 'visible'});
 }
 
@@ -632,6 +638,22 @@ export async function popupHistoryText(page: Page): Promise<string> {
 
 export async function shot(page: Page, name: string): Promise<void> {
     await page.screenshot({path: `${AUDIT_DIR}/${name}.png`});
+}
+
+// Deterministyczna zmiana rozmiaru panelu popupu (jak w macierzy wizualnej
+// U8 i w audit-7-fit) - ResizeObserver pluginu sam przestawi compact/two-pane.
+// Wspolne dla specow, ktore wymuszaja waski/stan dokowany; od v4.0.18 start
+// to 1000x650, wiec zadna z nich nie moze polegac na domyslnej szerokosci.
+export async function resizePanel(page: Page, w: number, h: number): Promise<void> {
+    await page.evaluate(([w, h]: [number, number]) => {
+        const root = document.querySelector('.arkszept-root') as HTMLElement;
+        const panel = root.closest('.floating-panel') as HTMLElement;
+        panel.style.width = w + 'px';
+        panel.style.height = h + 'px';
+        panel.style.left = '10px';
+        panel.style.top = '10px';
+    }, [w, h] as [number, number]);
+    await page.waitForTimeout(700); // ResizeObserver
 }
 
 // V6 (v1.8): cooldown glosowy 120 s po kazdej wysylce. Testy e2e wysylajace

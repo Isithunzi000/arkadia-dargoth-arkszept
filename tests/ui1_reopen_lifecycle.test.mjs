@@ -19,6 +19,9 @@ function compile({ stale = false, dirty = false, pending = false, recording = fa
     let vosRecording = recording ? {} : null;
     let vosStartPending = pending ? {} : null;
     let vosStopPending = null;
+    let lastClientCloseAt = 0;
+    let selfCloseInProgress = false;
+    const CLIENT_CLOSE_GUARD_MS = 500;
     let vosPreview = preview ? { caption: "szkic" } : null;
     let iosPreview = preview ? { caption: "obraz" } : null;
     let iosOverlayUrl = stale ? "blob:zoom" : null;

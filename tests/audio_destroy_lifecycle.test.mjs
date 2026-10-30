@@ -54,6 +54,7 @@ function compileHarness(vos) {
     loadVoicePtt: () => false,
     aliasId: null,
     menuHandle: null,
+    footerHandle: { removed: 0, remove() { this.removed += 1; } },
     popup: null,
     removeStyle: () => undefined,
     reassembly: { clear() {} },
@@ -92,7 +93,7 @@ function compileHarness(vos) {
     let {
       vos, statuses, apiRef, ui, activeContact, setStatus, window, mcVoiceTargets,
       VOICE_HARD_STOP_MS, VOICE_HARD_STOP_SOLO_MS, loadVoicePtt,
-      aliasId, menuHandle, popup, removeStyle, reassembly, pendingSends,
+      aliasId, menuHandle, footerHandle, popup, removeStyle, reassembly, pendingSends,
       controlEcho, noticedEchoes, sweepTimerId, contacts, iosPreviewUrl,
       iosOverlayUrl, activeContactName, inlineMode, inlineDirty, inlineSubmit,
       inlineGuardAction, lastSentAt, lastSentRef, busy, entropyPool, keygenAsync,

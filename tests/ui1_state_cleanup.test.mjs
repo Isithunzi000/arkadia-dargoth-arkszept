@@ -114,6 +114,8 @@ test("UI1 destroy resetuje caly stan transient i widokow", async () => {
     let apiRef = { aliases: { remove() {} }, triggers: { removeByTag() {} } };
     let aliasId = "alias";
     let menuHandle = null;
+    let footerRemovedCount = 0;
+    let footerHandle = { remove() { footerRemovedCount += 1; } };
     let popup = null;
     let ui = {};
     let contacts = new Map();
@@ -176,7 +178,7 @@ test("UI1 destroy resetuje caly stan transient i widokow", async () => {
       singlePaneView, settingsOpen, helpOpen, ttlMenuOpen, sasViewOpen,
       bearerMenuOpen, menuOpen, pickerOpen, emojiOpen, pendingConfirm,
       reactPickerFor, delConfirmEntry, iosOverlayUrl, iosPreview, vosPreview,
-      vosRecording, bindCapturing, mcMode, mcPicked, mcAutoNote,
+      vosRecording, bindCapturing, mcMode, mcPicked, mcAutoNote, footerRemoved: footerRemovedCount,
     }) };
   `);
   const h = factory(fn);
@@ -189,4 +191,6 @@ test("UI1 destroy resetuje caly stan transient i widokow", async () => {
   for (const key of ["inlineMode", "inlineGuardAction", "pendingConfirm", "reactPickerFor", "delConfirmEntry", "iosOverlayUrl", "iosPreview", "vosPreview", "vosRecording", "mcAutoNote"]) assert.equal(s[key], null, key);
   assert.equal(s.mcMode, "current");
   assert.equal(s.mcPicked.size, 0);
+  // v4.0.18: teardown footer buttona w destroy()
+  assert.equal(s.footerRemoved, 1, "destroy() zdejmuje footer button dokladnie raz");
 });

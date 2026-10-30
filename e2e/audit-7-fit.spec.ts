@@ -7,7 +7,7 @@
  *
  * REKALIBRACJA po U1/U2 (2026-09-21, pomiary sonda geo na realnym
  * kliencie, panel = .floating-panel klienta):
- *   - domyslny popup klienta to 640x288 (root 253.8x638 -> tryb
+ *   - wowczas domyslny popup klienta to 640x288 (root 253.8x638 -> tryb
  *     JEDNOPANELOWY: 638 < progu 640), compact OFF (>=240 px)
  *   - root ma overflow-y:auto - przy ekstremalnie niskim panelu calosc
  *     scrolluje, ale "Wyslij" zostaje w widocznym obszaru
@@ -15,14 +15,25 @@
  *     textarea 31.1 px, 3 linie 68 px, status 18 px (1 linia)
  *   - panel 250 px wysokosci: root 215.8 -> compact ON, Wyslij w srodku
  *
+ * REKALIBRACJA v4.0.18 (2026-10-29): plugin ustawia wlasny startowy
+ * rozmiar okna (initialWidth/Height: min(1000px, 85vw) x min(650px, 85vh)),
+ * wiec male 640x288 przestaje byc domyslne. Piny 1 i 3 pinuja to samo
+ * ogniwo regresji explicite przez resizePanel(640, 288) - scenariusz
+ * malych okien ma zostac pokryty na zawsze, niezaleznie od startowego
+ * rozmiaru. Nowy pin 6: start 1000x650 -> ustawienia bez scrolla.
+ *
  * Twarde piny geometryczne (regresja F11/F12):
- *   1. domyslny 640x288, sparowani + baner SAS + status: "Wyslij"
+ *   1. 640x288 (resize), sparowani + baner SAS + status: "Wyslij"
  *      w calosci wewnatrz .arkszept-root, compact OFF.
  *   2. waski viewport 350x720: to samo + status jedna linia (ellipsis).
- *   3. budzet z banerem SAS: baner <36 px, historia >=40 px, bez compact.
+ *   3. budzet z banerem SAS przy 640x288: baner <36 px, historia >=40 px,
+ *      bez compact.
  *   4. textarea autoGrow: 1 linia pusta (<=33) -> >=50 px przy 3 liniach
  *      -> 1 linia po wyslaniu.
  *   5. niski panel (250 px): compact ON, "Wyslij" nadal widoczny.
+ *   6. startowy 1000x650: panel w rozmiarze startowym, widok Ustawien
+ *      (najgorszy przypadek: oba klawisze bindu) miesci sie w scrollporcie
+ *      bez scrollowania.
  *
  * Screenshoty dowodowe do ARKSZEPT_AUDIT_DIR (przed/po dla raportu fali).
  */
@@ -30,6 +41,7 @@ import {expect, test} from '@playwright/test';
 import {
     POPUP,
     addContact,
+    openConversation,
     pairBoth,
     startPlayers,
     pumpAll,
@@ -91,7 +103,7 @@ test.describe('audyt 7: fit dolnego pasa (F11/F12)', () => {
     test.describe.configure({mode: 'serial'});
     test.setTimeout(300000);
 
-    test('01 domyslny 640x288: Wyslij w calosci widoczny z banerem i statusem', async ({browser}) => {
+    test('01 640x288 (resize): Wyslij w calosci widoczny z banerem i statusem', async ({browser}) => {
         const P = await startPlayers(browser, [['A', 'Adam', 'adama', 'adamowi'], ['B', 'Bartek', 'bartka', 'bartkowi']], {importZip: true});
         try {
             await addContact(P.A.page, 'Bartek', 'bartka', 'bartkowi');
@@ -101,6 +113,13 @@ test.describe('audyt 7: fit dolnego pasa (F11/F12)', () => {
             // warunki scenariusza: baner SAS i status echo po parowaniu
             await expect(P.A.page.locator(`${POPUP} .arkszept-banner`)).toHaveCount(1);
             await expect(P.A.page.locator(`${POPUP} .arkszept-status`)).toContainText('Sparowano');
+            // v4.0.18: startowy rozmiar pluginu to 1000x650 - to ogniwo
+            // regresji pinuje male okno explicite (jak przed zmiana)
+            await resizePanel(P.A.page, 640, 288);
+            // U1: po resize z dwoch paneli do 640px klient pokazuje
+            // jednopanelowo LISTE - otwieramy rozmowe, zeby mierzyc
+            // elementy konwersacji (wyslij/baner/status)
+            await openConversation(P.A.page, 'Bartek');
             const geo = await sendBtnGeo(P.A.page);
             console.log(`audit-7.01 geometria: ${JSON.stringify(geo)}`);
             await shotPanel(P.A.page, 'audit7-01-domyslny-640x288');
@@ -157,7 +176,7 @@ test.describe('audyt 7: fit dolnego pasa (F11/F12)', () => {
         });
     }
 
-    test('03 budzet domyslny z banerem SAS: baner <36 px, historia >=40 px, bez compact', async ({browser}) => {
+    test('03 budzet przy 640x288 (resize) z banerem SAS: baner <36 px, historia >=40 px, bez compact', async ({browser}) => {
         const P = await startPlayers(browser, [['A', 'Adam', 'adama', 'adamowi'], ['B', 'Bartek', 'bartka', 'bartkowi']], {importZip: true});
         try {
             await addContact(P.A.page, 'Bartek', 'bartka', 'bartkowi');
@@ -165,16 +184,21 @@ test.describe('audyt 7: fit dolnego pasa (F11/F12)', () => {
             await pairBoth(P.A.page, P.B.page, P.A.pump, P.B.pump);
             await pumpAll(P.A, P.B);
             await expect(P.A.page.locator(`${POPUP} .arkszept-banner`)).toHaveCount(1);
+            // v4.0.18: budzet byl kalibrowany dla 640x288 - pin explicite
+            await resizePanel(P.A.page, 640, 288);
+            // U1: po resize z dwoch paneli do 640px jednopanelowo pokazuje
+            // LISTE - otwieramy rozmowe przed pomiarem budzetu
+            await openConversation(P.A.page, 'Bartek');
             const g = await budgetGeo(P.A.page);
             console.log(`audit-7.03 budzet: ${JSON.stringify(g)}`);
-            await shotPanel(P.A.page, 'audit7-03-budzet-domyslny');
+            await shotPanel(P.A.page, 'audit7-03-budzet-640x288');
             expect(g.bannerH, `baner ma ${g.bannerH} px - powinien byc jednoliniowy (<36)`).toBeLessThan(36);
             // rekalibracja U1: zmierzone 45.8 px na realnym kliencie
             // (budzet: root 253.8 - header 32 - baner 34 - kompozer 32
             // - meta 24 - status 18 - checkboxy - gapy; dawny pin 75 px
             // liczony dla ukladu jednokolumnowego bez pasa meta)
             expect(g.historyH, `historia ma ${g.historyH} px - budzet daje >=40 (zmierzone 45.8)`).toBeGreaterThanOrEqual(40);
-            expect(g.compact, 'przy domyslnym rozmiarze (root ~254 px) compact ma byc wylaczony').toBe(false);
+            expect(g.compact, 'przy 640x288 (root ~254 px) compact ma byc wylaczony').toBe(false);
         } finally {
             for (const k of Object.keys(P)) await P[k].page.context().close().catch(() => {});
         }
@@ -218,6 +242,9 @@ test.describe('audyt 7: fit dolnego pasa (F11/F12)', () => {
             await expect(P.A.page.locator(`${POPUP} .arkszept-banner`)).toHaveCount(1);
             // deterministycznie: niski panel przez resize (sonda: root 215.8)
             await resizePanel(P.A.page, 640, 250);
+            // U1: po resize do 640px jednopanelowo pokazuje LISTE -
+            // otwieramy rozmowe przed pomiarem (root/historia/textarea)
+            await openConversation(P.A.page, 'Bartek');
             const g = await budgetGeo(P.A.page);
             console.log(`audit-7.05 budzet: ${JSON.stringify(g)}`);
             expect(g.rootH, `root ma ${g.rootH} px - scenariusz wymaga <240`).toBeLessThan(240);
@@ -226,6 +253,58 @@ test.describe('audyt 7: fit dolnego pasa (F11/F12)', () => {
             console.log(`audit-7.05 geometria: ${JSON.stringify(geo)}`);
             await shotPanel(P.A.page, 'audit7-05-compact-250');
             expect(geo.ok, `Wyslij poza widocznym obszarem .arkszept-root o ${geo.overflow} px`).toBe(true);
+        } finally {
+            for (const k of Object.keys(P)) await P[k].page.context().close().catch(() => {});
+        }
+    });
+
+    test('06 startowy 1000x650: panel w rozmiarze startowym, ustawienia bez scrolla (oba bindy)', async ({browser}) => {
+        // v4.0.18: plugin ustawia startowy rozmiar okna min(1000px, 85vw) x
+        // min(650px, 85vh). Cel: po wejsciu w ustawienia wszystko widac
+        // bez scrollowania - najgorszy przypadek to ustawiony bind (oba
+        // klawisze: Ustaw + Wyczysc). Viewport domyslny PW (1280x720):
+        // szerokosc = 1000, wysokosc = min(650, 612) = 612.
+        const P = await startPlayers(browser, [['A', 'Adam', 'adama', 'adamowi'], ['B', 'Bartek', 'bartka', 'bartkowi']], {importZip: true});
+        try {
+            await addContact(P.A.page, 'Bartek', 'bartka', 'bartkowi');
+            // najgorszy przypadek: bind ustawiony -> dwa klawisze w sekcji
+            await P.A.page.locator(`${POPUP} .arkszept-settings-btn`).click();
+            await expect(P.A.page.locator(`${POPUP} .arkszept-settings`)).toBeVisible();
+            await P.A.page.locator(`${POPUP} .arkszept-bind-set`).click();
+            await P.A.page.locator(`${POPUP} .arkszept-bind-label`).first()
+                .filter({hasText: 'naciśnij kombinację'}).waitFor();
+            await P.A.page.keyboard.press('Control+v');
+            await expect(P.A.page.locator(`${POPUP} .arkszept-bind-label`).first()).toContainText('CTRL+V');
+
+            const geo = await P.A.page.evaluate(() => {
+                const root = document.querySelector('.arkszept-root');
+                const panel = root?.closest('.floating-panel');
+                const settings = document.querySelector('.arkszept-root .arkszept-settings');
+                const host = settings?.parentElement; // .arkszept-history = scrollport
+                const setBtn = document.querySelector('.arkszept-root .arkszept-bind-set');
+                const clearBtn = document.querySelector('.arkszept-root .arkszept-bind-clear');
+                if (!root || !panel || !settings || !host || !setBtn || !clearBtn) {
+                    return {ok: false, why: 'brak elementow'};
+                }
+                const r1 = (v: number) => Math.round(v * 10) / 10;
+                const hostR = host.getBoundingClientRect();
+                return {
+                    ok: true,
+                    panelW: r1(panel.getBoundingClientRect().width),
+                    panelH: r1(panel.getBoundingClientRect().height),
+                    hostScrolls: host.scrollHeight > host.clientHeight + 1,
+                    setVisible: setBtn.getBoundingClientRect().bottom <= hostR.bottom + 1,
+                    clearVisible: clearBtn.getBoundingClientRect().bottom <= hostR.bottom + 1,
+                };
+            });
+            console.log(`audit-7.06 geometria: ${JSON.stringify(geo)}`);
+            await shotPanel(P.A.page, 'audit7-06-start-1000x650-ustawienia');
+            expect(geo.ok).toBe(true);
+            expect(geo.panelW, `startowa szerokosc panelu ${geo.panelW} - ma byc ~1000`).toBeGreaterThanOrEqual(950);
+            expect(geo.panelH, `startowa wysokosc panelu ${geo.panelH} - ma byc ~612-650`).toBeGreaterThanOrEqual(590);
+            expect(geo.hostScrolls, 'widok ustawien ma sie miescic w scrollporcie bez scrolla').toBe(false);
+            expect(geo.setVisible, 'klawisz Ustaw bind ma byc widoczny bez scrolla').toBe(true);
+            expect(geo.clearVisible, 'klawisz Wyczysc bind ma byc widoczny bez scrolla').toBe(true);
         } finally {
             for (const k of Object.keys(P)) await P[k].page.context().close().catch(() => {});
         }

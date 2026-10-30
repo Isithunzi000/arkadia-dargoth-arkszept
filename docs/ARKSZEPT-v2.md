@@ -4,7 +4,7 @@ Wersja dokumentu: 1.1 (2026-09-28)
 Status: normatywny — zatwierdzony 2026-09-28 (decyzja ownera: zero
 kompatybilności wstecznej, ratchet twardo obowiązkowy).
 
-**Stan implementacji (2026-10-29, aktualny plugin 4.0.17):** zrealizowane
+**Stan implementacji (2026-10-30, aktualny plugin 4.0.18):** zrealizowane
 i zwolnione — fale W1–W4 zamknięte: rdzeń ratcheta w wire.js (plugin
 3.9.0, rp `a3ee207`), mirror `arkadia-dargoth-testy` + wektory
 ratcheta w Lua (32/32), release v3.9.0, macierz e2e 5/5 (chromium,
@@ -61,6 +61,11 @@ obserwatorów bez kasowania trwałych danych. Wire/GMCP/LPC bez zmian.
 strażnik definicji tokenów CSS; automatyczny E2E przy pushu ograniczony
 do Chromium, a pełna macierz pozostaje dostępna ręcznie.
 Wire/GMCP/LPC bez zmian.
+4.0.18 (2026-10-30): startowy rozmiar okna min(1000px, 85vw) x
+min(650px, 85vh) (ustawienia bez scrolla po wejsciu; user-resize
+wygrywa z initial), footer button "ArkSzept" (tone danger, komenda
+/arkszept, zero extras) w pasku klawiszy klienta, etykieta katalogowa
+ArkSzept + opis bez wzmianek o serwerze. Wire/GMCP/LPC bez zmian.
 
 Zmiany v1.1 (2026-09-28, fala A1 — korekty z audytu przyrostowego):
 stan implementacji zaktualizowany po zamknięciu W2–W4; w pkt 6.7.5

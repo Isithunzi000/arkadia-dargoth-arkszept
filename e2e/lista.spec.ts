@@ -22,6 +22,7 @@ import {
     POPUP,
     popupHistoryText,
     pumpAll,
+    resizePanel,
     startPlayers,
 } from './audit-helpers';
 
@@ -89,7 +90,9 @@ test.describe.serial('arkszept e2e: lista kontaktow i layout', () => {
         const rowB = P.A.page.locator(LIST, {hasText: 'Bartek'});
         await expect(rowB).toHaveAttribute('role', 'option');
         await expect(rowB.locator('.arkszept-avatar')).toHaveText('B');
-        await rowB.click();
+        // klik w sama nazwe, nie centrum wiersza (pigulka "sparuj"
+        // potrafi wejsc pod centrum bbox przy dluzszym podpisie)
+        await rowB.locator('.arkszept-contact-name').click();
         await expect(P.A.page.locator(`${POPUP} .arkszept-conv-name`)).toContainText('Bartek');
         await expect(rowB).toHaveAttribute('aria-selected', 'true');
     });
@@ -166,8 +169,13 @@ test.describe.serial('arkszept e2e: lista kontaktow i layout', () => {
     });
 
     test('07 layout: dokowany popup jednopanelowy (root < 640)', async () => {
-        // dokowany (domyslnie waski): tryb jednopanelowy
+        // Nowy start 4.0.18 to 1000x650 (dwa panele), wiec stara zasada
+        // "domyslny popup jest zawsze waski" juz nie obowiazuje. Jednopanelowosc
+        // wymuszamy jawna zmiana szerokosci panelu ponizej 640 - to jest
+        // scenariusz "dokowany", ktory test oryginalnie opisywal.
         await gotoList(P.A.page);
+        await resizePanel(P.A.page, 620, 450);
+        await P.A.page.waitForTimeout(400); // ResizeObserver przeprojektowuje panele
         await expect(P.A.page.locator(POPUP)).not.toHaveClass(/arkszept-two-pane/);
         // single-pane: klik w wiersz -> rozmowa (lista znika), strzalka -> lista
         await P.A.page.locator(LIST, {hasText: 'Bartek'}).click();
@@ -205,6 +213,12 @@ test.describe.serial('arkszept e2e: lista kontaktow i layout', () => {
     });
 
     test('10 dirty guard: brudna edycja + klik innego wiersza -> pytanie, Wroc/Odrzuc', async () => {
+        // Nawigacja strzalka wstecz istnieje tylko w trybie jednopanelowym;
+        // od v4.0.18 start to 1000x650 (dwa panele), wiec waski panel
+        // wymuszamy explicite PRZED wejsciem w formularz (resize po
+        // zabrudzeniu moglby zrzucic formularz przy przejsciu na liste).
+        await openPopup(P.A.page);
+        await resizePanel(P.A.page, 620, 450);
         await openConversation(P.A.page, 'Czeslaw');
         await clickMenuItem(P.A.page, 'Edytuj kontakt');
         // brudnimy formularz (zmiana dopelniacza)
@@ -229,27 +243,39 @@ test.describe.serial('arkszept e2e: lista kontaktow i layout', () => {
         await expect(P.A.page.locator(`${POPUP} .arkszept-inline-guard`)).toHaveCount(0);
     });
 
-    test('11 layout: dwupanelowosc po wymuszeniu szerokosci panelu (prog 640)', async () => {
-        // Dokowany popup to 40% viewportu z clamp 250-500 px -> zawsze
-        // jednopanelowy (test 07). Dwupanelowosc sprawdzamy wymuszajac
-        // szerokosc PANELU inline (max-width off + 900px) - ResizeObserver
-        // pluginu obserwuje root (UI-v3 pkt 2). Popout odpadl jako sciezka:
-        // geometria floating paneli zalezy od layout managera/managera okien
-        // (compact na webkit i ff-w-CI; flake CI 35828993186).
+    test('11 layout: dwupanelowosc - prog 640 w obie strony', async () => {
+        // Od v4.0.18 start to 1000x650, wiec domyslnie popup jest DWUpanelowy
+        // (stare zalozenie "dokowany = zawsze jednopanelowy" z testu 07 nie
+        // obowiazuje - test 07 wymusza waski panel explicite). Prog 640
+        // sprawdzamy w obie strony przez resizePanel (wzorzec z audit-7-fit;
+        // popout odpadal jako sciezka: geometria floating paneli zalezy od
+        // layout managera; flake CI 35828993186).
         await openPopup(P.A.page);
         await expect(P.A.page.locator(POPUP)).toBeVisible({timeout: 30000});
-        await expect(P.A.page.locator(POPUP), 'domyslnie jednopanelowy (root < 640)').not.toHaveClass(/arkszept-two-pane/);
-        await P.A.page.evaluate(() => {
-            const panel = document.querySelector(
-                '.floating-panel:has(.arkszept-root), .managed-panel:has(.arkszept-root)') as HTMLElement | null;
-            if (panel) {
-                panel.style.setProperty('max-width', 'none', 'important');
-                panel.style.setProperty('width', '900px', 'important');
-            }
-        });
-        await P.A.page.waitForTimeout(1000); // ResizeObserver
-        await expect(P.A.page.locator(POPUP)).toHaveClass(/arkszept-two-pane/, {timeout: 15000});
+        // Test 10 zostawia panel z inline 620x450 (resizePanel), wiec "default"
+        // i tak jest zabrany - szeroki stan wymuszamy explicite. Sam kontrakt
+        // "start 1000x650 = dwa panele" pilnuje audit-7-fit test 06.
+        await resizePanel(P.A.page, 1000, 650);
+        await expect(P.A.page.locator(POPUP), 'szeroki panel (>= 640)')
+            .toHaveClass(/arkszept-two-pane/);
         // obie panely widoczne naraz
+        await expect(P.A.page.locator(`${POPUP} [role=listbox]`)).toBeVisible();
+        await expect(P.A.page.locator(`${POPUP} .arkszept-conv-name`)).toBeVisible();
+        // waski panel -> jednopanelowy. UWAGA: ktory panel widac, zalezy od
+        // singlePaneView (U1) - po testach 07-10 A moze ladowac w rozmowie,
+        // wiec liczymy widoczne panele zamiast zakladac, ze to zawsze lista.
+        await resizePanel(P.A.page, 620, 450);
+        await expect(P.A.page.locator(POPUP)).not.toHaveClass(/arkszept-two-pane/, {timeout: 15000});
+        const visiblePanes = await P.A.page.evaluate(() => {
+            const root = document.querySelector('.arkszept-root');
+            if (!root) return 0;
+            return [...root.querySelectorAll('.arkszept-list-pane, .arkszept-conv-pane')]
+                .filter(p => !p.classList.contains('arkszept-hidden')).length;
+        });
+        expect(visiblePanes, 'dokladnie jeden panel w trybie jednopanelowym').toBe(1);
+        // z powrotem szeroki -> dwupanelowy
+        await resizePanel(P.A.page, 900, 650);
+        await expect(P.A.page.locator(POPUP)).toHaveClass(/arkszept-two-pane/, {timeout: 15000});
         await expect(P.A.page.locator(`${POPUP} [role=listbox]`)).toBeVisible();
         await expect(P.A.page.locator(`${POPUP} .arkszept-conv-name`)).toBeVisible();
     });

@@ -1807,3 +1807,53 @@ class TestW32EmojiOverlay(unittest.TestCase):
             "W32/4.0.15: pozycjonowanie MUSI byc wywolane PO appendChild - "
             "pusty host ma display:none (root>div:empty) i rect 0x0",
         )
+
+
+class TestV4018StartSizeAndFooter(unittest.TestCase):
+    """Fala v4.0.18 (2026-10-29, zielone swiatlo):
+    - startowy rozmiar okna popupu 1000x650 z kapami 85vw/85vh - po wejsciu
+      w ustawienia wszystko widac bez scrolla (dotychczas domyslne 640x288
+      klienta ucinalo sekcje bindu); rozmiar ustawiony przez usera wygrywa
+      z initial (gwarancja klienta), wiec zmiana dotyczy tylko pierwszego
+      otwarcia,
+    - footer button w globalnym pasku klawiszy klienta (natywne API, ten
+      sam mechanizm co ArkMail): label ArkSzept, komenda /arkszept,
+      tone "danger" (czerwony styl klienta) i ZERO extras - bez state
+      (brak is-on/kropki), bez update/badge, bez order i bez wlasnego CSS;
+      dashed border dokleja sam klient przez .footer-button--plugin."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    def test_popup_start_size(self):
+        m = re.search(r"registerPersistentPopup\(\{[\s\S]*?\}\)\)", self.ts)
+        self.assertIsNotNone(m, "rejestracja persistent popupu")
+        body = m.group(0)
+        self.assertIn("initialWidth", body, "startowa szerokosc okna popupu")
+        self.assertIn("initialHeight", body, "startowa wysokosc okna popupu")
+        self.assertIn('initialWidth: "min(1000px, 85vw)"', body)
+        self.assertIn('initialHeight: "min(650px, 85vh)"', body)
+
+    def test_footer_button_registered(self):
+        self.assertIn("registerFooterButton(", self.ts,
+                      "footer button ma byc zarejestrowany (jak w ArkMailu)")
+
+    def test_footer_button_shape(self):
+        # klawisz ma byc DOKLADNIE taki, jak oferuje klient - bez extras
+        m = re.search(r"registerFooterButton\([^)]*\{[\s\S]*?\}\s*\)", self.ts)
+        self.assertIsNotNone(m, "rejestracja footer buttona")
+        body = m.group(0)
+        self.assertIn('label: "ArkSzept"', body)
+        self.assertIn('command: "/arkszept"', body)
+        self.assertIn('tone: "danger"', body, "czerwony styl klienta (danger)")
+        self.assertNotIn("state:", body, "bez state - brak is-on/kropki")
+        self.assertNotIn("order:", body, "bez order - domyslna kolejnosc")
+        self.assertNotIn("tooltip", body, "bez wlasnego tooltipa")
+
+    def test_footer_button_destroyed(self):
+        # teardown cyklu zycia: restart pluginu nie moze zostawiac buttona
+        i = self.ts.index("export async function destroy")
+        body = self.ts[i:i + 2500]
+        self.assertIn("footerHandle.remove()", body,
+                      "destroy() musi zdejmowac footer button")
