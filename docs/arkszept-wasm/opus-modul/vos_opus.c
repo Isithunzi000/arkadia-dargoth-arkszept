@@ -2,24 +2,42 @@
  * Ustawienia 1:1 z referencja `opus_demo -e voip 48000 1 6000`
  * (złoty wektor op6_wasm.bit): 48 kHz mono, OPUS_APPLICATION_VOIP,
  * bitrate 6000, VBR on, ramka 20 ms = 960 probek.
+ * Fala 4.0.19: bitrate i VBR jako parametry vos_enc_create — CBR
+ * (vbr=0) daje deterministyczny rozmiar ramki (bitrate/400 B), VBR
+ * zachowuje złoty wektor bajt-w-bajt (opus-golden.test.mjs).
  * Link: emcc vos_opus.c libopus.a (patrz README.md, receptura).
  */
 #include <stdlib.h>
 #include <opus.h>
 #include <emscripten.h>
 
+/* Wewnetrzna funkcja libopus (src/opus_decoder.c, nie w naglowkach
+ * publicznych): dekodowanie do 24-bit z referencyjna konwersja s16
+ * jak w opus_demo. Sygnatura stabilna w 1.x — deklaracja lokalna. */
+extern int opus_decode24(OpusDecoder *st, const unsigned char *data,
+                         opus_int32 len, opus_int32 *pcm, int frame_size,
+                         int decode_fec);
+
+/* libopus.a zbudowana ze stack protector (nowszy emcc); 3.1.61 nie
+ * dostarcza symboli — definicje lokalne. Guard stalozwartosciowy,
+ * fail = abort; dla kodeka audio w WASM akceptowalne. */
+uintptr_t __stack_chk_guard = (uintptr_t)0x5eed5eed;
+void __stack_chk_fail(void) { abort(); }
+
 #define VOS_RATE 48000
 #define VOS_CH 1
 #define VOS_FRAME 960 /* 20 ms @ 48 kHz */
 
 EMSCRIPTEN_KEEPALIVE
-OpusEncoder *vos_enc_create(void) {
+OpusEncoder *vos_enc_create(int bitrate_bps, int vbr) {
     int err = OPUS_OK;
     OpusEncoder *enc = opus_encoder_create(VOS_RATE, VOS_CH,
                                            OPUS_APPLICATION_VOIP, &err);
     if (!enc || err != OPUS_OK) return NULL;
-    opus_encoder_ctl(enc, OPUS_SET_BITRATE(6000));
-    opus_encoder_ctl(enc, OPUS_SET_VBR(1));
+    if (bitrate_bps > 0) {
+        opus_encoder_ctl(enc, OPUS_SET_BITRATE(bitrate_bps));
+    }
+    opus_encoder_ctl(enc, OPUS_SET_VBR(vbr));
     return enc;
 }
 

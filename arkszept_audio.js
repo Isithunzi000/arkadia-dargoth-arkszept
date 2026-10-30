@@ -6,7 +6,7 @@
 // .__arkszeptVosAdapter — ta sama szew co w rp (twin W5.6).
 import { CODEC2_WASM_B64, OPUS_WASM_B64 } from "./vos_wasm.js";
 import { muxOpusWebM, demuxOpusWebM } from "./webm.js";
-import { downmixToMono, resampleTo8k } from "./vos.js";
+import { downmixToMono, resampleTo48k } from "./vos.js";
 import { ARKSZEPT_AUDIO_WORKLET_SOURCE } from "./arkszept_audio_worklet.js";
 
 // binaria WASM z base64 bundle'a (strictny b64 — dane sa nasze)
@@ -160,8 +160,11 @@ export function createWebVosAdapter(options = {}) {
     return { pcm, sampleRate: 8000, webm };
   }
 
-  function start() {
+  function start(options = {}) {
     if (startPromise || session) return Promise.reject(new Error("Nagrywanie juz trwa"));
+    // fala 4.0.19: bitrate nagrania z tieru diety (solo 12k/duo 8k/trio
+    // 6.4k); domyslnie 6000 bps = dotychczasowe zachowanie v1.8
+    const bitrateBps = options.bitrateBps ?? 6000;
     const s = {
       id: ++generation,
       stream: null,
@@ -234,7 +237,7 @@ export function createWebVosAdapter(options = {}) {
         if (typeof MediaRecorder !== "undefined" && MediaRecorder.isTypeSupported("audio/webm;codecs=opus")) {
           s.recorder = new MediaRecorder(s.stream, {
             mimeType: "audio/webm;codecs=opus",
-            audioBitsPerSecond: 6000,
+            audioBitsPerSecond: bitrateBps,
           });
           s.recorder.ondataavailable = (event) => {
             if (!s.closed && session === s && event.data.size > 0) s.webmChunks.push(event.data);
@@ -400,7 +403,9 @@ export function createWebVosAdapter(options = {}) {
       }
     },
     // U4c: dekodowanie pliku przez decodeAudioData (mp3/wav/ogg/flac/
-    // m4a — co strawi przegladarka), downmix mono + resample 8 kHz
+    // m4a — co strawi przegladarka), downmix mono. Fala 4.0.19: zwraca
+    // PCM w ORYGINALNEJ probkowaniu ({pcm, sampleRate}) — resampling do
+    // 8 k (Codec2) albo 48 k (Opus) dopiero w torze kodowania.
     async decodeAudioFile(bytes) {
       const tmpCtx = new AudioContext();
       try {
@@ -410,19 +415,26 @@ export function createWebVosAdapter(options = {}) {
           ch.push(new Float32Array(buf.getChannelData(c)));
         }
         const mono = downmixToMono(ch);
-        return resampleTo8k(mono, buf.sampleRate);
+        const pcm = new Int16Array(mono.length);
+        for (let i = 0; i < mono.length; i++) {
+          pcm[i] = Math.round(Math.max(-1, Math.min(1, mono[i])) * 32767);
+        }
+        return { pcm, sampleRate: buf.sampleRate };
       } finally {
         void tmpCtx.close().catch(() => undefined);
       }
     },
-    // U4c: kandydat Opus dla pliku czysto z WASM: upsampling 8k->48k,
-    // vos_enc po 960 probek, mux WebM (webm.js) — deterministycznie,
-    // bez MediaRecorder i bez real-time (spike 11 + decyzja 23)
-    async encodeOpusWebm(pcm8k) {
+    // U4c: kandydat Opus dla pliku czysto z WASM: resampling do 48 kHz
+    // windowed-sinc (fala 4.0.19 — pelne pasmo z oryginalnej pliku,
+    // zero-stuff z v1.8 zostawial obrazy), vos_enc CBR z bitrate'u
+    // tieru, mux WebM (webm.js) — deterministycznie, bez MediaRecorder
+    // i bez real-time (spike 11 + decyzja 23)
+    async encodeOpusWebm(pcm, fromRate = 8000, bitrateBps = 6000) {
       const M = await opus();
-      const up = new Int16Array(pcm8k.length * 6);
-      for (let i = 0; i < up.length; i++) up[i] = pcm8k[Math.floor(i / 6)];
-      const enc = M._vos_enc_create();
+      const f32 = new Float32Array(pcm.length);
+      for (let i = 0; i < pcm.length; i++) f32[i] = pcm[i] / 32768;
+      const up = resampleTo48k(f32, fromRate);
+      const enc = M._vos_enc_create(bitrateBps, 0);
       const pcmPtr = M._malloc(960 * 2);
       const outPtr = M._malloc(4000);
       const packets = [];

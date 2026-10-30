@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { VOICE_DIET_BITRATE_BPS, voiceDietCapMs, voiceTierLines } from "../vos.js";
+import { voiceBudgetBytes } from "../wire.js";
 
 const source = readFileSync(new URL("../index.ts", import.meta.url), "utf8");
 
@@ -25,6 +27,9 @@ function compileUi(vos) {
   const snippet = [
     functionSource("onVoiceBindKeyup", "onRootKeydown"),
     functionSource("onWindowBlur", "imageUrlFor"),
+    functionSource("vosDietPlan", "startVosRecording")
+      .replace("function vosDietPlan(n: number, budgetBytes: number): { bitrateBps: number; capMs: number } | null", "function vosDietPlan(n, budgetBytes)")
+      .replace("function vosDietLines(n: number, targets: Contact[]): number", "function vosDietLines(n, targets)"),
     functionSource("startVosRecording", "finishVosRecording"),
     functionSource("finishVosRecording", "renderVosRecIndicator"),
     functionSource("vosAbort", "loadEmojiRecent"),
@@ -59,12 +64,20 @@ function compileUi(vos) {
     isWindowOpen: () => true,
     trimSilence: (pcm) => ({ pcm, durationMs: 1000 }),
     dietFromWebm: () => null,
+    voiceDietCapMs,
+    voiceBudgetBytes,
+    voiceTierLines,
+    VOICE_DIET_BITRATE_BPS,
+    bearerOf: (c) => c.bearer || "szept",
+    TELEPATHY_MAX_LINES: 2,
   };
   const factory = new Function("deps", `
     const {
       vos, statuses, apiRef, ui, activeContact, setStatus, window, mcVoiceTargets,
       VOICE_HARD_STOP_MS, VOICE_HARD_STOP_SOLO_MS, loadVoicePtt,
       loadVoiceBind, isWindowOpen, trimSilence, dietFromWebm,
+      voiceDietCapMs, voiceBudgetBytes, voiceTierLines, VOICE_DIET_BITRATE_BPS,
+      bearerOf, TELEPATHY_MAX_LINES,
     } = deps;
     let vosRecording = null;
     let vosPreview = null;

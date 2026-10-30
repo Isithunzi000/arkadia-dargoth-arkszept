@@ -120,7 +120,7 @@ describe("codec2 WASM (bundle plugina)", () => {
 describe("opus WASM + WebM (sciezka Safari, decyzja 23)", () => {
     test("enc -> mux WebM -> demux -> dec: roundtrip z sygnalem", async () => {
         const M = await opusFactory();
-        const enc = M._vos_enc_create();
+        const enc = M._vos_enc_create(6000, 1);
         const sr = 48000;
         const pcm = sinePcm(0.5, sr);
         // enkoder je po 960 probek (20 ms)
@@ -166,7 +166,7 @@ describe("opus WASM + WebM (sciezka Safari, decyzja 23)", () => {
         const src = sinePcm(1, 8000);
         const up = new Int16Array(src.length * 6);
         for (let i = 0; i < up.length; i++) up[i] = src[Math.floor(i / 6)];
-        const enc = M._vos_enc_create();
+        const enc = M._vos_enc_create(6000, 1);
         const pcmPtr = M._malloc(960 * 2);
         const outPtr = M._malloc(4000);
         const packets = [];

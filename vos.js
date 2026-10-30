@@ -17,6 +17,38 @@ export function voiceTierLines(n) {
     return n >= 4 ? 1 : VOICE_TIER_LINES[n];
 }
 
+// fala 4.0.19 (jakosc z budzetu): Opus CBR per tier, cap czasu dieta
+// liczony z budzetu zamiast sztywnych 30 s. Ramka 20 ms = bitrate/400 B
+// (CBR, bitrate podzielne przez 400 -> calkowite bajty ramki); kontener
+// diet = 2 B naglowek + 2 B/pakiet (tests/vos-diet.test.mjs). Ponizej
+// podlogi 5 s dieta nie wchodzi (N >= 4 zawsze dostaje Codec2 1300).
+export const VOICE_DIET_BITRATE_BPS = { 1: 12000, 2: 8000, 3: 6400 };
+export const VOICE_DIET_FLOOR_MS = 5000;
+
+/** Rozmiar kontenera diet dla CBR: ceil(d/20) ramek x (bajty+2) + 2. */
+export function opusDietBytes(bitrateBps, durationMs) {
+    const frame = bitrateBps / 400;
+    const frames = Math.ceil(durationMs / 20);
+    return frames * (frame + 2) + 2;
+}
+
+/**
+ * Najdluzsze nagranie, jakie zmiesci sie w budzecie jako dieta CBR
+ * (naglowek kontenera + caption odejmowane przed podzialem).
+ * @param {number} n liczba odbiorcow (tier)
+ * @param {number} budgetBytes budzet glosu tieru (voiceBudgetBytes)
+ * @param {number} [captionLen] bajty captionu (domyslnie 0)
+ * @returns {number|null} cap w ms albo null (tier bez diety)
+ */
+export function voiceDietCapMs(n, budgetBytes, captionLen = 0) {
+    const br = n >= 4 ? undefined : VOICE_DIET_BITRATE_BPS[n];
+    if (!br) return null;
+    const frame = br / 400;
+    const frames = Math.floor((budgetBytes - captionLen - 2) / (frame + 2));
+    const capMs = frames * 20;
+    return capMs >= VOICE_DIET_FLOOR_MS ? capMs : null;
+}
+
 // etykiety jakosci do podgladu (16.5: "jakosc: dobra radiowa" itd.)
 export const CODEC_LABELS = {
     6: "komunikatorowa",
@@ -132,9 +164,47 @@ export function downmixToMono(channels) {
     return out;
 }
 
+// fala 4.0.19: antyaliasing w torze 8 kHz. Decymacja bez filtra
+// odbija czestotliwosci powyzej 4 kHz z powrotem do pasma (np. ton
+// 6 kHz z 16 kHz laduje na 2 kHz — metaliczna grzechotka). Rdzen:
+// windowed-sinc low-pass + Blackman, 33 tagi, cutoff 3600 Hz
+// (90% Nyquista wyjscia), suma znormalizowana do 1 (jednostkowe DC).
+const FIR_M = 16;
+const FIR_CUTOFF_HZ = 3600;
+const firCache = new Map();
+
+// Rdzen windowed-sinc (Blackman) o zadanym pol-rozmiarze i cutoff w Hz
+// wejscia. Cache pod kluczem rate+cutoff+rozmiar — wspolny dla toru 8 k
+// i 48 k (fala 4.0.19).
+function firKernelFor(fromRate, cutoffHz, halfM) {
+    const key = `${fromRate}:${cutoffHz}:${halfM}`;
+    let k = firCache.get(key);
+    if (k) return k;
+    const normCut = cutoffHz / fromRate; // cykle na probke wejscia
+    const raw = new Float64Array(2 * halfM + 1);
+    let sum = 0;
+    for (let i = 0; i <= 2 * halfM; i++) {
+        const t = i - halfM;
+        const win = 0.42 + 0.5 * Math.cos((Math.PI * t) / halfM) + 0.08 * Math.cos((2 * Math.PI * t) / halfM);
+        const s = t === 0 ? 2 * normCut : Math.sin(2 * Math.PI * normCut * t) / (Math.PI * t);
+        raw[i] = s * win;
+        sum += raw[i];
+    }
+    k = new Float64Array(2 * halfM + 1);
+    for (let i = 0; i <= 2 * halfM; i++) k[i] = raw[i] / sum;
+    firCache.set(key, k);
+    return k;
+}
+
+function firKernel(fromRate) {
+    return firKernelFor(fromRate, FIR_CUTOFF_HZ, FIR_M);
+}
+
 /**
- * Resampling liniowy do 8 kHz mono int16 (tor Codec2; Opus upsampluje
- * osobno do 48 k). Dla fromRate === 8000 dlugosc bez zmian.
+ * Resampling do 8 kHz mono int16 (tor Codec2; Opus plikowy ma osobny
+ * resampler do 48 k). fromRate > 8000: konwolucja windowed-sinc
+ * (antyaliasing, powyzej). fromRate <= 8000: interpolacja liniowa
+ * (up-sampling, brak obrazow do tloczenia). Dla 8000 dlugosc bez zmian.
  * @param {Float32Array} pcm float -1..1
  * @param {number} fromRate
  * @returns {Int16Array}
@@ -143,30 +213,104 @@ export function resampleTo8k(pcm, fromRate) {
     const ratio = fromRate / 8000;
     const n = Math.floor(pcm.length / ratio);
     const out = new Int16Array(n);
+    if (fromRate <= 8000) {
+        for (let i = 0; i < n; i++) {
+            const pos = i * ratio;
+            const a = Math.floor(pos);
+            const b = Math.min(a + 1, pcm.length - 1);
+            const frac = pos - a;
+            const v = pcm[a] + (pcm[b] - pcm[a]) * frac;
+            out[i] = Math.round(Math.max(-1, Math.min(1, v)) * 32767);
+        }
+        return out;
+    }
+    const k = firKernel(fromRate);
+    const len = pcm.length;
     for (let i = 0; i < n; i++) {
-        const pos = i * ratio;
-        const a = Math.floor(pos);
-        const b = Math.min(a + 1, pcm.length - 1);
-        const frac = pos - a;
-        const v = pcm[a] + (pcm[b] - pcm[a]) * frac;
-        out[i] = Math.round(Math.max(-1, Math.min(1, v)) * 32767);
+        const pos = (i * fromRate) / 8000;
+        const base = Math.floor(pos);
+        const frac = pos - base;
+        let acc = 0;
+        for (let t = 0; t <= 2 * FIR_M; t++) {
+            // rdzen probkowany w (t - frac): lerp miedzy k[t-1] a k[t],
+            // deterministyczny blad fazy << 1 probki wejscia
+            const k0 = k[t - 1 < 0 ? 0 : t - 1];
+            const k1 = k[t];
+            const w = k0 * frac + k1 * (1 - frac);
+            const idx = base + t - FIR_M;
+            const sample = idx < 0 ? pcm[0] : idx >= len ? pcm[len - 1] : pcm[idx];
+            acc += w * sample;
+        }
+        out[i] = Math.round(Math.max(-1, Math.min(1, acc)) * 32767);
     }
     return out;
 }
 
 /**
- * Twardy cap czasu dla pliku (V2/V5 v1.8): nagranie z mikrofonu
- * zatrzymuje sie samo, plik jest ciety do capu (z notka w podgladzie).
- * Tryb solo (N = 1): 30 s; tryb multi (N >= 2): 10 s. Domyslnie multi
- * (kompatybilnosc wywolan z v1.7).
+ * Resampling do 48 kHz mono int16 (tor plikowy Opus, fala 4.0.19) —
+ * pelne pasmo z oryginalnej probkowania pliku. Konwolucja windowed-sinc
+ * w obie strony: antyaliasing przy decymacji (>48 k) i tlumienie obrazow
+ * przy interpolacji (<48 k; zero-stuff z v1.8 zostawial kopie widma
+ * przy wielokrotnosciach fromRate). Cutoff 90% Nyquista strony wejscia,
+ * przy upsamplingu polowa tagow skalowana w gore (FIR_M * 48000/fromRate),
+ * zeby zbocze filtra bylo rownie strome. 48000: czysta konwersja float ->
+ * int16.
+ * @param {Float32Array} pcm float -1..1
+ * @param {number} fromRate
+ * @returns {Int16Array} 48 kHz mono
+ */
+export function resampleTo48k(pcm, fromRate) {
+    if (fromRate === 48000) {
+        const out = new Int16Array(pcm.length);
+        for (let i = 0; i < pcm.length; i++) {
+            out[i] = Math.round(Math.max(-1, Math.min(1, pcm[i])) * 32767);
+        }
+        return out;
+    }
+    const lowSide = Math.min(fromRate, 48000);
+    const cutoff = (lowSide / 2) * 0.9;
+    const halfM = fromRate < 48000
+        ? Math.min(128, Math.max(FIR_M, Math.ceil((FIR_M * 48000) / fromRate)))
+        : FIR_M;
+    const k = firKernelFor(fromRate, cutoff, halfM);
+    const ratio = fromRate / 48000;
+    const n = Math.floor(pcm.length / ratio);
+    const out = new Int16Array(n);
+    const len = pcm.length;
+    for (let i = 0; i < n; i++) {
+        const pos = i * ratio;
+        const base = Math.floor(pos);
+        const frac = pos - base;
+        let acc = 0;
+        for (let t = 0; t <= 2 * halfM; t++) {
+            const k0 = k[t - 1 < 0 ? 0 : t - 1];
+            const k1 = k[t];
+            const w = k0 * frac + k1 * (1 - frac);
+            const idx = base + t - halfM;
+            const sample = idx < 0 ? pcm[0] : idx >= len ? pcm[len - 1] : pcm[idx];
+            acc += w * sample;
+        }
+        out[i] = Math.round(Math.max(-1, Math.min(1, acc)) * 32767);
+    }
+    return out;
+}
+
+/**
+ * Twardy cap czasu dla pliku (V2/V5 v1.8 + fala 4.0.19): nagranie z
+ * mikrofonu zatrzymuje sie samo, plik jest ciety do capu (z notka w
+ * podgladzie). Tryb solo (N = 1): 30 s; tryb multi (N >= 2): 10 s.
+ * Domyslnie multi (kompatybilnosc wywolan z v1.7). Jawny capMs
+ * (fala 4.0.19) nadpisuje cap trybu — tor plikowy solo tnie do capu
+ * diety, nie do sufitu protokolu.
  * @param {Int16Array} pcm
  * @param {number} sampleRate
  * @param {"solo"|"multi"} [mode]
+ * @param {number|null} [capMs]
  * @returns {{pcm: Int16Array, cut: boolean}}
  */
-export function cutVoiceCap(pcm, sampleRate, mode = "multi") {
-    const capMs = mode === "solo" ? VOICE_HARD_STOP_SOLO_MS : VOICE_HARD_STOP_MS;
-    const max = capMs * (sampleRate / 1000);
+export function cutVoiceCap(pcm, sampleRate, mode = "multi", capMs = null) {
+    const cap = capMs !== null ? capMs : mode === "solo" ? VOICE_HARD_STOP_SOLO_MS : VOICE_HARD_STOP_MS;
+    const max = cap * (sampleRate / 1000);
     if (pcm.length <= max) return { pcm, cut: false };
     return { pcm: pcm.slice(0, max), cut: true };
 }

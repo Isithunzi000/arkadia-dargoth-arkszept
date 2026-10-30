@@ -189,21 +189,22 @@ test.describe.serial('arkszept e2e: wyciszenie + playback glosowek', () => {
             {timeout: 20000}).toBe(true);
     });
 
-    test('07 twardy stop 30 s (v1.8 solo): auto-stop z auto-podgladem bez drugiego klika', async () => {
+    test('07 twardy stop 8,7 s (fala 4.0.19 solo): auto-stop z auto-podgladem bez drugiego klika', async () => {
         test.skip(arkszeptEngine() === 'webkit', MIC_TESTS_SKIP);
-        // v1.8 (fala W): cap solo 30 s (VOICE_HARD_STOP_SOLO_MS); multicast
-        // pilnuje 10 s osobno (guard V5). Zero drugiego klika: nagrywanie
-        // samo sie zrywa po ~30 s z auto-podgladem.
+        // fala 4.0.19: cap solo 8720 ms (tier diety 12 kbps z budzetu
+        // 6 linii); multicast pilnuje per tier osobno (duo 6,32 s itd.).
+        // Zero drugiego klika: nagrywanie samo sie zrywa z auto-podgladem.
         await clearVosCooldown(P.A.page); // V6
         await P.A.page.locator(`${POPUP} .arkszept-tool-mic`).click({timeout: 15000});
         await expect(P.A.page.locator(`${POPUP} .arkszept-status`)).toContainText('Nagrywanie', {timeout: 15000});
-        // nagranie 11 s: przy v1.7 (cap 10 s) podglad pojawilby sie juz;
-        // v1.8 ma NIE zrywac - status dalej "Nagrywanie"
-        await P.A.page.waitForTimeout(11000);
+        await expect(P.A.page.locator(`${POPUP} .arkszept-status`)).toContainText('max 8,7 s', {timeout: 15000});
+        // nagranie 6 s: przy v1.8 (cap 30 s) podglad by sie NIE pojawil;
+        // tier diety ma NIE zrywac - status dalej "Nagrywanie"
+        await P.A.page.waitForTimeout(6000);
         await expect(P.A.page.locator(`${POPUP} .arkszept-status`)).toContainText('Nagrywanie', {timeout: 5000});
-        // zero drugiego klika: auto-stop przy 30 s
+        // zero drugiego klika: auto-stop przy ~8,7 s
         const prev = P.A.page.locator(`${POPUP} .arkszept-vos-preview`);
-        await prev.waitFor({state: 'visible', timeout: 40000});
+        await prev.waitFor({state: 'visible', timeout: 20000});
         await expect(prev).toContainText('Wiadomość głosowa — podgląd');
         await prev.locator('button:has-text("Anuluj")').click();
     });

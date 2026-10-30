@@ -103,6 +103,10 @@ export function makeAudioEnv(opts = {}) {
         start() { queueMicrotask(() => { if (this.onended) this.onended(); }); },
       };
     }
+    async decodeAudioData(_buf) {
+      if (opts.decodeAudioData) return opts.decodeAudioData();
+      throw namedError("NotSupportedError", "decodeAudioData niedostepne w tescie");
+    }
     async resume() { this.state = "running"; }
     async close() {
       this.closeCalls += 1;
@@ -150,8 +154,9 @@ export function makeAudioEnv(opts = {}) {
 
   class FakeMediaRecorder {
     static isTypeSupported() { return opts.mediaRecorder === true; }
-    constructor() {
+    constructor(_stream, options = {}) {
       this.state = "inactive";
+      this.options = options;
       this.startCalls = 0;
       this.stopCalls = 0;
       this.ondataavailable = null;

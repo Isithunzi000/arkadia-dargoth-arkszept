@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { VOICE_DIET_BITRATE_BPS, voiceDietCapMs, voiceTierLines } from "../vos.js";
+import { voiceBudgetBytes } from "../wire.js";
 
 const source = readFileSync(new URL("../index.ts", import.meta.url), "utf8");
 
@@ -22,6 +24,9 @@ function functionSource(name, nextName) {
 }
 
 function compileHarness(vos) {
+  const dietPlan = functionSource("vosDietPlan", "startVosRecording")
+    .replace("function vosDietPlan(n: number, budgetBytes: number): { bitrateBps: number; capMs: number } | null", "function vosDietPlan(n, budgetBytes)")
+    .replace("function vosDietLines(n: number, targets: Contact[]): number", "function vosDietLines(n, targets)");
   const start = functionSource("startVosRecording", "finishVosRecording")
     .replace("async function startVosRecording(): Promise<void>", "async function startVosRecording()")
     .replace('const mode: "solo" | "multi" =', "const mode =");
@@ -79,6 +84,12 @@ function compileHarness(vos) {
     mcMode: "current",
     mcPicked: new Set(),
     mcAutoNote: null,
+    voiceDietCapMs,
+    voiceBudgetBytes,
+    voiceTierLines,
+    VOICE_DIET_BITRATE_BPS,
+    bearerOf: (c) => c.bearer || "szept",
+    TELEPATHY_MAX_LINES: 2,
     singlePaneView: "conversation",
     helpOpen: false,
     sasViewOpen: false,
@@ -100,6 +111,8 @@ function compileHarness(vos) {
       spareKeyPair, mcMode, mcPicked, mcAutoNote, singlePaneView, helpOpen,
       sasViewOpen, bindCapturing, rootResizeObserver, onOutsideClick,
       resetTransientOverlays, iosAbort, TAG,
+      voiceDietCapMs, voiceBudgetBytes, voiceTierLines, VOICE_DIET_BITRATE_BPS,
+      bearerOf, TELEPATHY_MAX_LINES,
     } = deps;
     let vosRecording = null;
     let vosPreview = null;
@@ -114,6 +127,7 @@ function compileHarness(vos) {
     const onRootKeydown = () => undefined;
     const onVoiceBindKeyup = () => undefined;
     const onWindowBlur = () => undefined;
+    ${dietPlan}
     ${start}
     ${abort}
     ${destroy}

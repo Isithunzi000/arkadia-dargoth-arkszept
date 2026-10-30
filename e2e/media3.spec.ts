@@ -3,8 +3,9 @@
  * głosowego. PW-webkit nie ma fake mic ani MediaRecorder (sonda E0), więc
  * media.spec.ts skipuje nagrywanie na webkicie. Plugin ma jednak
  * PRODUKCYJNĄ ścieżkę U4c (głosówka z pliku: ukryty input
- * .arkszept-audio-input -> decodeAudioFile -> trim -> cap 10 s -> drabinka
- * -> podglad -> drut -> B odtwarza). Ten spec jedzie tą ścieżką na KAZDYM
+ * .arkszept-audio-input -> decodeAudioFile -> trim -> cap tieru diety
+ * (fala 4.0.19; przed fala sztywno 10 s) -> drabinka -> podglad -> drut
+ * -> B odtwarza). Ten spec jedzie tą ścieżką na KAZDYM
  * silniku macierzy, więc pipeline PO capture (enkodowanie WASM -> drut ->
  * dekodowanie -> odtwarzanie) jest weryfikowany na zywym WebKicie.
  * Capture zostaje pokryty tam, gdzie da sie go odpalac (chromium/firefox,
@@ -84,7 +85,7 @@ test.describe('arkszept e2e: glosowka z pliku (W10, domkniecie webkita)', () => 
         if (browser) await browser.close();
     });
 
-    test('glosowka z pliku <=2.6 s: WAV -> podglad -> diet-Opus (codec 6) -> B odtwarza z energia', async () => {
+    test('glosowka z pliku 2.4 s: WAV -> podglad -> diet-Opus (codec 6) -> B odtwarza z energia', async () => {
         await P.A.page.setInputFiles(`${POPUP} input.arkszept-audio-input`, {
             name: 'w10-opus.wav',
             mimeType: 'audio/wav',
@@ -95,7 +96,7 @@ test.describe('arkszept e2e: glosowka z pliku (W10, domkniecie webkita)', () => 
         await expect(prev).toContainText('Wiadomość głosowa — podgląd');
         await expect(prev).toContainText('z pliku'); // sourceName w podgladzie
         await prev.locator('button:has-text("Wyślij")').click();
-        // <=2.6 s: drabinka wybiera diet-Opus (codec_id 6), atrybut na
+        // solo 2,4 s: drabinka wybiera diet-Opus (codec_id 6), atrybut na
         // replay w historii A dowodzi wyboru (jak w media.spec.ts)
         await expect(
             P.A.page.locator(`${POPUP} .arkszept-vos-replay`).first()
@@ -114,25 +115,31 @@ test.describe('arkszept e2e: glosowka z pliku (W10, domkniecie webkita)', () => 
         }, {timeout: 20000}).toBe(true);
     });
 
-    test('glosowka z pliku >2.6 s: brak diet-Opusa -> drabinka na Codec2, B gra w 8 kHz', async () => {
+    test('glosowka z pliku 8 s: fala 4.0.19 znosci prog 2,6 s — diet-Opus (codec 6), B gra w 48 kHz', async () => {
         const playedBefore = await P.B.page.evaluate(() => (window as any).__playedAudio.length);
         await P.A.page.setInputFiles(`${POPUP} input.arkszept-audio-input`, {
-            name: 'w10-c2.wav',
+            name: 'w10-dluga.wav',
             mimeType: 'audio/wav',
-            buffer: makeWav(16000, 4),
+            buffer: makeWav(16000, 8),
         });
         const prev = P.A.page.locator(`${POPUP} .arkszept-vos-preview`);
-        await prev.waitFor({state: 'visible', timeout: 30000});
-        // >2.6 s: encodeOpusWebm nie liczy sie wcale (warunek w kodzie),
-        // drabinka spada na Codec2 3200 (4 s = 1600 B <= 2305 budzetu)
-        await expect(prev).toContainText('dobra radiowa', {timeout: 15000});
+        await prev.waitFor({state: 'visible', timeout: 60000});
+        // fala 4.0.19: encodeOpusWebm liczy sie ZAWSZE (przed fala próg
+        // ~2,6 s odcinal Opusa i pchal plik w Codec2 8 kHz); 8 s solo
+        // (12 802 B diety) miesci sie w budzecie 6 linii (13 980 B) ->
+        // diet-Opus z pełnym pasmem z 16 kHz, odtwarzanie w 48 kHz
+        await expect(prev).toContainText('komunikatorowa', {timeout: 15000});
+        await expect(prev).toContainText('8,0 s');
         await expect(prev).toContainText('z pliku');
         await prev.locator('button:has-text("Wyślij")').click();
+        await expect(
+            P.A.page.locator(`${POPUP} .arkszept-vos-replay`).first()
+        ).toHaveAttribute('data-vos-codec', '6', {timeout: 15000});
         await expect.poll(async () => {
             await pumpAll(P.A, P.B);
             const all: Array<{sampleRate: number; length: number; rms: number}> =
                 await P.B.page.evaluate(() => (window as any).__playedAudio);
-            return all.slice(playedBefore).some((p) => p.sampleRate === 8000 && p.length > 16000 && p.rms > 0.001);
+            return all.slice(playedBefore).some((p) => p.sampleRate === 48000 && p.length > 200000 && p.rms > 0.001);
         }, {timeout: 30000}).toBe(true);
     });
 });

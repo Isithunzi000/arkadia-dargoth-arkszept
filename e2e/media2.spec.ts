@@ -216,18 +216,20 @@ test.describe.serial('arkszept e2e: media zaawansowane (E7)', () => {
         expect(await sentWhisperCount(P.A.page), 'zero wysylek').toBe(sent0);
     });
 
-    test('04 plik 14 s: solo bez ciecia (v1.8 cap 30 s), brak notki o przycieciu', async () => {
-        // v1.8 (fala W): sufit solo 30 s (VOICE_HARD_STOP_SOLO_MS) - plik
-        // 14 s NIE jest przycinany (kodowo pokryte w rt: "plik 14 s: bez
-        // ciecia"); asercja przeciw regresji do v1.7 (cap 10 s)
+    test('04 plik 14 s: solo przyciety do 8,7 s (fala 4.0.19), notka + jakosc komunikatorowa', async () => {
+        // fala 4.0.19: cap solo = 8720 ms (tier diety 12 kbps z budzetu
+        // 6 linii), diet-Opus liczony zawsze (przed fala prog ~2,6 s) —
+        // plik 14 s jest przycinany z notka, jakosc "komunikatorowa";
+        // asercja przeciw regresji do v1.8 (cap 30 s bez ciecia)
         await clearVosCooldown(P.A.page); // V6: cooldown z testu 01
         const wav = tmpFile('arkszept-dlugie.wav', makeWav(14));
         await P.A.page.locator(`${POPUP} .arkszept-tool-file`).click({timeout: 20000});
         await P.A.page.setInputFiles(`${POPUP} input.arkszept-audio-input`, wav);
         const prev = P.A.page.locator(`${POPUP} .arkszept-vos-preview`);
         await prev.waitFor({state: 'visible', timeout: 90000});
-        await expect(prev).toContainText('14,0 s');
-        await expect(prev).not.toContainText('przyci');
+        await expect(prev).toContainText('8,7 s');
+        await expect(prev).toContainText('przycięte do 9 s');
+        await expect(prev).toContainText('komunikatorowa');
         await prev.locator('button:has-text("Anuluj")').click();
     });
 

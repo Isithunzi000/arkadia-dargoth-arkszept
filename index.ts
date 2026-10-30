@@ -50,11 +50,14 @@ import {
 import { AVIF_WASM_B64 } from "./avif_wasm.js";
 import {
     CODEC_LABELS,
+    VOICE_DIET_BITRATE_BPS,
     VOICE_HARD_STOP_MS,
     VOICE_HARD_STOP_SOLO_MS,
     cutVoiceCap,
     planMulticastVariants,
+    resampleTo8k,
     trimSilence,
+    voiceDietCapMs,
     voiceTierLines,
 } from "./vos.js";
 import { demuxOpusWebM, muxOpusWebM, packOpusDiet, unpackOpusDiet } from "./webm.js";
@@ -311,7 +314,9 @@ type PopupHandle = {
 type VosStopResult = { pcm: Int16Array; sampleRate: number; webm: Uint8Array | null };
 
 type VosAdapter = {
-    start(): Promise<void>;
+    // fala 4.0.19: bitrate nagrywania z tieru diety (solo 12k itd.);
+    // bez opcji domyslne 6000 bps (zachowanie v1.8)
+    start(options?: { bitrateBps?: number }): Promise<void>;
     stop(): Promise<VosStopResult>;
     abort?(): Promise<void>;
     encodeCodec2(pcm: Int16Array, codecId: number): Promise<Uint8Array>;
@@ -319,9 +324,11 @@ type VosAdapter = {
     playPcm(pcm: Int16Array, sampleRate: number): Promise<void>;
     playWebm(bytes: Uint8Array): Promise<void>;
     // U4c: tor plikowy - dekodowanie dowolnego formatu przez przegladarke
+    // (fala 4.0.19: PCM w ORYGINALNEJ probkowaniu - pelne pasmo dla
+    // Opusa; resample 8 k dopiero na sciezce Codec2)
     // + kandydat Opus czysto z WASM (bez MediaRecorder/WebCodecs)
-    decodeAudioFile(bytes: Uint8Array): Promise<Int16Array>; // 8 kHz mono
-    encodeOpusWebm(pcm8k: Int16Array): Promise<Uint8Array>;
+    decodeAudioFile(bytes: Uint8Array): Promise<{ pcm: Int16Array; sampleRate: number }>;
+    encodeOpusWebm(pcm: Int16Array, fromRate?: number, bitrateBps?: number): Promise<Uint8Array>;
     // F-4b (audyt W8): teardown przy destroy pluginu — zamyka konteksty
     // audio i odcinki mikrofonu, ktore inaczej wisialy do konca sesji strony
     close?(): Promise<void>;
@@ -6116,7 +6123,7 @@ async function sendMulticast(host: Contact, m: string): Promise<void> {
 
 // mode v1.8 (V5): "solo" = jeden odbiorca (cap 30 s), "multi" = wielu
 // (cap 10 s); tryb liczony z pickerow Wybrani w chwili startu nagrywania
-let vosRecording: { tickTimer: number; stopTimer: number; startedAt: number; mode: "solo" | "multi" } | null = null;
+let vosRecording: { tickTimer: number; stopTimer: number; startedAt: number; mode: "solo" | "multi"; capMs: number } | null = null;
 let vosStartPending: { generation: number; promise: Promise<void> } | null = null;
 let vosStopPending: { generation: number; promise: Promise<void> } | null = null;
 let vosGeneration = 0;
@@ -6176,12 +6183,13 @@ async function playDietBits(diet: Uint8Array): Promise<void> {
 
 let vosPreview: {
     pcm: Int16Array;
+    sampleRate: number; // fala 4.0.19: nagrywanie 8000; plik = oryginalna
     durationMs: number;
     diet: Uint8Array | null; // W6: kandydat codec_id 6 (null = brak/awaria)
     caption: string;
     sourceName?: string; // U4c: "z pliku: <nazwa>" (nagrywanie = brak)
     cut?: boolean; // U4c: plik przyciety twardo do capa trybu
-    cutToMs?: number; // v1.8: wartosc capa (10 s multi / 30 s solo) do notki
+    cutToMs?: number; // v1.8: wartosc capa (tier diety / 10 s multi) do notki
 } | null = null;
 // kolejka odtwarzania sekwencyjna, cap 4 (anty-spam, pkt. 16.7 pkt 4)
 const vosQueue: { c: Contact; e: HistoryEntry }[] = [];
@@ -6220,6 +6228,27 @@ function mcVoiceTargets(c: Contact): { targets: Contact[]; skipped: { name: stri
     return { targets, skipped };
 }
 
+// fala 4.0.19 (pkt 16.5): drabinka jakosci diety per liczba odbiorcow —
+// bitrate MediaRecorder/enkodera pliku + twardy cap nagrania z budzetu
+// linii. null = brak diety (N >= 4 albo budzet, w ktorym dieta fizycznie
+// nie wchodzi — np. solo-tele cap 2 linie: schody Codec2 zostaja, cap
+// v1.8). Cap liczony dla pustego captiona: caption wpisany pozniej i tak
+// schodzi z planu drabinki (vosPreviewPlan), cap to limit czasu.
+function vosDietPlan(n: number, budgetBytes: number): { bitrateBps: number; capMs: number } | null {
+    const capMs = voiceDietCapMs(n, budgetBytes);
+    if (capMs === null) return null;
+    const bitrateBps = VOICE_DIET_BITRATE_BPS[n <= 1 ? 1 : n === 2 ? 2 : 3];
+    return { bitrateBps, capMs };
+}
+
+// budzet linii glosowki dla planu diety: jak vosPreviewPlan — noga tele
+// solo capowana do TELEPATHY_MAX_LINES, reszta tier z liczby odbiorcow
+function vosDietLines(n: number, targets: Contact[]): number {
+    if (n === 0) return 1;
+    const soloTele = n === 1 && bearerOf(targets[0]) === "telepatia";
+    return soloTele ? Math.min(voiceTierLines(n), TELEPATHY_MAX_LINES) : voiceTierLines(n);
+}
+
 async function startVosRecording(): Promise<void> {
     if (vosStartPending) return vosStartPending.promise;
     if (!apiRef || !ui || vosRecording || vosPreview) return;
@@ -6231,8 +6260,13 @@ async function startVosRecording(): Promise<void> {
     }
     const generation = vosGeneration;
     const operation = (async () => {
+        // plan diety PRZED startem adaptera: bitrate nagrywania i cap
+        // musza byc znane zanim MediaRecorder wystartuje
+        const voiceTargets = mcVoiceTargets(c).targets;
+        const dietN = voiceTargets.length;
+        const diet = dietN > 0 ? vosDietPlan(dietN, voiceBudgetBytes(vosDietLines(dietN, voiceTargets))) : null;
         try {
-            await vos.start();
+            await vos.start({ bitrateBps: diet ? diet.bitrateBps : 6000 });
         } catch (err) {
             if (generation !== vosGeneration) return;
             console.error("arkszept vos start error:", err);
@@ -6258,16 +6292,18 @@ async function startVosRecording(): Promise<void> {
                 el.textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
             }
         }, 500);
-        // V2/V5 (v1.8): twardy stop per tryb — solo 30 s, multi (wielu
-        // odbiorcow) 10 s — z auto-podgladem
-        const mode: "solo" | "multi" = mcVoiceTargets(c).targets.length >= 2 ? "multi" : "solo";
-        const capMs = mode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
+        // V2/V5 (v1.8) + fala 4.0.19: twardy stop per tier diety — solo
+        // 8,72 s (12 kbps), duo 6,32 s, trio 5,14 s; N >= 4 zostaje przy
+        // capach v1.8 (multi 10 s / solo 30 s) — z auto-podgladem
+        const mode: "solo" | "multi" = dietN >= 2 ? "multi" : "solo";
+        const capMs = diet ? diet.capMs : mode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
         const stopTimer = window.setTimeout(() => {
             void finishVosRecording();
         }, capMs);
-        vosRecording = { tickTimer, stopTimer, startedAt, mode };
+        vosRecording = { tickTimer, stopTimer, startedAt, mode, capMs };
         renderVosRecIndicator();
-        const maxTxt = mode === "multi" ? "max 10 s — wielu odbiorców" : "max 30 s";
+        const capSecTxt = capMs % 1000 === 0 ? String(capMs / 1000) : (capMs / 1000).toFixed(1).replace(".", ",");
+        const maxTxt = mode === "multi" && !diet ? "max " + capSecTxt + " s — wielu odbiorców" : "max " + capSecTxt + " s";
         setStatus(
             loadVoicePtt()
                 ? "Nagrywanie… puść klawisz, aby zakończyć (" + maxTxt + ")"
@@ -6295,7 +6331,8 @@ async function finishVosRecording(): Promise<void> {
     const generation = vosGeneration;
     window.clearInterval(vosRecording.tickTimer);
     window.clearTimeout(vosRecording.stopTimer);
-    const recMode = vosRecording.mode; // V5: cap per tryb (przed zerowaniem stanu)
+    // V5 + fala 4.0.19: cap per tier diety (przed zerowaniem stanu)
+    const recCapMs = vosRecording.capMs;
     vosRecording = null;
     const operation = (async () => {
         let res: VosStopResult;
@@ -6330,7 +6367,8 @@ async function finishVosRecording(): Promise<void> {
         }
         vosPreview = {
             pcm: trimmed.pcm,
-            durationMs: Math.min(trimmed.durationMs, recMode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS),
+            sampleRate: res.sampleRate, // nagrywanie zawsze 8000 (adapter)
+            durationMs: Math.min(trimmed.durationMs, recCapMs),
             diet: dietFromWebm(res.webm),
             caption: "",
         };
@@ -6393,6 +6431,18 @@ function voiceLinesWord(lines: number): string {
     return "linii";
 }
 
+// fala 4.0.19: tor plikowy trzyma PCM w oryginalnej probkowaniu (pelne
+// pasmo dla Opusa); sciezka Codec2 dostaje tu dopiero resample 8 k z FIR
+// antyaliasingu. Nagrywanie z mikrofonu: probkowanie juz 8000 -> passthrough.
+function vosPreviewPcm8k(): Int16Array {
+    const p = vosPreview;
+    if (!p) return new Int16Array(0);
+    if (p.sampleRate === 8000) return p.pcm;
+    const f32 = new Float32Array(p.pcm.length);
+    for (let i = 0; i < p.pcm.length; i++) f32[i] = p.pcm[i] / 32768;
+    return resampleTo8k(f32, p.sampleRate);
+}
+
 // odsłuch ZDEKODOWANEGO bitstreamu (slyszysz to, co uslyszy odbiorca)
 async function vosPreviewPlay(codecId: number): Promise<void> {
     if (!vosPreview) return;
@@ -6400,7 +6450,7 @@ async function vosPreviewPlay(codecId: number): Promise<void> {
         if (codecId === 6) {
             if (vosPreview.diet) await playDietBits(vosPreview.diet);
         } else {
-            const bits = await vos.encodeCodec2(vosPreview.pcm, codecId);
+            const bits = await vos.encodeCodec2(vosPreviewPcm8k(), codecId);
             const pcm = await vos.decodeCodec2(bits, codecId);
             await vos.playPcm(pcm, 8000);
         }
@@ -6447,7 +6497,7 @@ async function sendVosPreview(): Promise<void> {
             if (v.codecId === 6) {
                 if (vosPreview.diet) bitsByCodec.set(6, vosPreview.diet);
             } else {
-                bitsByCodec.set(v.codecId, await vos.encodeCodec2(vosPreview.pcm, v.codecId));
+                bitsByCodec.set(v.codecId, await vos.encodeCodec2(vosPreviewPcm8k(), v.codecId));
             }
         }
     } catch (err) {
@@ -6576,33 +6626,42 @@ async function vosProcessAudioFile(bytes: Uint8Array, name: string): Promise<voi
         setStatus("Wiadomości głosowe wymagają szyfrowania — włącz „Szyfruj szepty”", "error");
         return;
     }
-    let pcm8k: Int16Array;
+    // fala 4.0.19: dekoder zwraca PCM w oryginalnej probkowaniu — pelne
+    // pasmo dla toru Opus; resample 8 k (FIR) dopiero na sciezce Codec2
+    let decoded: { pcm: Int16Array; sampleRate: number };
     try {
-        pcm8k = await vos.decodeAudioFile(bytes);
+        decoded = await vos.decodeAudioFile(bytes);
     } catch (err) {
         console.error("arkszept vos file decode error:", err);
         setStatus("Format nieobsługiwany — nie da się zdekodować pliku audio", "error");
         return;
     }
-    const trimmed = trimSilence(pcm8k, 8000);
+    const trimmed = trimSilence(decoded.pcm, decoded.sampleRate);
     if (trimmed.durationMs < 1) {
         setStatus("Za cicho — plik nie zawiera słyszalnego dźwięku", "info");
         return;
     }
-    // V5 (v1.8): cap per tryb z pickera Wybrani — solo 30 s, multi 10 s
-    const vosMode = mcVoiceTargets(c).targets.length >= 2 ? "multi" : "solo";
-    const vosCapMs = vosMode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
-    const capped = cutVoiceCap(trimmed.pcm, 8000, vosMode);
+    // V5 (v1.8) + fala 4.0.19: cap per tier diety — solo 8,72 s (12 kbps),
+    // duo 6,32 s, trio 5,14 s; N >= 4 / budzet bez diety: cap v1.8
+    // (multi 10 s / solo 30 s)
+    const voiceTargets = mcVoiceTargets(c).targets;
+    const dietN = voiceTargets.length;
+    const vosMode = dietN >= 2 ? "multi" : "solo";
+    const dietPlan = dietN > 0 ? vosDietPlan(dietN, voiceBudgetBytes(vosDietLines(dietN, voiceTargets))) : null;
+    const vosCapMs = dietPlan ? dietPlan.capMs : vosMode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
+    const capped = cutVoiceCap(trimmed.pcm, decoded.sampleRate, vosMode, vosCapMs);
     const durationMs = Math.min(
-        Math.round((capped.pcm.length / 8000) * 1000),
+        Math.round((capped.pcm.length / decoded.sampleRate) * 1000),
         vosCapMs
     );
-    // kandydat Opus dla pliku czysto z WASM (bez real-time); liczony tylko
-    // gdy nagranie ma szanse wejsc na szczebel Opus (<= ~2,6 s)
+    // kandydat Opus dla pliku czysto z WASM (bez real-time) — ZAWSZE gdy
+    // jest plan diety (fala 4.0.19: przed fala próg ~2,6 s odcinal dluzsze
+    // pliki od Opusa i pchał je w Codec2 — glowna przyczyna "chujowej
+    // jakosci"); awaria enkodera = diet null i drabinka spada na Codec2
     let webm: Uint8Array | null = null;
-    if (durationMs <= 2600) {
+    if (dietPlan) {
         try {
-            webm = await vos.encodeOpusWebm(capped.pcm);
+            webm = await vos.encodeOpusWebm(capped.pcm, decoded.sampleRate, dietPlan.bitrateBps);
         } catch (err) {
             console.error("arkszept vos file opus error:", err);
             webm = null; // drabinka spadnie na Codec2
@@ -6610,6 +6669,7 @@ async function vosProcessAudioFile(bytes: Uint8Array, name: string): Promise<voi
     }
     vosPreview = {
         pcm: capped.pcm,
+        sampleRate: decoded.sampleRate,
         durationMs,
         diet: dietFromWebm(webm),
         caption: "",

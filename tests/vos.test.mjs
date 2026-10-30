@@ -194,7 +194,19 @@ describe("U4c: tor plikowy - downmix/resample/cap", () => {
         const out = resampleTo8k(in16k, 16000);
         assert.ok(out instanceof Int16Array);
         assert.equal(out.length, 8000);
-        assert.ok(Math.abs(out[0]) > 10000); // 0.5 * 32767
+        // fala 4.0.19: ton na Nyquiscie wyjscia (8 kHz) jest POWYŻEJ
+        // cutoffu filtra (3600 Hz) — FIR tłumi go zamiast aliasować;
+        // pomijamy brzegi (clamp indeksow w konwolucji)
+        let peakHigh = 0;
+        for (let i = 32; i < out.length - 32; i++) peakHigh = Math.max(peakHigh, Math.abs(out[i]));
+        assert.ok(peakHigh < 3000, "ton obcego pasma stlumiony");
+        // pasmo wewnetrzne przechodzi: ton 2 kHz @16 kHz zachowuje amplitude
+        const inBand = new Float32Array(16000);
+        for (let i = 0; i < inBand.length; i++) inBand[i] = 0.5 * Math.sin((2 * Math.PI * 2000 * i) / 16000);
+        const outBand = resampleTo8k(inBand, 16000);
+        let peak = 0;
+        for (let i = 100; i < outBand.length; i++) peak = Math.max(peak, Math.abs(outBand[i]));
+        assert.ok(peak > 10000, "pasmo 2 kHz zywe"); // ~0.5 * 32767
     });
 
     test("resampleTo8k: 8 kHz -> bez zmian dlugosci", () => {
