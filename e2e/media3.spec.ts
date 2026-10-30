@@ -115,7 +115,7 @@ test.describe('arkszept e2e: glosowka z pliku (W10, domkniecie webkita)', () => 
         }, {timeout: 20000}).toBe(true);
     });
 
-    test('glosowka z pliku 8 s: fala 4.0.19 znosci prog 2,6 s — diet-Opus (codec 6), B gra w 48 kHz', async () => {
+    test('glosowka z pliku 8 s: fala 4.0.19 znosci prog 2,6 s — diet-Opus (codec 6), B gra w pelnym pasmie', async () => {
         const playedBefore = await P.B.page.evaluate(() => (window as any).__playedAudio.length);
         await P.A.page.setInputFiles(`${POPUP} input.arkszept-audio-input`, {
             name: 'w10-dluga.wav',
@@ -132,14 +132,26 @@ test.describe('arkszept e2e: glosowka z pliku (W10, domkniecie webkita)', () => 
         await expect(prev).toContainText('8,0 s');
         await expect(prev).toContainText('z pliku');
         await prev.locator('button:has-text("Wyślij")').click();
+        // .last() zamiast .first(): historia ma juz glosowke z testu 1
+        // (tez codec 6) — .first() dalby falszywy green, gdyby ta wysylka
+        // spadla z powrotem na Codec2
         await expect(
-            P.A.page.locator(`${POPUP} .arkszept-vos-replay`).first()
+            P.A.page.locator(`${POPUP} .arkszept-vos-replay`).last()
         ).toHaveAttribute('data-vos-codec', '6', {timeout: 15000});
+        await expect.poll(async () => {
+            await pumpAll(P.A, P.B);
+            return (await popupHistoryText(P.B.page)).includes('wiadomość głosowa (8,0 s)');
+        }, {timeout: 30000}).toBe(true);
+        // B gra - probe na createBufferSource: decodeAudioData w Chromium/
+        // Firefox wypluwa PCM w probkowaniu AudioContexta (zaleznie od
+        // urzadzenia 44,1 albo 48 kHz — CI daje 44,1k, stad > 8000 zamiast
+        // === 48000 z pierwszej wersji testu); istotna asercja: pelne
+        // pasmo (nie 8 kHz Codec2) + dlugosc ~8 s + energia sinusa
         await expect.poll(async () => {
             await pumpAll(P.A, P.B);
             const all: Array<{sampleRate: number; length: number; rms: number}> =
                 await P.B.page.evaluate(() => (window as any).__playedAudio);
-            return all.slice(playedBefore).some((p) => p.sampleRate === 48000 && p.length > 200000 && p.rms > 0.001);
+            return all.slice(playedBefore).some((p) => p.sampleRate > 8000 && p.length > 200000 && p.rms > 0.001);
         }, {timeout: 30000}).toBe(true);
     });
 });
