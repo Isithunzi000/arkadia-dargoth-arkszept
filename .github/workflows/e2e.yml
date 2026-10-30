@@ -10,6 +10,7 @@ on:
       - "dist/arkszept.zip"
       - "e2e/**"
       - "playwright.arkszept.config.ts"
+      - ".github/workflows/e2e.yml"
   workflow_dispatch:
     inputs:
       project:
@@ -17,6 +18,10 @@ on:
         type: choice
         default: all
         options: [all, chromium, firefox, webkit-a, webkit-b]
+      specs:
+        description: "Tylko project=chromium: lista specow (np. lista.spec.ts wizualny.spec.ts); puste = pełna macierz shardowana"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -35,23 +40,80 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           SELECTED: ${{ inputs.project || 'all' }}
+          SPECS_INPUT: ${{ inputs.specs || '' }}
+          COMMITS: ${{ toJSON(github.event.commits) }}
         run: |
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
+          // Liczba rownoleglych shardow pelnej macierzy chromium. Koszt CI
+          // rosnie liniowo (prywatne repo, platne minuty), wiec sciana
+          // czasu a budzet: 6 shardow ~30-40 min wall vs ~2 h jedna noga.
+          const SHARDS = 6;
           const all = [
             {project: 'chromium', browser: 'chromium'},
             {project: 'firefox', browser: 'firefox'},
             {project: 'webkit-a', browser: 'webkit'},
             {project: 'webkit-b', browser: 'webkit'},
           ];
-          const selected = process.env.EVENT_NAME === 'push' ? 'chromium' : process.env.SELECTED;
-          const matrix = selected === 'all' ? all : all.filter((item) => item.project === selected);
-          if (matrix.length === 0) throw new Error(`Unknown E2E project: ${selected}`);
-          fs.appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify(matrix)}\n`);
+          const label = (leg) => leg.shard ? leg.shard.replace('/', '-') : 'filtered';
+          const chromiumLegs = (specs) => specs
+            ? [{project: 'chromium', browser: 'chromium', shard: '', specs, label: 'filtered'}]
+            : Array.from({length: SHARDS}, (_, i) => ({
+                project: 'chromium', browser: 'chromium',
+                shard: `${i + 1}/${SHARDS}`, specs: '', label: `${i + 1}-${SHARDS}`,
+              }));
+          const oneLeg = (p) => {
+            const found = all.find((item) => item.project === p);
+            if (!found) throw new Error(`Unknown E2E project: ${p}`);
+            return [{...found, shard: '', specs: '', label: 'full'}];
+          };
+
+          let legs;
+          if (process.env.EVENT_NAME === 'workflow_dispatch') {
+            const selected = process.env.SELECTED;
+            const specs = process.env.SPECS_INPUT.trim();
+            if (selected === 'all') legs = all.map((l) => ({...l, shard: '', specs: '', label: 'full'}));
+            else if (selected === 'chromium') legs = chromiumLegs(specs);
+            else {
+              if (specs) throw new Error('specs dziala tylko z project=chromium');
+              legs = oneLeg(selected);
+            }
+          } else {
+            // push: dobieramy zakres ze zmienionych plikow. Pelna macierz
+            // tylko gdy ruszyl plugin/config/workflow; same zmiany w e2e/**
+            // odpalaja dotkniete specy + baseline arkszept.spec.ts. Pusty
+            // zbior (np. >20 commitow w pushu, payload ucina listy plikow)
+            // = pelna macierz - bezpieczniejszy brzeg.
+            const commits = JSON.parse(process.env.COMMITS || '[]');
+            const changed = new Set();
+            for (const c of commits) {
+              for (const f of c.modified || []) changed.add(f);
+              for (const f of c.added || []) changed.add(f);
+              for (const f of c.removed || []) changed.add(f);
+            }
+            const files = [...changed];
+            const full = files.length === 0 || files.length > 30 ||
+              files.some((f) => !f.startsWith('e2e/'));
+            if (full) {
+              legs = chromiumLegs('');
+            } else {
+              // tylko modified/added: usuniety spec nie istnieje juz na
+              // dysku i filter playwrighta zakonczylby sie "no tests found"
+              const specs = new Set(['arkszept.spec.ts']); // baseline smoke
+              for (const c of commits) {
+                for (const f of [...(c.modified || []), ...(c.added || [])]) {
+                  const m = /^e2e\/([a-z0-9-]+\.spec\.ts)$/.exec(f);
+                  if (m) specs.add(m[1]);
+                }
+              }
+              legs = chromiumLegs([...specs].join(' '));
+            }
+          }
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify(legs)}\n`);
           NODE
 
   playwright:
-    name: ${{ matrix.project }}
+    name: ${{ matrix.project }} ${{ matrix.shard || matrix.label }}
     needs: select
     runs-on: ubuntu-24.04
     timeout-minutes: 360
@@ -123,8 +185,9 @@ jobs:
         working-directory: client
         env:
           ARKSZEPT_ZIP_PATH: ${{ github.workspace }}/dist/arkszept.zip
-          ARKSZEPT_SHOTS: ${{ github.workspace }}/e2e-artifacts/${{ matrix.project }}/screenshots
-          ARKSZEPT_AUDIT_DIR: ${{ github.workspace }}/e2e-artifacts/${{ matrix.project }}/audit-results
+          ARKSZEPT_SHOTS: ${{ github.workspace }}/e2e-artifacts/${{ matrix.project }}-${{ matrix.label }}/screenshots
+          ARKSZEPT_AUDIT_DIR: ${{ github.workspace }}/e2e-artifacts/${{ matrix.project }}-${{ matrix.label }}/audit-results
+          SPECS: ${{ matrix.specs }}
         run: |
           export ARKSZEPT_CHROMIUM="$(node --input-type=module -e "import {chromium} from 'playwright'; console.log(chromium.executablePath())")"
           mkdir -p "$ARKSZEPT_SHOTS" "$ARKSZEPT_AUDIT_DIR"
@@ -147,15 +210,24 @@ jobs:
             cat preview.log
             exit 1
           fi
-          npx playwright test -c playwright.arkszept.config.ts --project="${{ matrix.project }}" --workers=1
+          ARGS=(--project="${{ matrix.project }}" --workers=1)
+          if [ -n "${{ matrix.shard }}" ]; then
+            ARGS+=(--shard="${{ matrix.shard }}")
+          fi
+          if [ -n "$SPECS" ]; then
+            # shellcheck disable=SC2206 - celowy split listy specow
+            npx playwright test -c playwright.arkszept.config.ts "${ARGS[@]}" $SPECS
+          else
+            npx playwright test -c playwright.arkszept.config.ts "${ARGS[@]}"
+          fi
 
       - name: Upload E2E artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: arkszept-e2e-${{ matrix.project }}
+          name: arkszept-e2e-${{ matrix.project }}-${{ matrix.label }}
           path: |
-            e2e-artifacts/${{ matrix.project }}/
+            e2e-artifacts/${{ matrix.project }}-${{ matrix.label }}/
             client/test-results/
             client/preview.log
             ${{ runner.temp }}/pulseaudio.log
