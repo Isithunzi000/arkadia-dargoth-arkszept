@@ -6656,7 +6656,7 @@ async function vosProcessAudioFile(bytes: Uint8Array, name: string): Promise<voi
     );
     // kandydat Opus dla pliku czysto z WASM (bez real-time) — ZAWSZE gdy
     // jest plan diety (fala 4.0.19: przed fala próg ~2,6 s odcinal dluzsze
-    // pliki od Opusa i pchał je w Codec2 — glowna przyczyna "chujowej
+    // pliki od Opusa i pchał je w Codec2 — glowna przyczyna "fatalnej
     // jakosci"); awaria enkodera = diet null i drabinka spada na Codec2
     let webm: Uint8Array | null = null;
     if (dietPlan) {
