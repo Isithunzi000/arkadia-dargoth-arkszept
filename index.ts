@@ -68,7 +68,7 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "4.0.19";
+const PLUGIN_VERSION = "4.0.20";
 const PLUGIN_BUILD_DATE = "30-10-2026";
 
 const TAG = "arkszept";
@@ -497,7 +497,7 @@ const CLIENT_CLOSE_GUARD_MS = 500;
 
 // U1 (UI-v3 pkt 2/9): stan layoutu i nawigacji jednopanelowej - RAM per
 // okno; ResizeObserver koryguje twoPane na zywo z szerokosci roota
-let twoPane = true; // domyslnie desktop; RO przestawi przy pierwszym pomiarze
+let twoPane = true; // nadpisywane przez applyLayout przy pierwszym pomiarze w init
 let singlePaneView: "list" | "conversation" = "list";
 let listSearch = "";
 let rootResizeObserver: ResizeObserver | null = null;
@@ -8093,9 +8093,11 @@ function buildContent(): HTMLElement {
     // F-4a (audyt W8): named handler — anonymous arrow nie dawal sie
     // zdjac w destroy(), wiec kazdy cykl init/destroy doklejal listener
     window.addEventListener("blur", onWindowBlur);
-    // domysl desktop; ResizeObserver przestawia na zywo (harness: domyslne two)
-    root.classList.add("arkszept-two-pane");
-    root.dataset.layout = "two";
+    // 4.0.20: bez wymuszonego domyslu "two" — persistent popup handle (v4.0.18)
+    // potrafil zakonczyc rozmiar okna bez ponownego odpalenia RO, wiec klasa
+    // z inita zostawala w waskim oknie (~350 px) i ucinala content. Pierwszy
+    // pomiar doklejamy synchronicznie po przypisaniu ui (ponizej); RO pilnuje
+    // dalszych zmian na zywo.
 
     // F12: drugi stopien kompresji ponizej 240 px wysokosci roota.
     // Pomiar border-box (getBoundingClientRect), NIE contentRect z entry:
@@ -8153,6 +8155,12 @@ function buildContent(): HTMLElement {
         sendBtn: sendBtn,
         status: status,
     };
+
+    // 4.0.20: pierwszy pomiar szerokosci juz na starcie (zamiast wymuszonego
+    // domyslu two) — waskie okno dostaje single-pane od razu, szerokie dwa
+    // panele; RO dopina zmiany rozmiaru na zywo. Detached content (popup
+    // budowany przed otwarciem) mierzy 0 = single, RO po otwarciu poprawia.
+    applyLayout(root.getBoundingClientRect().width);
 
     // Events
     search.addEventListener("input", () => {
