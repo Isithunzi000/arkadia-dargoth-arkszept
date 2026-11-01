@@ -378,6 +378,27 @@ test.describe.serial('arkszept e2e: media zaawansowane (E7)', () => {
         await setBearerMedia2(P.A.page, 'Szept');
     });
 
+    test('06b odtworzenie odebranej glosowki: przycisk Odtwórz ponownie pokazuje zajętość', async () => {
+        // fala 4.0.21: replay dekoduje bitstream (codec2 ~16 s audio z testu
+        // 06) przed odtworzeniem — bez znaku w UI. Kontrakt: .arkszept-busy
+        // na czas dekodu. MUSI isc przed testem 12 (wipe 'Wyczyść rozmowę'
+        // kasuje historie B wraz z wpisem glosowym — RED run 41340855939:
+        // .arkszept-vos-replay nie istnial, timeout 30 s.
+        await openPopup(P.B.page);
+        const replay = P.B.page.locator(`${POPUP} .arkszept-vos-replay`).first();
+        await replay.waitFor({state: 'visible', timeout: 30000});
+        await replay.click();
+        let sawBusy = false;
+        for (let i = 0; i < 150 && !sawBusy; i++) {
+            if (await replay.evaluate(
+                (el) => (el as HTMLButtonElement).disabled || el.classList.contains('arkszept-busy'),
+            ).catch(() => false)) sawBusy = true;
+            else await P.B.page.waitForTimeout(20);
+        }
+        expect(sawBusy, 'replay pokazuje stan zajętości podczas dekodu').toBe(true);
+    });
+
+
     test('07 drabinka AVIF na zywym WASM: zaszumiony PNG zjezdza ponizej 800 px', async () => {
         // 900x675, amp 0.6, block 6, seed 42 - jak w vitest prod adapterze;
         // na zywym canvasie downscale jest GLADKI (mniej entropii), wiec
@@ -549,23 +570,5 @@ test.describe.serial('arkszept e2e: media zaawansowane (E7)', () => {
         await expect(P.A.page.locator(`${POPUP} .arkszept-status`))
             .toContainText('Format nieobsługiwany — nie da się zdekodować obrazu', {timeout: 30000});
         await expect(P.A.page.locator(`${POPUP} .arkszept-ios-preview`)).toHaveCount(0);
-    });
-
-    test('15 odtworzenie odebranej glosowki: przycisk Odtwórz ponownie pokazuje zajętość', async () => {
-        // fala 4.0.21: replay dekoduje bitstream (codec2 ~16 s audio z testu
-        // 06) przed odtworzeniem — bez znaku w UI. Kontrakt: .arkszept-busy
-        // na czas dekodu.
-        await openPopup(P.B.page);
-        const replay = P.B.page.locator(`${POPUP} .arkszept-vos-replay`).first();
-        await replay.waitFor({state: 'visible', timeout: 30000});
-        await replay.click();
-        let sawBusy = false;
-        for (let i = 0; i < 150 && !sawBusy; i++) {
-            if (await replay.evaluate(
-                (el) => (el as HTMLButtonElement).disabled || el.classList.contains('arkszept-busy'),
-            ).catch(() => false)) sawBusy = true;
-            else await P.B.page.waitForTimeout(20);
-        }
-        expect(sawBusy, 'replay pokazuje stan zajętości podczas dekodu').toBe(true);
     });
 });
