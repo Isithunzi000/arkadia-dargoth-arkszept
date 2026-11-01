@@ -68,8 +68,8 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "4.0.20";
-const PLUGIN_BUILD_DATE = "30-10-2026";
+const PLUGIN_VERSION = "4.0.21";
+const PLUGIN_BUILD_DATE = "01-11-2026";
 
 const TAG = "arkszept";
 const POPUP_ID = "arkszept";
@@ -6456,6 +6456,7 @@ function vosPreviewPcm8k(): Int16Array {
 // odsłuch ZDEKODOWANEGO bitstreamu (slyszysz to, co uslyszy odbiorca)
 async function vosPreviewPlay(codecId: number): Promise<void> {
     if (!vosPreview) return;
+    await paintYield(); // busy przycisku Odtwórz zdąży się namalować przed enkodem
     try {
         if (codecId === 6) {
             if (vosPreview.diet) await playDietBits(vosPreview.diet);
@@ -6503,6 +6504,7 @@ async function sendVosPreview(): Promise<void> {
     // enkodowanie per wariant (co najwyzej dwa - decyzja 26)
     const bitsByCodec = new Map<number, Uint8Array>();
     try {
+        await paintYield(); // busy przycisku zdąży się namalować przed enkodem
         for (const v of plan.variants) {
             if (v.codecId === 6) {
                 if (vosPreview.diet) bitsByCodec.set(6, vosPreview.diet);
@@ -6628,6 +6630,16 @@ async function vosPickFile(): Promise<void> {
     inp.click();
 }
 
+// fala 4.0.21: oddech dla UI (macrotask) przy enkodzie — AVIF/Codec2 to
+// synchroniczny WASM blokujący wątek; bez oddania pętli zdarzeń stan
+// "Enkodowanie…"/busy zostaje w DOM, ale nigdy nie zostaje namalowany
+// ani zaobserwowany (e2e chromium: cała drabinka w jednym zadaniu,
+// 16x resolved na gotowym podglądzie). 0 ms wystarcza: zwraca sterowanie
+// do pętli zdarzeń, placeholder trwa w DOM przez cały czas pracy.
+function paintYield(): Promise<void> {
+    return new Promise<void>((res) => window.setTimeout(res, 0));
+}
+
 async function vosProcessAudioFile(bytes: Uint8Array, name: string): Promise<void> {
     if (!apiRef || !ui || vosPreview || vosRecording) return;
     const c = activeContact();
@@ -6639,6 +6651,7 @@ async function vosProcessAudioFile(bytes: Uint8Array, name: string): Promise<voi
     // fala 4.0.21: stan przetwarzania od razu po picku pliku
     vosProcessingFile = true;
     renderHistory();
+    await paintYield(); // placeholder musi zdążyć się namalować przed dekodem
     // fala 4.0.19: dekoder zwraca PCM w oryginalnej probkowaniu — pelne
     // pasmo dla toru Opus; resample 8 k (FIR) dopiero na sciezce Codec2
     let decoded: { pcm: Int16Array; sampleRate: number };
@@ -7239,6 +7252,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
     // fala 4.0.21: stan enkodowania od razu (feedback z drabinki AVIF)
     iosEncoding = true;
     renderHistory();
+    await paintYield(); // placeholder musi zdążyć się namalować przed dekodem
     let decoded: IosDecoded;
     try {
         decoded = await ios.decodeImage(bytes);
@@ -7259,6 +7273,8 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
     let chosen: { encoded: Uint8Array; maxDim: number; quality: number } | null = null;
     try {
         for (const [maxDim, quality] of presets) {
+            // oddech między rungami: stan widoczny, wątek nie zamrożony
+            await paintYield();
             const encoded = await ios.encodeImage(decoded, maxDim, quality, format, gray);
             // I1: budzet = frame 25 B + naglowek + caption + bytes <= 6 linii
             if (imageFits(25 + 8 + capLen + encoded.length) && (!teleCap || imageLines(25 + 8 + capLen + encoded.length) <= TELEPATHY_MAX_LINES)) {
@@ -7332,10 +7348,13 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
     // fala 4.0.21: stan re-enkodu widoczny od razu po togglu szarosci
     iosEncoding = true;
     renderHistory();
+    await paintYield(); // placeholder musi zdążyć się namalować przed enkodem
     const presets = IOS_PRESETS[p.format === IMAGE_FORMAT_AVIF ? "avif" : "webp"][gray ? "gray" : "color"];
     let chosen: { encoded: Uint8Array; maxDim: number; quality: number } | null = null;
     try {
         for (const [maxDim, quality] of presets) {
+            // oddech między rungami: stan widoczny, wątek nie zamrożony
+            await paintYield();
             const encoded = await ios.encodeImage(p.decoded, maxDim, quality, p.format, gray);
             if (imageFits(25 + 8 + new TextEncoder().encode(p.caption).length + encoded.length)) {
                 chosen = { encoded, maxDim, quality };

@@ -4,7 +4,7 @@ Wersja dokumentu: 1.1 (2026-09-28)
 Status: normatywny — zatwierdzony 2026-09-28 (decyzja ownera: zero
 kompatybilności wstecznej, ratchet twardo obowiązkowy).
 
-**Stan implementacji (2026-10-31, aktualny plugin 4.0.20):** zrealizowane
+**Stan implementacji (2026-11-01, aktualny plugin 4.0.21):** zrealizowane
 i zwolnione — fale W1–W4 zamknięte: rdzeń ratcheta w wire.js (plugin
 3.9.0, rp `a3ee207`), mirror `arkadia-dargoth-testy` + wektory
 ratcheta w Lua (32/32), release v3.9.0, macierz e2e 5/5 (chromium,
@@ -66,6 +66,18 @@ min(650px, 85vh) (ustawienia bez scrolla po wejsciu; user-resize
 wygrywa z initial), footer button "ArkSzept" (tone danger, komenda
 /arkszept, zero extras) w pasku klawiszy klienta, etykieta katalogowa
 ArkSzept + opis bez wzmianek o serwerze. Wire/GMCP/LPC bez zmian.
+4.0.21 (2026-11-01, fala 6 punktow — widocznosc stanow posrednich
+enkodu/dekodu): paintYield (0 ms oddania petli zdarzen) przy
+enkodzie obrazu (pick + toggle skali szarosci, oddech miedzy rungami
+drabinki AVIF), dekodzie/enkodzie pliku audio VoS, wysylce
+(enkod Codec2/Opus per wariant), odsłuchu podgladu (enkod + dekod)
+i recznym replay (dekod + odtworzenie) — synchroniczny WASM nie
+blokuje juz watku bez namalowania stanu: placeholder "Enkodowanie
+obrazu…" / "Przetwarzanie pliku audio…" oraz klasa .arkszept-busy
+(+ disabled) na Wyślij/Odtwórz/replay sa realnie widoczne w UI i
+observowalne w e2e (RED: run 41302812893, media.spec:272/340,
+media2.spec:231). Kontrakt testowy rowniez w lane www (testy e2e).
+Wire/GMCP/LPC bez zmian.
 
 Zmiany v1.1 (2026-09-28, fala A1 — korekty z audytu przyrostowego):
 stan implementacji zaktualizowany po zamknięciu W2–W4; w pkt 6.7.5
