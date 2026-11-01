@@ -197,6 +197,7 @@ test.describe.serial('arkszept e2e: media zaawansowane (E7)', () => {
         // od picku do podgladu. Kontrakt: .arkszept-vos-processing z tekstem
         // widoczny natychmiast po picku, znika gdy podglad gotowy. 14 s WAV
         // daje mierzalny czas pracy enkodera.
+        await clearVosCooldown(P.A.page); // V6: cooldown z testu 01 blokuje file
         const wav = tmpFile('arkszept-nuta-proc.wav', makeWav(14));
         await P.A.page.locator(`${POPUP} .arkszept-tool-file`).click({timeout: 20000});
         await P.A.page.setInputFiles(`${POPUP} input.arkszept-audio-input`, wav);

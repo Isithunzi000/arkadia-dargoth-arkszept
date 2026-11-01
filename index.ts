@@ -2535,6 +2535,8 @@ const STYLE_CSS =
     ".arkszept-vos-replay{background:none;border:none;color:var(--arkszept-accent);cursor:pointer;font-size:11px;padding:0 0.2rem;min-height:1.25rem;}" +
     // U5: IoS - podglad, miniatura, overlay
     ".arkszept-ios-preview{display:flex;flex-direction:column;gap:0.5rem;padding:0.5rem;}" +
+    ".arkszept-ios-encoding-note,.arkszept-vos-processing{color:#8a8a8a;font-style:italic;padding:0.25rem 0;}" +
+    ".arkszept-btn.arkszept-busy{opacity:.55;cursor:wait;}" +
     ".arkszept-ios-img{max-width:100%;border-radius:0.4rem;align-self:center;}" +
     ".arkszept-ios-meta{color:var(--arkszept-text-dim);font-size:12px;}" +
     ".arkszept-ios-grayrow{display:flex;align-items:center;gap:0.35rem;font-size:12px;color:var(--arkszept-text);cursor:pointer;}" +
@@ -3175,15 +3177,17 @@ function renderHistory(): void {
         ui.history.scrollTop = 0;
         return;
     }
-    if (c && vosPreview) {
-        // U4b: podglad glosowki podmienia strefe historii (wzorzec TTL)
+    if (c && (vosPreview || vosProcessingFile)) {
+        // U4b: podglad glosowki podmienia strefe historii (wzorzec TTL);
+        // fala 4.0.21: takze stan przetwarzania pliku audio (feedback z enkodu)
         renderVosPreview();
         ui.historyWrap.appendChild(ui.newBelow);
         ui.history.scrollTop = 0;
         return;
     }
-    if (c && iosPreview) {
-        // U5: podglad obrazu podmienia strefe historii
+    if (c && (iosPreview || iosEncoding)) {
+        // U5: podglad obrazu podmienia strefe historii; fala 4.0.21: takze
+        // stan "enkodowanie" — podglad progresywny widoczny od razu po picku
         renderIosPreview();
         ui.historyWrap.appendChild(ui.newBelow);
         ui.history.scrollTop = 0;
@@ -3427,6 +3431,9 @@ function renderHistory(): void {
                 const rep = makeButton("arkszept-vos-replay", "Odtwórz ponownie", "Odtwórz wiadomość głosową jeszcze raz");
                 rep.setAttribute("data-vos-codec", String(e.voice.codecId));
                 rep.addEventListener("click", () => {
+                    // fala 4.0.21: busy na czas dekodu + odtworzenia
+                    rep.classList.add("arkszept-busy");
+                    rep.disabled = true;
                     vosEnqueue(c, e, true); // reczny replay omija cap kolejki
                 });
                 msg.appendChild(rep);
@@ -6130,6 +6137,9 @@ let vosGeneration = 0;
 // F-4a (audyt W8): id interwalu sweep + URL podgladu obrazu do teardown
 let sweepTimerId: number | null = null;
 let iosPreviewUrl: string | null = null;
+// fala 4.0.21: feedback z enkodu/dekodu — stany posrednie renderowane od razu
+let iosEncoding = false; // drabinka AVIF w toku (pick obrazu lub re-enkod szarosci)
+let vosProcessingFile = false; // dekod + enkod Opus pliku audio w toku
 // W9 (audyt): klon blob URL na czas zycia overlayu zoomu — wpis moze
 // dostac revoke (sweep TTL / ewiccja) POD OTWARTYM overlayem; klon
 // przezywa i jest zwalniany przy zamknieciu/destroy
@@ -6626,6 +6636,9 @@ async function vosProcessAudioFile(bytes: Uint8Array, name: string): Promise<voi
         setStatus("Wiadomości głosowe wymagają szyfrowania — włącz „Szyfruj szepty”", "error");
         return;
     }
+    // fala 4.0.21: stan przetwarzania od razu po picku pliku
+    vosProcessingFile = true;
+    renderHistory();
     // fala 4.0.19: dekoder zwraca PCM w oryginalnej probkowaniu — pelne
     // pasmo dla toru Opus; resample 8 k (FIR) dopiero na sciezce Codec2
     let decoded: { pcm: Int16Array; sampleRate: number };
@@ -6633,11 +6646,15 @@ async function vosProcessAudioFile(bytes: Uint8Array, name: string): Promise<voi
         decoded = await vos.decodeAudioFile(bytes);
     } catch (err) {
         console.error("arkszept vos file decode error:", err);
+        vosProcessingFile = false;
+        renderHistory();
         setStatus("Format nieobsługiwany — nie da się zdekodować pliku audio", "error");
         return;
     }
     const trimmed = trimSilence(decoded.pcm, decoded.sampleRate);
     if (trimmed.durationMs < 1) {
+        vosProcessingFile = false;
+        renderHistory();
         setStatus("Za cicho — plik nie zawiera słyszalnego dźwięku", "info");
         return;
     }
@@ -6667,6 +6684,7 @@ async function vosProcessAudioFile(bytes: Uint8Array, name: string): Promise<voi
             webm = null; // drabinka spadnie na Codec2
         }
     }
+    vosProcessingFile = false;
     vosPreview = {
         pcm: capped.pcm,
         sampleRate: decoded.sampleRate,
@@ -6691,7 +6709,23 @@ async function vosProcessAudioFile(bytes: Uint8Array, name: string): Promise<voi
 // podglad glosowki (UI-v3 pkt 8): odtwarzacz zdekodowanej wiadomosci,
 // caption z licznikiem bajtow, jakosc, lista odbiorcow, Wyslij/Anuluj
 function renderVosPreview(): void {
-    if (!ui || !vosPreview) return;
+    if (!ui) return;
+    // fala 4.0.21: stan przetwarzania pliku audio widoczny od razu po picku
+    // (dekod + trim + Opus trwaja sekundy — UI wczesniej milczalo)
+    if (vosProcessingFile) {
+        const pv = document.createElement("div");
+        pv.className = "arkszept-vos-preview";
+        const ph = document.createElement("h3");
+        ph.textContent = "Wiadomość głosowa — podgląd";
+        pv.appendChild(ph);
+        const note = document.createElement("div");
+        note.className = "arkszept-vos-processing";
+        note.textContent = "Przetwarzanie pliku audio…";
+        pv.appendChild(note);
+        ui.history.appendChild(pv);
+        return;
+    }
+    if (!vosPreview) return;
     const plan = vosPreviewPlan();
     const view = document.createElement("div");
     view.className = "arkszept-vos-preview";
@@ -6732,7 +6766,13 @@ function renderVosPreview(): void {
             "Odsłuch zdekodowanej wiadomości — dokładnie to usłyszy odbiorca"
         );
         play.addEventListener("click", () => {
-            void vosPreviewPlay(v.codecId);
+            // fala 4.0.21: busy na czas enkodu + dekodu odsłuchu
+            play.classList.add("arkszept-busy");
+            play.disabled = true;
+            void vosPreviewPlay(v.codecId).finally(() => {
+                play.classList.remove("arkszept-busy");
+                play.disabled = false;
+            });
         });
         view.appendChild(play);
     }
@@ -6793,7 +6833,13 @@ function renderVosPreview(): void {
     const send = makeButton("arkszept-btn arkszept-vos-send", "Wyślij", "Wyślij wiadomość głosową do wskazanych odbiorców");
     send.disabled = new TextEncoder().encode(vosPreview.caption).length > 100 || plan.variants.length === 0;
     send.addEventListener("click", () => {
-        void sendVosPreview();
+        // fala 4.0.21: busy na czas enkodu per wariant (feedback)
+        send.classList.add("arkszept-busy");
+        send.disabled = true;
+        void sendVosPreview().finally(() => {
+            send.classList.remove("arkszept-busy");
+            send.disabled = false;
+        });
     });
     const cancel = makeButton("arkszept-btn arkszept-vos-cancel", "Anuluj", "Porzuć nagranie");
     cancel.addEventListener("click", () => cancelVosPreview());
@@ -6832,6 +6878,13 @@ async function vosPump(): Promise<void> {
         await vosPlayEntry(next.e);
     } finally {
         vosPlaying = false;
+        // fala 4.0.21: zdejmij busy ze wszystkich replay (wpis odegrany)
+        if (ui) {
+            ui.root.querySelectorAll(".arkszept-vos-replay.arkszept-busy").forEach((b) => {
+                b.classList.remove("arkszept-busy");
+                (b as HTMLButtonElement).disabled = false;
+            });
+        }
     }
     void vosPump();
 }
@@ -6871,7 +6924,7 @@ function vosPurgeContact(name: string): void {
 // porzucenie nagrywania/podgladu bez wysylki (przelaczenie rozmowy,
 // otwarcie innego widoku modalnego)
 function vosAbort(): void {
-    if (!vosRecording && !vosPreview && !vosStartPending && !vosStopPending) return;
+    if (!vosRecording && !vosPreview && !vosStartPending && !vosStopPending && !vosProcessingFile) return;
     const wasRecording = !!(vosRecording || vosStartPending || vosStopPending);
     const shouldAbortAdapter = wasRecording;
     vosGeneration += 1;
@@ -6891,6 +6944,7 @@ function vosAbort(): void {
         }
     }
     vosPreview = null;
+    vosProcessingFile = false; // fala 4.0.21: stan posredni tez czyscimy
     if (wasRecording) {
         renderVosRecIndicator();
         setStatus("Nagrywanie przerwane", "info");
@@ -7182,11 +7236,16 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         setStatus("Obrazy wymagają szyfrowania — włącz „Szyfruj szepty”", "error");
         return;
     }
+    // fala 4.0.21: stan enkodowania od razu (feedback z drabinki AVIF)
+    iosEncoding = true;
+    renderHistory();
     let decoded: IosDecoded;
     try {
         decoded = await ios.decodeImage(bytes);
     } catch (err) {
         console.error("arkszept ios decode error:", err);
+        iosEncoding = false;
+        renderHistory();
         setStatus("Format nieobsługiwany — nie da się zdekodować obrazu", "error");
         return;
     }
@@ -7209,13 +7268,18 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         }
     } catch (err) {
         console.error("arkszept ios encode error:", err);
+        iosEncoding = false;
+        renderHistory();
         setStatus("Błąd kompresji obrazu", "error");
         return;
     }
     if (!chosen) {
+        iosEncoding = false;
+        renderHistory();
         setStatus("Obraz jest za duży — nie mieści się w limicie nawet po kompresji", "error");
         return;
     }
+    iosEncoding = false;
     const scale = Math.min(1, chosen.maxDim / Math.max(decoded.width, decoded.height));
     iosPreview = {
         decoded,
@@ -7265,6 +7329,9 @@ function iosEta(lines: number): string {
 async function iosReencodeGray(gray: boolean): Promise<void> {
     if (!iosPreview) return;
     const p = iosPreview;
+    // fala 4.0.21: stan re-enkodu widoczny od razu po togglu szarosci
+    iosEncoding = true;
+    renderHistory();
     const presets = IOS_PRESETS[p.format === IMAGE_FORMAT_AVIF ? "avif" : "webp"][gray ? "gray" : "color"];
     let chosen: { encoded: Uint8Array; maxDim: number; quality: number } | null = null;
     try {
@@ -7277,10 +7344,14 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
         }
     } catch (err) {
         console.error("arkszept ios reencode error:", err);
+        iosEncoding = false;
+        renderHistory();
         setStatus("Błąd kompresji obrazu", "error");
         return;
     }
     if (!chosen) {
+        iosEncoding = false;
+        renderHistory();
         setStatus("W tej skali obraz nie mieści się w limicie linii", "error");
         return;
     }
@@ -7288,6 +7359,7 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
         try { URL.revokeObjectURL(iosPreviewUrl); } catch { /* jsdom: brak revoke */ }
         iosPreviewUrl = null;
     }
+    iosEncoding = false;
     const scale = Math.min(1, chosen.maxDim / Math.max(p.decoded.width, p.decoded.height));
     iosPreview = {
         ...p,
@@ -7305,11 +7377,26 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
 }
 
 function renderIosPreview(): void {
-    if (!ui || !iosPreview) return;
+    if (!ui) return;
     const c = activeContact();
     if (!c) return;
     const view = document.createElement("div");
     view.className = "arkszept-ios-preview";
+    // fala 4.0.21: podglad progresywny — stan enkodowania od razu po picku
+    // (drabinka AVIF do 10 rungow, na firefoxie nawet minuty dla szumu)
+    if (iosEncoding) {
+        view.classList.add("arkszept-ios-encoding");
+        const eh = document.createElement("h3");
+        eh.textContent = "Obraz — podgląd";
+        view.appendChild(eh);
+        const note = document.createElement("div");
+        note.className = "arkszept-ios-encoding-note";
+        note.textContent = "Enkodowanie obrazu…";
+        view.appendChild(note);
+        ui.history.appendChild(view);
+        return;
+    }
+    if (!iosPreview) return;
 
     const h = document.createElement("h3");
     h.textContent = "Obraz — podgląd";
@@ -7483,6 +7570,7 @@ async function sendIosPreview(): Promise<void> {
 // porzucenie podgladu obrazu (przelaczenie rozmowy, inny widok modalny)
 function iosAbort(): void {
     iosPreview = null;
+    iosEncoding = false; // fala 4.0.21: stan posredni tez czyscimy
     // F-4c (audyt W8): URL podgladu obrazu do zwolnienia (byl bez revoke)
     if (iosPreviewUrl) {
         try { URL.revokeObjectURL(iosPreviewUrl); } catch { /* jsdom: brak revoke */ }

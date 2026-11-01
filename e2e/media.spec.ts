@@ -341,9 +341,9 @@ test.describe('arkszept e2e: glos i obraz na zywym kliencie (fake mic)', () => {
         // RED na starym kodzie: podglad powstaje dopiero po calej drabince
         await prev.waitFor({state: 'visible', timeout: 5_000});
         await expect(prev, 'stan enkodowania od razu po picku').toContainText('Enkodowanie');
-        // po enkodzie meta zastepuje stan
+        // po enkodzie meta zastepuje stan (firefox: drabinka szumu do 4 min)
         await expect(prev.locator('.arkszept-ios-meta'), 'meta po enkodzie')
-            .toContainText('px q', {timeout: 120_000});
+            .toContainText('px q', {timeout: 240_000});
         await expect(prev, 'stan znika po enkodzie').not.toContainText('Enkodowanie');
     });
 
