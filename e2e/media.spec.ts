@@ -299,6 +299,12 @@ test.describe('arkszept e2e: glos i obraz na zywym kliencie (fake mic)', () => {
         const colorDim = await maxDimOf();
 
         await grayBox.check();
+        // fala 4.0.21: re-enkod pokazuje stan od razu po togglu (RED: stary
+        // kod nie ma zadnego stanu posredniego — finalny render nigdy nie
+        // zawiera tekstu "Enkodowanie")
+        await expect(P.A.page.locator(`${POPUP} .arkszept-ios-preview`),
+            'stan enkodowania od razu po togglu szarosci')
+            .toContainText('Enkodowanie', {timeout: 3_000});
         await expect(meta, 're-enkod do szarosci').toContainText('skala szarości', {timeout: 60000});
         const grayDim = await maxDimOf();
         expect(grayDim, 'szarosc wybiera wyzszy rung niz kolor').toBeGreaterThan(colorDim);
@@ -317,6 +323,28 @@ test.describe('arkszept e2e: glos i obraz na zywym kliencie (fake mic)', () => {
             .waitFor({state: 'visible', timeout: 60000});
         await expect(grayBox, 'stan szarosci przywrocony po reopen').toBeChecked();
         await expect(meta).toContainText('skala szarości');
+    });
+
+    test('obraz: podglad progresywny — stan enkodowania widoczny od razu po wyborze pliku', async () => {
+        // fala 4.0.21: drabinka AVIF (do 10 rungow) na zaszumionej fotce trwa
+        // na firefoxie nawet minuty, a UI milczalo od picku do konca enkodu
+        // (RED: dg-e2e firefox run 41279500125, gray > 60 s). Kontrakt:
+        // kontener .arkszept-ios-preview renderuje sie natychmiast ze stanem
+        // "Enkodowanie", meta dokleja sie po zakonczeniu drabinki.
+        await openConversation(P.A.page, 'Bartek');
+        await P.A.page.evaluate(() => localStorage.removeItem('arkszept.v3.ios.cooldown'));
+        const pngPath = path.join(os.tmpdir(), 'arkszept-e2e-progressive.png');
+        fs.writeFileSync(pngPath, makeNoisePng(900, 675, 7));
+        await P.A.page.locator(`${POPUP} .arkszept-tool-img`).click({timeout: 15000});
+        await P.A.page.setInputFiles(`${POPUP} input.arkszept-img-input`, pngPath);
+        const prev = P.A.page.locator(`${POPUP} .arkszept-ios-preview`);
+        // RED na starym kodzie: podglad powstaje dopiero po calej drabince
+        await prev.waitFor({state: 'visible', timeout: 5_000});
+        await expect(prev, 'stan enkodowania od razu po picku').toContainText('Enkodowanie');
+        // po enkodzie meta zastepuje stan
+        await expect(prev.locator('.arkszept-ios-meta'), 'meta po enkodzie')
+            .toContainText('px q', {timeout: 120_000});
+        await expect(prev, 'stan znika po enkodzie').not.toContainText('Enkodowanie');
     });
 
     test('obraz: AVIF zachowuje kolor (regresja subsample — brak degradacji do szarosci)', async () => {

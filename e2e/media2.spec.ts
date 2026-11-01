@@ -192,6 +192,73 @@ test.describe.serial('arkszept e2e: media zaawansowane (E7)', () => {
         }, {timeout: 20000}).toBe(true);
     });
 
+    test('01b glos z pliku WAV: stan przetwarzania widoczny od razu po picku (dekod + Opus)', async () => {
+        // fala 4.0.21: dekod + trim + enkod Opus trwaja sekundy, a UI milczalo
+        // od picku do podgladu. Kontrakt: .arkszept-vos-processing z tekstem
+        // widoczny natychmiast po picku, znika gdy podglad gotowy. 14 s WAV
+        // daje mierzalny czas pracy enkodera.
+        const wav = tmpFile('arkszept-nuta-proc.wav', makeWav(14));
+        await P.A.page.locator(`${POPUP} .arkszept-tool-file`).click({timeout: 20000});
+        await P.A.page.setInputFiles(`${POPUP} input.arkszept-audio-input`, wav);
+        const proc = P.A.page.locator(`${POPUP} .arkszept-vos-processing`);
+        // RED na starym kodzie: elementu stanu nie ma w ogole
+        await proc.waitFor({state: 'visible', timeout: 3_000});
+        await expect(proc, 'tekst stanu przetwarzania').toContainText('Przetwarzanie');
+        const prev = P.A.page.locator(`${POPUP} .arkszept-vos-preview`);
+        await prev.waitFor({state: 'visible', timeout: 90000});
+        await expect(proc, 'stan znika po pojawieniu sie podgladu').toHaveCount(0);
+    });
+
+    test('01c wysylka glosowki: przycisk Wyślij pokazuje zajętość podczas enkodu', async () => {
+        // fala 4.0.21: po kliku Wyślij enkod Codec2 per wariant trwa, a
+        // przycisk wygladal na zywy. Kontrakt: .arkszept-busy + disabled na
+        // czas enkodu. 14 s WAV = enkodowany cap ~8,7 s — busy widoczny.
+        await clearVosCooldown(P.A.page); // V6: cooldown z testu 01
+        const wav = tmpFile('arkszept-nuta-busy.wav', makeWav(14));
+        await P.A.page.locator(`${POPUP} .arkszept-tool-file`).click({timeout: 20000});
+        await P.A.page.setInputFiles(`${POPUP} input.arkszept-audio-input`, wav);
+        const prev = P.A.page.locator(`${POPUP} .arkszept-vos-preview`);
+        await prev.waitFor({state: 'visible', timeout: 90000});
+        const sendBtn = prev.locator('button:has-text("Wyślij")');
+        await sendBtn.click();
+        let sawBusy = false;
+        for (let i = 0; i < 150 && !sawBusy; i++) {
+            // podglad znika po wysylce — bez busy to droga starego kodu
+            if (await P.A.page.locator(`${POPUP} .arkszept-vos-preview`).count() === 0) break;
+            if (await sendBtn.evaluate(
+                (el) => (el as HTMLButtonElement).disabled || el.classList.contains('arkszept-busy'),
+            ).catch(() => false)) sawBusy = true;
+            else await P.A.page.waitForTimeout(20);
+        }
+        expect(sawBusy, 'przycisk Wyślij pokazuje stan zajętości podczas enkodu').toBe(true);
+        await expect.poll(async () => {
+            await pumpAll(P.A, P.B);
+            return (await popupHistoryText(P.B.page)).includes('wiadomość głosowa');
+        }, {timeout: 45000}).toBe(true);
+    });
+
+    test('01d odsłuch podglądu głosówki: przycisk Odtwórz pokazuje zajętość podczas przygotowania', async () => {
+        // fala 4.0.21: odsłuch słyszysz-to-co-odbiorca = enkod + dekod Codec2
+        // przed odtworzeniem — bez zadnego znaku w UI. Kontrakt: .arkszept-busy
+        // na przycisku Odtwórz na czas przygotowania.
+        await clearVosCooldown(P.A.page); // V6: cooldown z testu 01c
+        const wav = tmpFile('arkszept-nuta-play.wav', makeWav(14));
+        await P.A.page.locator(`${POPUP} .arkszept-tool-file`).click({timeout: 20000});
+        await P.A.page.setInputFiles(`${POPUP} input.arkszept-audio-input`, wav);
+        const prev = P.A.page.locator(`${POPUP} .arkszept-vos-preview`);
+        await prev.waitFor({state: 'visible', timeout: 90000});
+        const playBtn = prev.locator('button:has-text("Odtwórz")');
+        await playBtn.click();
+        let sawBusy = false;
+        for (let i = 0; i < 150 && !sawBusy; i++) {
+            if (await playBtn.evaluate(
+                (el) => (el as HTMLButtonElement).disabled || el.classList.contains('arkszept-busy'),
+            ).catch(() => false)) sawBusy = true;
+            else await P.A.page.waitForTimeout(20);
+        }
+        expect(sawBusy, 'przycisk Odtwórz pokazuje zajętość podczas przygotowania').toBe(true);
+    });
+
     test('02 cicha WAV: "Za cicho - plik nie zawiera slyszalnego dzwieku", zero podgladu', async () => {
         // V6: test 01 wyslal glosowke i odpalil cooldown 120 s - zdejmujemy
         await clearVosCooldown(P.A.page);
@@ -461,5 +528,23 @@ test.describe.serial('arkszept e2e: media zaawansowane (E7)', () => {
         await expect(P.A.page.locator(`${POPUP} .arkszept-status`))
             .toContainText('Format nieobsługiwany — nie da się zdekodować obrazu', {timeout: 30000});
         await expect(P.A.page.locator(`${POPUP} .arkszept-ios-preview`)).toHaveCount(0);
+    });
+
+    test('15 odtworzenie odebranej glosowki: przycisk Odtwórz ponownie pokazuje zajętość', async () => {
+        // fala 4.0.21: replay dekoduje bitstream (codec2 ~16 s audio z testu
+        // 06) przed odtworzeniem — bez znaku w UI. Kontrakt: .arkszept-busy
+        // na czas dekodu.
+        await openPopup(P.B.page);
+        const replay = P.B.page.locator(`${POPUP} .arkszept-vos-replay`).first();
+        await replay.waitFor({state: 'visible', timeout: 30000});
+        await replay.click();
+        let sawBusy = false;
+        for (let i = 0; i < 150 && !sawBusy; i++) {
+            if (await replay.evaluate(
+                (el) => (el as HTMLButtonElement).disabled || el.classList.contains('arkszept-busy'),
+            ).catch(() => false)) sawBusy = true;
+            else await P.B.page.waitForTimeout(20);
+        }
+        expect(sawBusy, 'replay pokazuje stan zajętości podczas dekodu').toBe(true);
     });
 });
