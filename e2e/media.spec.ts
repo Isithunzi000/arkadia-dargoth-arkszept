@@ -302,14 +302,24 @@ test.describe('arkszept e2e: glos i obraz na zywym kliencie (fake mic)', () => {
         await expect(grayBox, 'default = kolor (checkbox odznaczony)').not.toBeChecked();
         const colorDim = await maxDimOf();
 
+        // deterministyczna obserwacja stanu posredniego: na szybkim workerze
+        // re-enkod konczy sie przed pierwszym pollem Playwrighta (false-
+        // negative run 41330043644: 7/7 polli trafilo na gotowy podglad).
+        // Flaga iosEncoding + renderHistory sa synchroniczne w handlerze —
+        // mutacja wstawienia notki MUSI zostac zarejestrowana.
+        await P.A.page.evaluate(() => {
+            (window as any).__iosEncodingSeen = [] as string[];
+            new MutationObserver(() => {
+                document.querySelectorAll('.arkszept-ios-encoding-note').forEach((el) => {
+                    ((window as any).__iosEncodingSeen as string[]).push(el.textContent || '');
+                });
+            }).observe(document.body, {childList: true, subtree: true});
+        });
         await grayBox.check();
-        // fala 4.0.21: re-enkod pokazuje stan od razu po togglu (RED: stary
-        // kod nie ma zadnego stanu posredniego — finalny render nigdy nie
-        // zawiera tekstu "Enkodowanie")
-        await expect(P.A.page.locator(`${POPUP} .arkszept-ios-preview`),
-            'stan enkodowania od razu po togglu szarosci')
-            .toContainText('Enkodowanie', {timeout: 3_000});
         await expect(meta, 're-enkod do szarosci').toContainText('skala szarości', {timeout: 60000});
+        const encNotes = await P.A.page.evaluate(() => (window as any).__iosEncodingSeen as string[]);
+        expect(encNotes.some((t) => t.includes('Enkodowanie')),
+            'stan enkodowania od razu po togglu szarosci (mutacja wstawienia)').toBe(true);
         const grayDim = await maxDimOf();
         expect(grayDim, 'szarosc wybiera wyzszy rung niz kolor').toBeGreaterThan(colorDim);
         expect(await P.A.page.evaluate(() => localStorage.getItem('Adam:arkszept.v3.ios.gray')))
@@ -340,11 +350,24 @@ test.describe('arkszept e2e: glos i obraz na zywym kliencie (fake mic)', () => {
         const pngPath = path.join(os.tmpdir(), 'arkszept-e2e-progressive.png');
         fs.writeFileSync(pngPath, makeNoisePng(900, 675, 7));
         await P.A.page.locator(`${POPUP} .arkszept-tool-img`).click({timeout: 15000});
+        // deterministyczna obserwacja (jak w tescie szarosci): mutacja
+        // wstawienia notki "Enkodowanie", nie poll na gotowym DOM — na
+        // szybkim workerze drabinka moze skonczyc sie przed pierwszym pollem
+        await P.A.page.evaluate(() => {
+            (window as any).__iosEncodingSeen = [] as string[];
+            new MutationObserver(() => {
+                document.querySelectorAll('.arkszept-ios-encoding-note').forEach((el) => {
+                    ((window as any).__iosEncodingSeen as string[]).push(el.textContent || '');
+                });
+            }).observe(document.body, {childList: true, subtree: true});
+        });
         await P.A.page.setInputFiles(`${POPUP} input.arkszept-img-input`, pngPath);
         const prev = P.A.page.locator(`${POPUP} .arkszept-ios-preview`);
         // RED na starym kodzie: podglad powstaje dopiero po calej drabince
         await prev.waitFor({state: 'visible', timeout: 5_000});
-        await expect(prev, 'stan enkodowania od razu po picku').toContainText('Enkodowanie');
+        const encNotes = await P.A.page.evaluate(() => (window as any).__iosEncodingSeen as string[]);
+        expect(encNotes.some((t) => t.includes('Enkodowanie')),
+            'stan enkodowania od razu po picku (mutacja wstawienia)').toBe(true);
         // po enkodzie meta zastepuje stan (firefox: drabinka szumu do 4 min)
         await expect(prev.locator('.arkszept-ios-meta'), 'meta po enkodzie')
             .toContainText('px q', {timeout: 240_000});

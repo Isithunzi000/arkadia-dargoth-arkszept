@@ -200,17 +200,28 @@ test.describe.serial('arkszept e2e: media zaawansowane (E7)', () => {
         await clearVosCooldown(P.A.page); // V6: cooldown z testu 01 blokuje file
         const wav = tmpFile('arkszept-nuta-proc.wav', makeWav(14));
         await P.A.page.locator(`${POPUP} .arkszept-tool-file`).click({timeout: 20000});
+        // deterministyczna obserwacja: na szybkim workerze caly tor
+        // (arrayBuffer + decode + Opus) konczy sie przed pierwszym pollem
+        // Playwrighta (false-negative run 41330043644: elementu nie bylo
+        // w DOM przez cale 3 s okna poll). Flaga vosProcessingFile +
+        // renderHistory sa synchroniczne w handlerze — mutacja wstawienia
+        // notki MUSI zostac zarejestrowana.
+        await P.A.page.evaluate(() => {
+            (window as any).__vosProcessingSeen = [] as string[];
+            new MutationObserver(() => {
+                document.querySelectorAll('.arkszept-vos-processing').forEach((el) => {
+                    ((window as any).__vosProcessingSeen as string[]).push(el.textContent || '');
+                });
+            }).observe(document.body, {childList: true, subtree: true});
+        });
         await P.A.page.setInputFiles(`${POPUP} input.arkszept-audio-input`, wav);
         const proc = P.A.page.locator(`${POPUP} .arkszept-vos-processing`);
-        // RED na starym kodzie: elementu stanu nie ma w ogole. Jedna
-        // asercja z krotkim timeoutem: notka ma tekst od razu, a po
-        // zakonczeniu przetwarzania (~2 s na chromium) znika — domyslny
-        // timeout 15 s lapal juz brak elementu zamiast tekstu (blad testu,
-        // nie kodu; a10176a5)
-        await expect(proc, 'tekst stanu przetwarzania').toContainText('Przetwarzanie', {timeout: 3_000});
         const prev = P.A.page.locator(`${POPUP} .arkszept-vos-preview`);
         await prev.waitFor({state: 'visible', timeout: 90000});
         await expect(proc, 'stan znika po pojawieniu sie podgladu').toHaveCount(0);
+        const procNotes = await P.A.page.evaluate(() => (window as any).__vosProcessingSeen as string[]);
+        expect(procNotes.some((t) => /Przetwarzanie/.test(t)),
+            'tekst stanu przetwarzania (mutacja wstawienia)').toBe(true);
     });
 
     test('01c wysylka glosowki: przycisk Wyślij pokazuje zajętość podczas enkodu', async () => {
