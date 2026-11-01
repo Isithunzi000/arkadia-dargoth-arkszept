@@ -281,7 +281,11 @@ test.describe('arkszept e2e: glos i obraz na zywym kliencie (fake mic)', () => {
         // test koloru wysyla obraz -> cooldown 120 s blokuje kolejny pick
         await P.A.page.evaluate(() => localStorage.removeItem('arkszept.v3.ios.cooldown'));
         const pngPath = path.join(os.tmpdir(), 'arkszept-e2e-gray.png');
-        fs.writeFileSync(pngPath, makeNoisePng(900, 675, 42));
+        // 1600x1200 (nie 900x675): na chromium re-enkod AVIF malego szumu
+        // trwal ~0.4 s — krotszy niz pierwszy poll Playwrighta i placeholder
+        // stanu nigdy nie zostal zaobserwowany (fala 4.0.21, false-negative
+        // na a10176a5). Wiekszy szum = drabinka chodzi sekundy.
+        fs.writeFileSync(pngPath, makeNoisePng(1600, 1200, 42));
         const grayBox = P.A.page.locator(`${POPUP} .arkszept-ios-preview .arkszept-ios-gray`);
         const meta = P.A.page.locator(`${POPUP} .arkszept-ios-preview .arkszept-ios-meta`);
         const maxDimOf = async () => {

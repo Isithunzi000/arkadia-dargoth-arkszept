@@ -202,9 +202,12 @@ test.describe.serial('arkszept e2e: media zaawansowane (E7)', () => {
         await P.A.page.locator(`${POPUP} .arkszept-tool-file`).click({timeout: 20000});
         await P.A.page.setInputFiles(`${POPUP} input.arkszept-audio-input`, wav);
         const proc = P.A.page.locator(`${POPUP} .arkszept-vos-processing`);
-        // RED na starym kodzie: elementu stanu nie ma w ogole
-        await proc.waitFor({state: 'visible', timeout: 3_000});
-        await expect(proc, 'tekst stanu przetwarzania').toContainText('Przetwarzanie');
+        // RED na starym kodzie: elementu stanu nie ma w ogole. Jedna
+        // asercja z krotkim timeoutem: notka ma tekst od razu, a po
+        // zakonczeniu przetwarzania (~2 s na chromium) znika — domyslny
+        // timeout 15 s lapal juz brak elementu zamiast tekstu (blad testu,
+        // nie kodu; a10176a5)
+        await expect(proc, 'tekst stanu przetwarzania').toContainText('Przetwarzanie', {timeout: 3_000});
         const prev = P.A.page.locator(`${POPUP} .arkszept-vos-preview`);
         await prev.waitFor({state: 'visible', timeout: 90000});
         await expect(proc, 'stan znika po pojawieniu sie podgladu').toHaveCount(0);
