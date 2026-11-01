@@ -272,6 +272,12 @@ test.describe.serial('arkszept e2e: media zaawansowane (E7)', () => {
             else await P.A.page.waitForTimeout(20);
         }
         expect(sawBusy, 'przycisk Odtwórz pokazuje zajętość podczas przygotowania').toBe(true);
+        // sprzatanie: otwarty podglad zostawial vosPreview, a guard
+        // vosProcessAudioFile (vosPreview || vosRecording) blokowal picki
+        // w testach 02+ — status pusty, timeout (RED: run 41336095781,
+        // media2 02 cicha WAV)
+        await prev.locator('button:has-text("Anuluj")').click();
+        await expect(P.A.page.locator(`${POPUP} .arkszept-vos-preview`)).toHaveCount(0);
     });
 
     test('02 cicha WAV: "Za cicho - plik nie zawiera slyszalnego dzwieku", zero podgladu', async () => {
