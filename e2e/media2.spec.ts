@@ -235,17 +235,31 @@ test.describe.serial('arkszept e2e: media zaawansowane (E7)', () => {
         const prev = P.A.page.locator(`${POPUP} .arkszept-vos-preview`);
         await prev.waitFor({state: 'visible', timeout: 90000});
         const sendBtn = prev.locator('button:has-text("Wyślij")');
+        // deterministyczna obserwacja stanu zajętości (wzór 01b/szarości):
+        // na szybkim workerze cały enkod zamyka się w jednym zadaniu — poll
+        // 20 ms zostaje z przodu lub z tyłu busy (RED run 41349261037
+        // webkit-b: sawBusy=false, 2 attempty). MutationObserver rejestruje
+        // mutacje atrybutów nawet gdy stan zdążył się cofnąć.
+        await P.A.page.evaluate(() => {
+            (window as any).__vosBusySeen = false;
+            new MutationObserver((muts) => {
+                for (const m of muts) {
+                    const el = m.target as HTMLButtonElement;
+                    if (el.tagName === 'BUTTON' &&
+                        (el.disabled || el.classList.contains('arkszept-busy')))
+                        (window as any).__vosBusySeen = true;
+                }
+            }).observe(document.body, {
+                attributes: true, attributeFilter: ['class', 'disabled'], subtree: true,
+            });
+        });
         await sendBtn.click();
-        let sawBusy = false;
-        for (let i = 0; i < 150 && !sawBusy; i++) {
-            // podglad znika po wysylce — bez busy to droga starego kodu
-            if (await P.A.page.locator(`${POPUP} .arkszept-vos-preview`).count() === 0) break;
-            if (await sendBtn.evaluate(
-                (el) => (el as HTMLButtonElement).disabled || el.classList.contains('arkszept-busy'),
-            ).catch(() => false)) sawBusy = true;
-            else await P.A.page.waitForTimeout(20);
-        }
-        expect(sawBusy, 'przycisk Wyślij pokazuje stan zajętości podczas enkodu').toBe(true);
+        await expect.poll(async () => {
+            await pumpAll(P.A, P.B);
+            return (await popupHistoryText(P.B.page)).includes('wiadomość głosowa');
+        }, {timeout: 45000}).toBe(true);
+        expect(await P.A.page.evaluate(() => (window as any).__vosBusySeen as boolean),
+            'przycisk Wyślij pokazuje stan zajętości podczas enkodu').toBe(true);
         await expect.poll(async () => {
             await pumpAll(P.A, P.B);
             return (await popupHistoryText(P.B.page)).includes('wiadomość głosowa');
@@ -263,15 +277,24 @@ test.describe.serial('arkszept e2e: media zaawansowane (E7)', () => {
         const prev = P.A.page.locator(`${POPUP} .arkszept-vos-preview`);
         await prev.waitFor({state: 'visible', timeout: 90000});
         const playBtn = prev.locator('button:has-text("Odtwórz")');
+        // ten sam deterministyczny wzor co 01c (obserwacja, nie poll)
+        await P.A.page.evaluate(() => {
+            (window as any).__vosPlayBusySeen = false;
+            new MutationObserver((muts) => {
+                for (const m of muts) {
+                    const el = m.target as HTMLButtonElement;
+                    if (el.tagName === 'BUTTON' &&
+                        (el.disabled || el.classList.contains('arkszept-busy')))
+                        (window as any).__vosPlayBusySeen = true;
+                }
+            }).observe(document.body, {
+                attributes: true, attributeFilter: ['class', 'disabled'], subtree: true,
+            });
+        });
         await playBtn.click();
-        let sawBusy = false;
-        for (let i = 0; i < 150 && !sawBusy; i++) {
-            if (await playBtn.evaluate(
-                (el) => (el as HTMLButtonElement).disabled || el.classList.contains('arkszept-busy'),
-            ).catch(() => false)) sawBusy = true;
-            else await P.A.page.waitForTimeout(20);
-        }
-        expect(sawBusy, 'przycisk Odtwórz pokazuje zajętość podczas przygotowania').toBe(true);
+        await expect(playBtn, 'przycisk zwalnia po przygotowaniu').not.toBeDisabled({timeout: 90000});
+        expect(await P.A.page.evaluate(() => (window as any).__vosPlayBusySeen as boolean),
+            'przycisk Odtwórz pokazuje zajętość podczas przygotowania').toBe(true);
         // sprzatanie: otwarty podglad zostawial vosPreview, a guard
         // vosProcessAudioFile (vosPreview || vosRecording) blokowal picki
         // w testach 02+ — status pusty, timeout (RED: run 41336095781,

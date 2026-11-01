@@ -300,7 +300,13 @@ test.describe('arkszept e2e: glos i obraz na zywym kliencie (fake mic)', () => {
         await P.A.page.setInputFiles(`${POPUP} input.arkszept-img-input`, pngPath);
         await P.A.page.locator(`${POPUP} .arkszept-ios-preview`)
             .waitFor({state: 'visible', timeout: 60000});
-        await expect(grayBox, 'default = kolor (checkbox odznaczony)').not.toBeChecked();
+        // 4.0.21 progressive preview: kontener widoczny od razu ze stanem
+        // "Enkodowanie", checkbox .arkszept-ios-gray renderuje sie dopiero
+        // PO enkodzie (early-return w renderIosPreview). Na webkicie enkod
+        // 900x675 szumu przekracza 15 s — RED run 41349261037 (webkit-a,
+        // oba attempty: element not found w 15 s). Asercja musi czekac na
+        // pojawienie sie checkboxa tak dlugo jak na sam enkod.
+        await expect(grayBox, 'default = kolor (checkbox odznaczony)').not.toBeChecked({timeout: 60000});
         const colorDim = await maxDimOf();
 
         // deterministyczna obserwacja stanu posredniego: na szybkim workerze
@@ -336,7 +342,9 @@ test.describe('arkszept e2e: glos i obraz na zywym kliencie (fake mic)', () => {
         await P.A.page.setInputFiles(`${POPUP} input.arkszept-img-input`, pngPath);
         await P.A.page.locator(`${POPUP} .arkszept-ios-preview`)
             .waitFor({state: 'visible', timeout: 60000});
-        await expect(grayBox, 'stan szarosci przywrocony po reopen').toBeChecked();
+        // ten sam hazard co wyzej: po reopen pick ponownie koduje obraz,
+        // checkbox pojawia sie dopiero po enkodzie
+        await expect(grayBox, 'stan szarosci przywrocony po reopen').toBeChecked({timeout: 60000});
         await expect(meta).toContainText('skala szarości');
     });
 
