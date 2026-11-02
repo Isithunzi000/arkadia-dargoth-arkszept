@@ -4,7 +4,7 @@ Wersja dokumentu: 1.1 (2026-09-28)
 Status: normatywny — zatwierdzony 2026-09-28 (decyzja ownera: zero
 kompatybilności wstecznej, ratchet twardo obowiązkowy).
 
-**Stan implementacji (2026-11-01, aktualny plugin 4.0.21):** zrealizowane
+**Stan implementacji (2026-11-02, aktualny plugin 4.0.22):** zrealizowane
 i zwolnione — fale W1–W4 zamknięte: rdzeń ratcheta w wire.js (plugin
 3.9.0, rp `a3ee207`), mirror `arkadia-dargoth-testy` + wektory
 ratcheta w Lua (32/32), release v3.9.0, macierz e2e 5/5 (chromium,
@@ -77,6 +77,23 @@ obrazu…" / "Przetwarzanie pliku audio…" oraz klasa .arkszept-busy
 (+ disabled) na Wyślij/Odtwórz/replay sa realnie widoczne w UI i
 observowalne w e2e (RED: run 41302812893, media.spec:272/340,
 media2.spec:231). Kontrakt testowy rowniez w lane www (testy e2e).
+Wire/GMCP/LPC bez zmian.
+4.0.22 (2026-11-02, fala 7K-B1 — lustro 1:1 www 1.5.12): IoS —
+prowizorka WebP 480/q30 (natywny canvas.toBlob, ~0,1 s) publikowana
+natychmiast jako pierwszy rung progresywnego podgladu AVIF (szczera
+etykieta MIME, flaga provisional:true, wysylka zablokowana guardem
+iosEncoding do konca enkodu); ravif AVIF encode przeniesiony do Web
+Workera (classic z Blob URL: glue avif_enc.js fetchowany tekstowo,
+transformacja ESM->classic — strip eksportu, import.meta.url ->
+self.location.href; init z transferem WASM, encode z transferem RGBA;
+plan B = main-thread przy braku Worker/fetch lub bledzie init/encode,
+bitstream identyczny z determinizmu ravif); adaptacyjny start drabinki
+— sredni czas enkodu per format (avg > 1200 ms -> skok do runga
+maxDim <= 640). Testy dg: tests/ios-7kb1.test.mjs (markery + protokol
+WORKER_DISPATCH evalowany z mockiem Module + transformacja glue na
+prawdziwym avif_enc.js ze skladniowym parse classic script); runtime
+logiki: twin www (ios_send 14/14, ios_prod_adapter 7/7, w tym
+bajt-parzystosc worker-vs-main-thread na prawdziwym ravif).
 Wire/GMCP/LPC bez zmian.
 
 Zmiany v1.1 (2026-09-28, fala A1 — korekty z audytu przyrostowego):

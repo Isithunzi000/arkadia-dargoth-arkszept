@@ -1576,7 +1576,9 @@ class TestC1LayerExclusion(unittest.TestCase):
 
     def test_ios_kasuje_vos(self):
         wins = self._setter_window("iosPreview")
-        self.assertEqual(len(wins), 2, "dwa settery iosPreview (encode, pick)")
+        # 7K-B1: trzy settery — prowizorka WebP rung-0, final po drabince
+        # (pick) i re-enkod z toggle'a szarosci; kazdy kasuje VoS (K2)
+        self.assertEqual(len(wins), 3, "trzy settery iosPreview (prowizorka, final po drabince, re-enkod)")
         for i, w in enumerate(wins):
             self.assertIn("vosAbort()", w,
                           f"setter iosPreview #{i} nie kasuje podgladu/nagrywania VoS")

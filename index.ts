@@ -68,8 +68,8 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "4.0.21";
-const PLUGIN_BUILD_DATE = "01-11-2026";
+const PLUGIN_VERSION = "4.0.22";
+const PLUGIN_BUILD_DATE = "02-11-2026";
 
 const TAG = "arkszept";
 const POPUP_ID = "arkszept";
@@ -362,6 +362,34 @@ type IosAdapter = {
     createImageUrl(bytes: Uint8Array, format: number): string;
 };
 
+// 7K-B1: dispatch doklejany tekstowo do transformowanego glue avif_enc.js
+// w Web Workerze (lustro 1:1 www arkszept_ios.js). Protokol postMessage:
+// init {wasm transfer} -> ready | error(id="__init__"); encode {id, rgba
+// transfer, w, h, opts} -> encoded {id, buf transfer} | error {id}.
+const WORKER_DISPATCH = `
+// arkszept avif worker dispatch (doklejone po transformowanym glue)
+var __arkszeptEnc = null;
+self.onmessage = function (ev) {
+  var m = ev.data;
+  if (m.type === "init") {
+    Module({ wasmBinary: new Uint8Array(m.wasm), locateFile: function (p) { return p; } })
+      .then(function (M) { __arkszeptEnc = M.encode; self.postMessage({ type: "ready" }); })
+      .catch(function (e) {
+        self.postMessage({ type: "error", id: "__init__", message: String((e && e.message) || e) });
+      });
+  } else if (m.type === "encode") {
+    try {
+      var out = __arkszeptEnc(new Uint8Array(m.rgba), m.w, m.h, m.opts);
+      if (!out) throw new Error("AVIF encode zwrocil null");
+      var buf = out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength);
+      self.postMessage({ type: "encoded", id: m.id, buf: buf }, [buf]);
+    } catch (e) {
+      self.postMessage({ type: "error", id: m.id, message: String((e && e.message) || e) });
+    }
+  }
+};
+`;
+
 function createWebIosAdapter(): IosAdapter {
     let avifMod: any = null;
     async function avif(): Promise<any> {
@@ -370,6 +398,80 @@ function createWebIosAdapter(): IosAdapter {
             avifMod = await mod.default({ wasmBinary: wasmFromB64(AVIF_WASM_B64), locateFile: (p: string) => p });
         }
         return avifMod;
+    }
+    // --- klient workera ravif (7K-B1): cached Worker, pending mapa po id;
+    // plan B = main-thread (dotychczasowy tor) przy braku Worker/fetch lub
+    // bledzie init/encode. Worker = classic z Blob URL: glue pobierany
+    // tekstowo (fetch), transformowany ESM -> classic (strip eksportu,
+    // import.meta.url -> self.location.href). Lustro 1:1 www arkszept_ios.js.
+    let avifWorker: Worker | null = null;
+    let avifWorkerBootP: Promise<Worker> | null = null;
+    let avifWorkerSeq = 0;
+    const avifWorkerPending = new Map<string, { resolve: (v: any) => void; reject: (e: Error) => void }>();
+    function avifWorkerFailAll(err: Error): void {
+        for (const p of avifWorkerPending.values()) p.reject(err);
+        avifWorkerPending.clear();
+    }
+    function avifWorkerBoot(): Promise<Worker> {
+        if (avifWorker) return Promise.resolve(avifWorker);
+        if (!avifWorkerBootP) {
+            avifWorkerBootP = (async () => {
+                if (typeof Worker !== "function" || typeof fetch !== "function")
+                    throw new Error("worker/fetch niedostepne");
+                const glueUrl = new URL("./avif_enc.js", import.meta.url);
+                const glueTxt = await (await fetch(glueUrl)).text();
+                // ESM -> classic worker: strip default export, import.meta zakazany
+                const src = glueTxt
+                    .split("export default Module;").join("")
+                    .split("import.meta.url").join("self.location.href")
+                    + "\n" + WORKER_DISPATCH;
+                const w = new Worker(URL.createObjectURL(
+                    new Blob([src], { type: "text/javascript" })));
+                w.onmessage = (ev: MessageEvent) => {
+                    const m = ev.data as { type: string; id?: string; buf?: ArrayBuffer; message?: string };
+                    if (m.type === "ready") {
+                        const p = avifWorkerPending.get("__init__");
+                        if (p) { avifWorkerPending.delete("__init__"); p.resolve(w); }
+                        return;
+                    }
+                    const p = m.id !== undefined ? avifWorkerPending.get(m.id) : undefined;
+                    if (!p) return;
+                    if (m.id !== undefined) avifWorkerPending.delete(m.id);
+                    if (m.type === "encoded") p.resolve(new Uint8Array(m.buf as ArrayBuffer));
+                    else p.reject(new Error(m.message || "worker error"));
+                };
+                w.onerror = (e: ErrorEvent) => {
+                    avifWorkerBootP = null; // jedna szansa na reboot przy nast. enkodzie
+                    avifWorkerFailAll(new Error("worker onerror: " + (e && e.message)));
+                };
+                const wasm = wasmFromB64(AVIF_WASM_B64).buffer.slice(0);
+                const readyP = new Promise<Worker>((resolve, reject) =>
+                    avifWorkerPending.set("__init__", { resolve, reject }));
+                w.postMessage({ type: "init", wasm }, [wasm]);
+                return readyP;
+            })();
+            // boot failure nie jest definitywny: nastepny enkod probuje od
+            // nowa (np. chwilowy brak sieci przy fetch glue), fallback i tak chroni
+            avifWorkerBootP.catch(() => { avifWorkerBootP = null; });
+        }
+        return avifWorkerBootP;
+    }
+    async function encodeAvif(pxU8: Uint8Array, w: number, h: number, opts: Record<string, unknown>): Promise<Uint8Array> {
+        // proba workera (7K-B1); plan B = main-thread (dotychczasowy tor)
+        try {
+            const worker = await avifWorkerBoot();
+            const id = String(++avifWorkerSeq);
+            const buf = pxU8.buffer.slice(pxU8.byteOffset, pxU8.byteOffset + pxU8.byteLength);
+            return await new Promise<Uint8Array>((resolve, reject) => {
+                avifWorkerPending.set(id, { resolve, reject });
+                worker.postMessage({ type: "encode", id, rgba: buf, w, h, opts }, [buf]);
+            });
+        } catch {
+            const M = await avif();
+            const out = M.encode(pxU8, w, h, opts);
+            if (!out) throw new Error("AVIF encode zwrocil null");
+            return out;
+        }
     }
     return {
         async decodeImage(bytes) {
@@ -418,22 +520,24 @@ function createWebIosAdapter(): IosAdapter {
                 outH = h;
             }
             if (format === IMAGE_FORMAT_AVIF) {
-                const M = await avif();
                 const g2 = scaled.getContext("2d");
                 if (!g2) throw new Error("brak canvas 2d");
                 const px = g2.getImageData(0, 0, outW, outH);
                 // ravif subsample: 0 = GRAYSCALE (konwersja RGB -> luma
                 // Rec.601 — celowo TYLKO dla trybu gray, nigdy dla koloru!),
                 // 1 = yuv420p, 2 = yuv422p, 3 = yuv444p.
-                const out = M.encode(new Uint8Array(px.data.buffer), outW, outH, {
-                    quality, qualityAlpha: quality, denoiseLevel: 0,
-                    tileRowsLog2: 0, tileColsLog2: 0, speed: 8,
-                    subsample: gray ? 0 : 1,
-                    chromaDeltaQ: false, sharpness: 0, enableSharpYUV: false,
-                    tune: 0, bitDepth: 8,
-                });
-                if (!out) throw new Error("AVIF encode zwrocil null");
-                return out;
+                // 7K-B1: enkod w Workerze (nie blokuje watku glownego), plan B
+                // main-thread w encodeAvif przy braku workera/bledzie.
+                return await encodeAvif(
+                    new Uint8Array(px.data.buffer, px.data.byteOffset, px.data.byteLength),
+                    outW, outH,
+                    {
+                        quality, qualityAlpha: quality, denoiseLevel: 0,
+                        tileRowsLog2: 0, tileColsLog2: 0, speed: 8,
+                        subsample: gray ? 0 : 1,
+                        chromaDeltaQ: false, sharpness: 0, enableSharpYUV: false,
+                        tune: 0, bitDepth: 8,
+                    });
             }
             if (gray) {
                 // A3 (1a): WebP w skali szarosci — preferowany filtr CSS
@@ -6139,6 +6243,14 @@ let sweepTimerId: number | null = null;
 let iosPreviewUrl: string | null = null;
 // fala 4.0.21: feedback z enkodu/dekodu — stany posrednie renderowane od razu
 let iosEncoding = false; // drabinka AVIF w toku (pick obrazu lub re-enkod szarosci)
+// 7K-B1: sredni czas enkodu per format (pomiar w iosProcessBytes /
+// iosReencodeGray) — adaptacyjny start drabinki: wolny enkoder (np. WASM
+// na WebKitGTK) nie placi za rungi 1024, ktore i tak przekrocza budzet
+// czasu UI. Lustro 1:1 www arkszept_logic.js (7K-B1).
+const iosSpeed: Record<number, { avg: number; n: number }> = {
+    0: { avg: 0, n: 0 },
+    3: { avg: 0, n: 0 },
+};
 let vosProcessingFile = false; // dekod + enkod Opus pliku audio w toku
 // W9 (audyt): klon blob URL na czas zycia overlayu zoomu — wpis moze
 // dostac revoke (sweep TTL / ewiccja) POD OTWARTYM overlayem; klon
@@ -7135,6 +7247,7 @@ let iosPreview: {
     caption: string;
     lines: number;
     gray: boolean; // A3 (1a): enkod w skali szarosci
+    provisional?: boolean; // 7K-B1: natywny WebP rung-0 publikowany przed finalna drabinka AVIF
 } | null = null;
 let iosCooldownTimer: number | null = null;
 
@@ -7267,7 +7380,43 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
     const format = (c.machine.peerCaps & 4) !== 0 ? IMAGE_FORMAT_AVIF : IMAGE_FORMAT_WEBP;
     // A3 (1a): skala szarosci wg persistu per postac; drabinka .gray/.color
     const gray = loadIosGray();
-    const presets = IOS_PRESETS[format === IMAGE_FORMAT_AVIF ? "avif" : "webp"][gray ? "gray" : "color"];
+    const allPresets = IOS_PRESETS[format === IMAGE_FORMAT_AVIF ? "avif" : "webp"][gray ? "gray" : "color"];
+    // 7K-B1: natychmiastowy pierwszy rung — zanim wystartuje drabinka
+    // AVIF (ravif WASM = sekundy blokady main thread, szczegolnie
+    // WebKitGTK), publikujemy natywny WebP (canvas.toBlob, ~0,1 s) jako
+    // PROWIZORKE. Szczera etykieta: format=WebP + provisional=true;
+    // wysylka zablokowana guardem iosEncoding do konca enkodu (sendIosPreview).
+    if (format === IMAGE_FORMAT_AVIF) {
+        try {
+            const quick = await ios.encodeImage(decoded, 480, 30, IMAGE_FORMAT_WEBP, gray);
+            const qScale = Math.min(1, 480 / Math.max(decoded.width, decoded.height));
+            iosPreview = {
+                decoded,
+                encoded: quick,
+                format: IMAGE_FORMAT_WEBP,
+                width: Math.max(1, Math.round(decoded.width * qScale)),
+                height: Math.max(1, Math.round(decoded.height * qScale)),
+                quality: 30,
+                maxDim: 480,
+                caption: "",
+                lines: imageLines(25 + 8 + quick.length),
+                gray,
+                provisional: true,
+            };
+            vosAbort(); // K2: prowizorka IoS tez wzajemnie rozlaczna z VoS (lustro www)
+            renderHistory(); // prowizorka widoczna od razu
+        } catch {
+            // prowizorka best-effort — brak nie blokuje wlasciwej drabinki
+        }
+    }
+    // 7K-B1: adaptacyjny start — wolny enkoder (avg > 1200 ms) pomija
+    // rungi > 640 px; pierwszy pomiar zawsze od pelnej drabinki.
+    let presets = allPresets;
+    const speed = iosSpeed[format];
+    if (speed && speed.n > 0 && speed.avg > 1200) {
+        const idx = allPresets.findIndex((preset: number[]) => preset[0] <= 640);
+        if (idx > 0) presets = allPresets.slice(idx);
+    }
     const capLen = 0; // caption dopiero w podgladzie; budzet liczony z zapasem
     const teleCap = bearerOf(c) === "telepatia"; // 1f: IoS tele dozwolony, cap 2 linie
     let chosen: { encoded: Uint8Array; maxDim: number; quality: number } | null = null;
@@ -7275,7 +7424,11 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         for (const [maxDim, quality] of presets) {
             // oddech między rungami: stan widoczny, wątek nie zamrożony
             await paintYield();
+            const t0 = Date.now();
             const encoded = await ios.encodeImage(decoded, maxDim, quality, format, gray);
+            const dt = Date.now() - t0;
+            speed.avg = (speed.avg * speed.n + dt) / (speed.n + 1);
+            speed.n += 1;
             // I1: budzet = frame 25 B + naglowek + caption + bytes <= 6 linii
             if (imageFits(25 + 8 + capLen + encoded.length) && (!teleCap || imageLines(25 + 8 + capLen + encoded.length) <= TELEPATHY_MAX_LINES)) {
                 chosen = { encoded, maxDim, quality };
@@ -7285,12 +7438,14 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
     } catch (err) {
         console.error("arkszept ios encode error:", err);
         iosEncoding = false;
+        if (iosPreview && iosPreview.provisional) iosPreview = null; // 7K-B1
         renderHistory();
         setStatus("Błąd kompresji obrazu", "error");
         return;
     }
     if (!chosen) {
         iosEncoding = false;
+        if (iosPreview && iosPreview.provisional) iosPreview = null; // 7K-B1
         renderHistory();
         setStatus("Obraz jest za duży — nie mieści się w limicie nawet po kompresji", "error");
         return;
@@ -7349,13 +7504,25 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
     iosEncoding = true;
     renderHistory();
     await paintYield(); // placeholder musi zdążyć się namalować przed enkodem
-    const presets = IOS_PRESETS[p.format === IMAGE_FORMAT_AVIF ? "avif" : "webp"][gray ? "gray" : "color"];
+    const allPresets = IOS_PRESETS[p.format === IMAGE_FORMAT_AVIF ? "avif" : "webp"][gray ? "gray" : "color"];
+    // 7K-B1: adaptacyjny start drabinki + pomiar czasu enkodu (lustro 1:1
+    // www imageProcessFile, sciezka rescale)
+    let presets = allPresets;
+    const speed = iosSpeed[p.format];
+    if (speed && speed.n > 0 && speed.avg > 1200) {
+        const idx = allPresets.findIndex((preset: number[]) => preset[0] <= 640);
+        if (idx > 0) presets = allPresets.slice(idx);
+    }
     let chosen: { encoded: Uint8Array; maxDim: number; quality: number } | null = null;
     try {
         for (const [maxDim, quality] of presets) {
             // oddech między rungami: stan widoczny, wątek nie zamrożony
             await paintYield();
+            const t0 = Date.now();
             const encoded = await ios.encodeImage(p.decoded, maxDim, quality, p.format, gray);
+            const dt = Date.now() - t0;
+            speed.avg = (speed.avg * speed.n + dt) / (speed.n + 1);
+            speed.n += 1;
             if (imageFits(25 + 8 + new TextEncoder().encode(p.caption).length + encoded.length)) {
                 chosen = { encoded, maxDim, quality };
                 break;
@@ -7364,12 +7531,14 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
     } catch (err) {
         console.error("arkszept ios reencode error:", err);
         iosEncoding = false;
+        if (iosPreview && iosPreview.provisional) iosPreview = null; // 7K-B1
         renderHistory();
         setStatus("Błąd kompresji obrazu", "error");
         return;
     }
     if (!chosen) {
         iosEncoding = false;
+        if (iosPreview && iosPreview.provisional) iosPreview = null; // 7K-B1
         renderHistory();
         setStatus("W tej skali obraz nie mieści się w limicie linii", "error");
         return;
@@ -7389,6 +7558,7 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
         height: Math.max(1, Math.round(p.decoded.height * scale)),
         lines: imageLines(25 + 8 + new TextEncoder().encode(p.caption).length + chosen.encoded.length),
         gray,
+        provisional: undefined, // 7K-B1: finalny podglad nigdy nie jest prowizorka (spread ...p nie moze przeniesc flagi)
     };
     vosAbort(); // K2: safeguard — update podgladu przy nagrywaniu VoS (nieosiagalny, no-op)
     saveIosGray(gray);
@@ -7402,8 +7572,10 @@ function renderIosPreview(): void {
     const view = document.createElement("div");
     view.className = "arkszept-ios-preview";
     // fala 4.0.21: podglad progresywny — stan enkodowania od razu po picku
-    // (drabinka AVIF do 10 rungow, na firefoxie nawet minuty dla szumu)
-    if (iosEncoding) {
+    // (drabinka AVIF do 10 rungow, na firefoxie nawet minuty dla szumu).
+    // 7K-B1: prowizorka WebP (rung-0) wygrywa z placeholderem — pokazujemy
+    // ja, dopoki finalna drabinka AVIF nie podmieni podgladu.
+    if (iosEncoding && !iosPreview) {
         view.classList.add("arkszept-ios-encoding");
         const eh = document.createElement("h3");
         eh.textContent = "Obraz — podgląd";
@@ -7518,6 +7690,14 @@ async function sendIosPreview(): Promise<void> {
     if (!apiRef || !ui || !iosPreview) return;
     const c = activeContact();
     if (!c) return;
+    // 7K-B1: prowizorka WebP (natychmiastowy rung-0) NIE jest do wyslania
+    // — wysylka dopiero po finalnej drabince (UI blokuje, ale guard
+    // logiczny musi byc twardy, bo okno miedzy prowizorka a finalem
+    // jest realne). Lustro 1:1 www sendImage.
+    if (iosEncoding) {
+        setStatus("Trwa enkodowanie obrazu — poczekaj na finalny podgląd", "info");
+        return;
+    }
     if (iosCooldownLeft() > 0) {
         setStatus("Kolejny obraz możesz wysłać po zakończeniu odliczania", "info");
         return;
