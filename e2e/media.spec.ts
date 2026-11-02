@@ -291,7 +291,10 @@ test.describe('arkszept e2e: glos i obraz na zywym kliencie (fake mic)', () => {
         const meta = P.A.page.locator(`${POPUP} .arkszept-ios-preview .arkszept-ios-meta`);
         const maxDimOf = async () => {
             const t = (await meta.textContent()) ?? '';
-            const m = t.match(/(\d+) px q\d+/);
+            // fala B4: meta finalna po kontrakcie "AVIF · 900×675 · jakość 40"
+            // (szerokosc = rung dla krajobrazu; stary "px q" zostaje tylko
+            // w etykiecie prowizorki WebP)
+            const m = t.match(/AVIF · (\d+)×\d+ · jakość \d+/);
             if (!m) throw new Error('brak rungu w metapodgladzie: ' + t);
             return parseInt(m[1], 10);
         };
@@ -325,8 +328,11 @@ test.describe('arkszept e2e: glos i obraz na zywym kliencie (fake mic)', () => {
         await grayBox.check();
         await expect(meta, 're-enkod do szarosci').toContainText('skala szarości', {timeout: 60000});
         const encNotes = await P.A.page.evaluate(() => (window as any).__iosEncodingSeen as string[]);
-        expect(encNotes.some((t) => t.includes('Enkodowanie')),
-            'stan enkodowania od razu po togglu szarosci (mutacja wstawienia)').toBe(true);
+        // fala B4: re-enkod szarosci pokazuje notke kontraktowa pod
+        // podgladem (stary final zostaje widoczny) — 4.0.22 regresja:
+        // warunek iosEncoding && !iosPreview thumil notke (run 41439426331)
+        expect(encNotes.some((t) => t.includes('Przeliczam na wersję szarą')),
+            'notka przeliczania od razu po togglu szarosci (mutacja wstawienia)').toBe(true);
         const grayDim = await maxDimOf();
         expect(grayDim, 'szarosc wybiera wyzszy rung niz kolor').toBeGreaterThan(colorDim);
         expect(await P.A.page.evaluate(() => localStorage.getItem('Adam:arkszept.v3.ios.gray')))
@@ -375,12 +381,14 @@ test.describe('arkszept e2e: glos i obraz na zywym kliencie (fake mic)', () => {
         // RED na starym kodzie: podglad powstaje dopiero po calej drabince
         await prev.waitFor({state: 'visible', timeout: 5_000});
         const encNotes = await P.A.page.evaluate(() => (window as any).__iosEncodingSeen as string[]);
-        expect(encNotes.some((t) => t.includes('Enkodowanie')),
-            'stan enkodowania od razu po picku (mutacja wstawienia)').toBe(true);
+        // fala B4: notka kontraktowa "Szybki podglad — obraz pelnej jakosci
+        // jeszcze sie przetwarza…" (placeholder i pod prowizorka)
+        expect(encNotes.some((t) => t.includes('przetwarza')),
+            'stan przetwarzania od razu po picku (mutacja wstawienia)').toBe(true);
         // po enkodzie meta zastepuje stan (firefox: drabinka szumu do 4 min)
         await expect(prev.locator('.arkszept-ios-meta'), 'meta po enkodzie')
-            .toContainText('px q', {timeout: 240_000});
-        await expect(prev, 'stan znika po enkodzie').not.toContainText('Enkodowanie');
+            .toContainText('jakość', {timeout: 240_000});
+        await expect(prev, 'notka znika po enkodzie').not.toContainText('przetwarza');
     });
 
     test('obraz: AVIF zachowuje kolor (regresja subsample — brak degradacji do szarosci)', async () => {
@@ -397,6 +405,16 @@ test.describe('arkszept e2e: glos i obraz na zywym kliencie (fake mic)', () => {
         const pngPath = path.join(os.tmpdir(), 'arkszept-e2e-color.png');
         fs.writeFileSync(pngPath, makePng(96));
         await P.A.page.locator(`${POPUP} .arkszept-tool-img`).click({timeout: 15000});
+        // fala B4: izolacja sceny — test progresywny wyzej zostawia zywy
+        // podglad (sierota drabinki mogla wczesniej milczaco zjesc pick,
+        // run 41439426331: B dostal 480x360 szumu zamiast 96x96). Nowy
+        // pick w B4 i tak wygrywa, ale test ma byc hermetyczny: scena
+        // czyszczona do stanu PUSTY
+        const prevStale = P.A.page.locator(`${POPUP} .arkszept-ios-preview`);
+        if (await prevStale.isVisible().catch(() => false)) {
+            await prevStale.locator('.arkszept-ios-cancel').click();
+            await prevStale.waitFor({state: 'hidden', timeout: 15000});
+        }
         await P.A.page.setInputFiles(`${POPUP} input.arkszept-img-input`, pngPath);
         const prev = P.A.page.locator(`${POPUP} .arkszept-ios-preview`);
         await prev.waitFor({state: 'visible', timeout: 60000});
