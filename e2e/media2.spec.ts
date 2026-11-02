@@ -430,7 +430,12 @@ test.describe.serial('arkszept e2e: media zaawansowane (E7)', () => {
         await pickImage(P, png);
         const prev = P.A.page.locator(`${POPUP} .arkszept-ios-preview`);
         await prev.waitFor({state: 'visible', timeout: 180000}); // kilka prob encode WASM
-        await expect(prev).toContainText('AVIF');
+        // progressive preview 4.0.21: kontener widoczny od razu ze stanem
+        // "Enkodowanie" — "AVIF" pojawia sie dopiero po calej drabince;
+        // na firefoksie szum 900x675 koduje sie nawet minuty (RED run
+        // 41359628208 firefox: timeout 15 s w stanie "Enkodowanie obrazu…",
+        // 5/5 polli). Timeout jak w tescie progressive (240 s).
+        await expect(prev).toContainText('AVIF', {timeout: 240_000});
         const meta = (await prev.textContent()) ?? '';
         const m = meta.match(/(\d+)×(\d+)/);
         expect(m, 'meta z wymiarami').toBeTruthy();
