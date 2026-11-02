@@ -30,6 +30,7 @@ FILES = [
     "emoji.js",
     "index.ts",
     "ios.js",
+    "ios_state.js",
     "plugin.json",
     "vos.js",
     "vos_wasm.js",
