@@ -17,6 +17,8 @@ import { readFileSync } from "node:fs";
 
 const SRC_PATH = process.env.ARKSZEPT_INDEX || new URL("../index.ts", import.meta.url);
 const src = readFileSync(SRC_PATH, "utf8");
+// fala B4: czyszczenie prowizorki na bledzie mieszka w maszynie stanow
+const stateSrc = readFileSync(new URL("../ios_state.js", import.meta.url), "utf8");
 
 // Wyciagnij WORKER_DISPATCH z index.ts: const WORKER_DISPATCH = `...`;
 function extractWorkerDispatch(source) {
@@ -31,7 +33,10 @@ test("7K-B1: index.ts zawiera komplet markerow (prowizorka, worker, adaptacja, g
         ["iosSpeed (pomiar enkodu)", /const iosSpeed: Record<number, \{ avg: number; n: number \}>/],
         ["prowizorka WebP rung-0", /encodeImage\(decoded, 480, 30, IMAGE_FORMAT_WEBP, gray\)/],
         ["flaga provisional w podgladzie", /provisional: true/],
-        ["czyszczenie prowizorki na bledzie", /if \(iosPreview && iosPreview\.provisional\) iosPreview = null/],
+        // fala B4: czyszczenie prowizorki na bledzie przeszlo do maszyny
+        // stanow (ios_state.js fail()); index.ts zglasza porażke przez
+        // iosSt.fail(gen)
+        ["porazka drabinki przez maszyne", /iosSt\.fail\(gen\)/],
         ["adaptacyjny prog 1200 ms", /speed\.avg > 1200/],
         ["skok do runga maxDim <= 640", /preset\[0\] <= 640/],
         ["WORKER_DISPATCH (protokol workera)", /const WORKER_DISPATCH = `/],

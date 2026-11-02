@@ -49,6 +49,13 @@ import {
 } from "./ios.js";
 import { AVIF_WASM_B64 } from "./avif_wasm.js";
 import {
+    createIosPreviewState,
+    imagePreviewLabel,
+    IMG_NOTE_PROCESSING,
+    IMG_NOTE_GRAY,
+    IMG_NOTE_SEND_WAIT,
+} from "./ios_state.js";
+import {
     CODEC_LABELS,
     VOICE_DIET_BITRATE_BPS,
     VOICE_HARD_STOP_MS,
@@ -7249,6 +7256,15 @@ let iosPreview: {
     gray: boolean; // A3 (1a): enkod w skali szarosci
     provisional?: boolean; // 7K-B1: natywny WebP rung-0 publikowany przed finalna drabinka AVIF
 } | null = null;
+// fala B4: jawna maszyna stanow podgladu obrazu (ios_state.js) — zrodlo
+// prawdy o stanie; iosPreview/iosEncoding zostaja jako lustro dla
+// istniejacych odwolan (K2, Escape, renderHistory), synchronizowane po
+// kazdej tranzycji przez iosSyncMirror().
+const iosSt = createIosPreviewState();
+function iosSyncMirror(): void {
+    iosPreview = iosSt.preview;
+    iosEncoding = iosSt.encoding;
+}
 let iosCooldownTimer: number | null = null;
 
 function iosCooldownLeft(): number {
@@ -7354,7 +7370,7 @@ function renderImgGate(): void {
 
 // wejscie z pliku albo schowka: dekodowanie -> drabinka -> podglad
 async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
-    if (!apiRef || !ui || iosPreview) return;
+    if (!apiRef || !ui) return;
     const c = activeContact();
     if (!c) return;
     if (!c.encryptOut) {
@@ -7362,8 +7378,11 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         setStatus("Obrazy wymagają szyfrowania — włącz „Szyfruj szepty”", "error");
         return;
     }
-    // fala 4.0.21: stan enkodowania od razu (feedback z drabinki AVIF)
-    iosEncoding = true;
+    // fala B4: nowy pick ZAWSZE wygrywa — stara drabinka uniewazniona
+    // (koniec milczacych odrzutow, RED run 41439426331); licznik generacji
+    // odrzuci sieroty, gdyby stara drabinka probowala cos opublikowac.
+    const gen = iosSt.beginPick();
+    iosSyncMirror();
     renderHistory();
     await paintYield(); // placeholder musi zdążyć się namalować przed dekodem
     let decoded: IosDecoded;
@@ -7371,7 +7390,8 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         decoded = await ios.decodeImage(bytes);
     } catch (err) {
         console.error("arkszept ios decode error:", err);
-        iosEncoding = false;
+        iosSt.fail(gen);
+        iosSyncMirror();
         renderHistory();
         setStatus("Format nieobsługiwany — nie da się zdekodować obrazu", "error");
         return;
@@ -7390,7 +7410,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         try {
             const quick = await ios.encodeImage(decoded, 480, 30, IMAGE_FORMAT_WEBP, gray);
             const qScale = Math.min(1, 480 / Math.max(decoded.width, decoded.height));
-            iosPreview = {
+            iosSt.publishProvisional(gen, {
                 decoded,
                 encoded: quick,
                 format: IMAGE_FORMAT_WEBP,
@@ -7402,7 +7422,8 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
                 lines: imageLines(25 + 8 + quick.length),
                 gray,
                 provisional: true,
-            };
+            });
+            iosSyncMirror();
             vosAbort(); // K2: prowizorka IoS tez wzajemnie rozlaczna z VoS (lustro www)
             renderHistory(); // prowizorka widoczna od razu
         } catch {
@@ -7437,22 +7458,21 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         }
     } catch (err) {
         console.error("arkszept ios encode error:", err);
-        iosEncoding = false;
-        if (iosPreview && iosPreview.provisional) iosPreview = null; // 7K-B1
+        iosSt.fail(gen);
+        iosSyncMirror();
         renderHistory();
         setStatus("Błąd kompresji obrazu", "error");
         return;
     }
     if (!chosen) {
-        iosEncoding = false;
-        if (iosPreview && iosPreview.provisional) iosPreview = null; // 7K-B1
+        iosSt.fail(gen);
+        iosSyncMirror();
         renderHistory();
         setStatus("Obraz jest za duży — nie mieści się w limicie nawet po kompresji", "error");
         return;
     }
-    iosEncoding = false;
     const scale = Math.min(1, chosen.maxDim / Math.max(decoded.width, decoded.height));
-    iosPreview = {
+    iosSt.publishFinal(gen, {
         decoded,
         encoded: chosen.encoded,
         format,
@@ -7463,7 +7483,8 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         caption: "",
         lines: imageLines(25 + 8 + capLen + chosen.encoded.length),
         gray,
-    };
+    });
+    iosSyncMirror();
     settingsOpen = false;
     helpOpen = false;
     ttlMenuOpen = false;
@@ -7500,10 +7521,14 @@ function iosEta(lines: number): string {
 async function iosReencodeGray(gray: boolean): Promise<void> {
     if (!iosPreview) return;
     const p = iosPreview;
-    // fala 4.0.21: stan re-enkodu widoczny od razu po togglu szarosci
-    iosEncoding = true;
+    // fala B4: re-enkod przez maszynę — stary final zostaje widoczny
+    // (regresja 4.0.22: notka znikala, bo warunek thumil ja przy zywym
+    // podgladzie; run 41439426331)
+    const gen = iosSt.beginGrayRecalc();
+    if (!gen) return;
+    iosSyncMirror();
     renderHistory();
-    await paintYield(); // placeholder musi zdążyć się namalować przed enkodem
+    await paintYield(); // notka musi zdążyć się namalować przed enkodem
     const allPresets = IOS_PRESETS[p.format === IMAGE_FORMAT_AVIF ? "avif" : "webp"][gray ? "gray" : "color"];
     // 7K-B1: adaptacyjny start drabinki + pomiar czasu enkodu (lustro 1:1
     // www imageProcessFile, sciezka rescale)
@@ -7530,15 +7555,15 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
         }
     } catch (err) {
         console.error("arkszept ios reencode error:", err);
-        iosEncoding = false;
-        if (iosPreview && iosPreview.provisional) iosPreview = null; // 7K-B1
+        iosSt.fail(gen);
+        iosSyncMirror();
         renderHistory();
         setStatus("Błąd kompresji obrazu", "error");
         return;
     }
     if (!chosen) {
-        iosEncoding = false;
-        if (iosPreview && iosPreview.provisional) iosPreview = null; // 7K-B1
+        iosSt.fail(gen);
+        iosSyncMirror();
         renderHistory();
         setStatus("W tej skali obraz nie mieści się w limicie linii", "error");
         return;
@@ -7547,9 +7572,8 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
         try { URL.revokeObjectURL(iosPreviewUrl); } catch { /* jsdom: brak revoke */ }
         iosPreviewUrl = null;
     }
-    iosEncoding = false;
     const scale = Math.min(1, chosen.maxDim / Math.max(p.decoded.width, p.decoded.height));
-    iosPreview = {
+    iosSt.publishGray(gen, {
         ...p,
         encoded: chosen.encoded,
         quality: chosen.quality,
@@ -7559,7 +7583,8 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
         lines: imageLines(25 + 8 + new TextEncoder().encode(p.caption).length + chosen.encoded.length),
         gray,
         provisional: undefined, // 7K-B1: finalny podglad nigdy nie jest prowizorka (spread ...p nie moze przeniesc flagi)
-    };
+    });
+    iosSyncMirror();
     vosAbort(); // K2: safeguard — update podgladu przy nagrywaniu VoS (nieosiagalny, no-op)
     saveIosGray(gray);
     if (isWindowOpen() && ui) renderHistory();
@@ -7582,7 +7607,7 @@ function renderIosPreview(): void {
         view.appendChild(eh);
         const note = document.createElement("div");
         note.className = "arkszept-ios-encoding-note";
-        note.textContent = "Enkodowanie obrazu…";
+        note.textContent = IMG_NOTE_PROCESSING; // kontrakt B4 (po ludzku)
         view.appendChild(note);
         ui.history.appendChild(view);
         return;
@@ -7603,13 +7628,21 @@ function renderIosPreview(): void {
 
     const meta = document.createElement("div");
     meta.className = "arkszept-ios-meta";
-    const fmtName = iosPreview.format === IMAGE_FORMAT_AVIF ? "AVIF" : "WebP";
-    meta.textContent =
-        iosPreview.lines + " linii, " + iosEta(iosPreview.lines) + " · " +
-        fmtName + " " + iosPreview.maxDim + " px q" + iosPreview.quality +
-        " · " + iosPreview.width + "×" + iosPreview.height +
-        (iosPreview.gray ? " · skala szarości" : "");
+    // fala B4: etykieta z ios_state.js — jedno brzmienie w obu klientach;
+    // final po kontrakcie «AVIF · W×H · jakość Q» (stary «px q» zostaje
+    // tylko w etykiecie prowizorki)
+    meta.textContent = imagePreviewLabel(iosPreview, iosPreview.lines, iosEta(iosPreview.lines));
     view.appendChild(meta);
+
+    // fala B4: notka przetwarzania POD podgladem — prowizorka czeka na
+    // final, re-enkod szarosci zostawia stary final z notka kontraktowa
+    // (regresja 4.0.22 wyciszyla ja warunkiem iosEncoding && !iosPreview)
+    if (iosEncoding) {
+        const note = document.createElement("div");
+        note.className = "arkszept-ios-encoding-note";
+        note.textContent = iosSt.grayRecalc ? IMG_NOTE_GRAY : IMG_NOTE_PROCESSING;
+        view.appendChild(note);
+    }
 
     // A3 (1a): checkbox skali szarosci — przełączenie = re-enkod drabinki
     const grayRow = document.createElement("label");
@@ -7667,14 +7700,19 @@ function renderIosPreview(): void {
     const row = document.createElement("div");
     row.className = "arkszept-row";
     const send = makeButton("arkszept-btn arkszept-ios-send", "Wyślij", "Wyślij obraz do rozmówcy");
+    // fala B4: wysylka mozliwa tylko z GOTOWY (final, nie prowizorka,
+    // nie w trakcie przeliczania) — dymek kontraktowy zamiast milczenia
     send.disabled =
+        !iosSt.canSend() ||
         new TextEncoder().encode(iosPreview.caption).length > 100 || iosCooldownLeft() > 0;
+    if (!iosSt.canSend()) send.title = IMG_NOTE_SEND_WAIT;
     send.addEventListener("click", () => {
         void sendIosPreview();
     });
     const cancel = makeButton("arkszept-btn arkszept-ios-cancel", "Anuluj", "Porzuć obraz");
     cancel.addEventListener("click", () => {
-        iosPreview = null;
+        iosSt.clear();
+        iosSyncMirror();
         renderHistory();
         applyScrollForActive(); // 1c: przywroc pozycje scrolla po modalu
         setStatus("Obraz anulowany", "info");
@@ -7694,15 +7732,18 @@ async function sendIosPreview(): Promise<void> {
     // — wysylka dopiero po finalnej drabince (UI blokuje, ale guard
     // logiczny musi byc twardy, bo okno miedzy prowizorka a finalem
     // jest realne). Lustro 1:1 www sendImage.
-    if (iosEncoding) {
-        setStatus("Trwa enkodowanie obrazu — poczekaj na finalny podgląd", "info");
+    // fala B4: bramka stanu — wysylka tylko z GOTOWY; migawka zamrożona
+    // w momencie GOTOWY idzie na drut (to, co pokazano, to sie wysyla)
+    if (!iosSt.canSend()) {
+        setStatus(IMG_NOTE_SEND_WAIT, "info");
         return;
     }
     if (iosCooldownLeft() > 0) {
         setStatus("Kolejny obraz możesz wysłać po zakończeniu odliczania", "info");
         return;
     }
-    const p = iosPreview;
+    const p = iosSt.snapshot();
+    if (!p) return;
     const capBytes = new TextEncoder().encode(p.caption);
     if (capBytes.length > 100) return; // straznik (przycisk disabled)
     const ttlSec = loadTtlSec(c.name);
@@ -7742,7 +7783,8 @@ async function sendIosPreview(): Promise<void> {
     // F-4c: ewiccja przez HISTORY_CAP zwalnia blob URL wpisu
     pushCapped(c.history, entry, HISTORY_CAP, revokeImageUrl);
     c.unseenCount = 0;
-    iosPreview = null;
+    iosSt.clear();
+    iosSyncMirror();
     if (iosPreviewUrl) {
         try { URL.revokeObjectURL(iosPreviewUrl); } catch { /* jsdom: brak revoke */ }
         iosPreviewUrl = null;
@@ -7768,8 +7810,8 @@ async function sendIosPreview(): Promise<void> {
 
 // porzucenie podgladu obrazu (przelaczenie rozmowy, inny widok modalny)
 function iosAbort(): void {
-    iosPreview = null;
-    iosEncoding = false; // fala 4.0.21: stan posredni tez czyscimy
+    iosSt.clear(); // fala B4: stan czysty + biezacy enkod uniewazniony
+    iosSyncMirror();
     // F-4c (audyt W8): URL podgladu obrazu do zwolnienia (byl bez revoke)
     if (iosPreviewUrl) {
         try { URL.revokeObjectURL(iosPreviewUrl); } catch { /* jsdom: brak revoke */ }

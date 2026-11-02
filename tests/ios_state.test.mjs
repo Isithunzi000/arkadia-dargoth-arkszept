@@ -185,12 +185,21 @@ test("B4: wysyłka tylko z GOTOWY, z migawki", () => {
     assert.ok(src.includes("snapshot()"), "wysyłka z migawki");
 });
 
-test("B4: kontrakt napisów w silniku", () => {
-    assert.ok(src.includes(IMG_NOTE_PROCESSING), "notka przetwarzania 1:1 z kontraktem");
-    assert.ok(src.includes(IMG_NOTE_GRAY), "notka szarości 1:1 z kontraktem");
-    assert.ok(src.includes(IMG_NOTE_SEND_WAIT), "dymek wyślij 1:1 z kontraktem");
-    assert.ok(src.includes(IMG_ERR_WITH_PREV), "błąd z zachowanym podglądem");
-    assert.ok(src.includes(IMG_ERR_NO_PREV), "błąd bez podglądu");
+test("B4: kontrakt napisów — literały przypięte w module, silnik używa stałych", () => {
+    // literały znak do znaku (moduł = jedyne źródło brzmień)
+    assert.equal(IMG_NOTE_PROCESSING,
+        "Szybki podgląd — obraz pełnej jakości jeszcze się przetwarza…");
+    assert.equal(IMG_NOTE_GRAY, "Przeliczam na wersję szarą — to chwilę potrwa…");
+    assert.equal(IMG_NOTE_SEND_WAIT, "Poczekaj na obraz pełnej jakości");
+    assert.equal(IMG_ERR_WITH_PREV,
+        "Nie udało się przetworzyć obrazu. Ostatni dobry podgląd jest zachowany — możesz wybrać obraz ponownie.");
+    assert.equal(IMG_ERR_NO_PREV,
+        "Nie udało się przetworzyć obrazu. Spróbuj wybrać go ponownie.");
+    // silnik renderuje wyłącznie przez stałe kontraktowe (zero odchyleń)
+    assert.ok(src.includes("IMG_NOTE_PROCESSING"), "notka przetwarzania ze stałej");
+    assert.ok(src.includes("IMG_NOTE_GRAY"), "notka szarości ze stałej");
+    assert.ok(src.includes("IMG_NOTE_SEND_WAIT"), "dymek wyślij ze stałej");
+    assert.ok(src.includes("imagePreviewLabel("), "etykieta z ios_state.js");
 });
 
 test("B4: starocie wykarczowane", () => {
