@@ -310,6 +310,13 @@ test.describe('arkszept e2e: glos i obraz na zywym kliencie (fake mic)', () => {
         // oba attempty: element not found w 15 s). Asercja musi czekac na
         // pojawienie sie checkboxa tak dlugo jak na sam enkod.
         await expect(grayBox, 'default = kolor (checkbox odznaczony)').not.toBeChecked({timeout: 60000});
+        // B4: checkbox renderuje sie juz przy prowizorce WebP (7K-B1), wiec
+        // widocznosc elementu NIE oznacza finalnego enkodu — czekamy na
+        // finalna etykiete zanim odczytamy rung (meta prowizorki nie ma
+        // wzorca "AVIF · WxH · jakosc", maxDimOf rzucilby; RED dg E2E
+        // run 41490147631 shard 4/6 + E2E Dargoth run 41494881316).
+        await expect(meta, 'final przed odczytem rungu koloru')
+            .toContainText('jakość', {timeout: 60000});
         const colorDim = await maxDimOf();
 
         // deterministyczna obserwacja stanu posredniego: na szybkim workerze
