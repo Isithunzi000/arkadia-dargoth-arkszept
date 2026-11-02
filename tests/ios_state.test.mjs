@@ -106,6 +106,45 @@ test("B4: przeliczanie szarości tylko z GOTOWY; stary final zostaje widoczny", 
     assert.equal(st.canSend(), true);
 });
 
+test("B5: przeliczanie — cel pamiętany, powtórzony klik nie restartuje drabinki", () => {
+    const st = createIosPreviewState();
+    const gen = st.beginPick();
+    st.publishProvisional(gen, { provisional: true });
+    st.publishFinal(gen, { format: 3, gray: false, tag: "kolor" });
+    const g1 = st.beginGrayRecalc(true);
+    assert.ok(g1, "przelicz do szarości dozwolone z GOTOWY");
+    assert.equal(st.grayTarget, true, "cel zapamiętany w maszynie");
+    assert.equal(st.preview.tag, "kolor", "stary final widoczny podczas przeliczania");
+    const gSame = st.beginGrayRecalc(true);
+    assert.equal(gSame, false, "ten sam cel w toku = no-op");
+    assert.equal(st.generation, g1, "generacja bez bumpa — brak restartu enkodu");
+    assert.equal(st.grayTarget, true, "cel nietknięty przez no-op");
+    const gSwitch = st.beginGrayRecalc(false);
+    assert.ok(gSwitch, "zmiana celu dozwolona (rezygnacja ze szarości)");
+    assert.equal(st.grayTarget, false, "cel podmieniony");
+    assert.ok(st.generation > g1, "zmiana celu = nowa generacja (restart celowy)");
+    assert.equal(st.publishGray(gSwitch, { format: 3, gray: false, tag: "kolor2" }), true);
+    assert.equal(st.grayTarget, null, "cel zresetowany po publikacji finalu");
+    assert.equal(st.canSend(), true);
+});
+
+test("B5: cel czyszczony przez porażkę, clear i nowy pick", () => {
+    const st = createIosPreviewState();
+    const gen = st.beginPick();
+    st.publishProvisional(gen, { provisional: true });
+    st.publishFinal(gen, { format: 3, gray: false });
+    const gg = st.beginGrayRecalc(true);
+    assert.equal(st.fail(gg), IMG_ERR_WITH_PREV);
+    assert.equal(st.grayTarget, null, "fail czyści cel");
+    const g2 = st.beginGrayRecalc(true);
+    assert.ok(g2, "kolejne przeliczanie dozwolone po porażce");
+    st.clear();
+    assert.equal(st.grayTarget, null, "clear czyści cel");
+    const g3 = st.beginPick();
+    assert.ok(g3, "nowy pick dozwolony");
+    assert.equal(st.grayTarget, null, "beginPick czyści cel");
+});
+
 test("B4: porażka — komunikat zależy od tego, co było na ekranie", () => {
     const st = createIosPreviewState();
     const gen = st.beginPick();

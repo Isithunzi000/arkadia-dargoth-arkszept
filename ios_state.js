@@ -34,6 +34,7 @@ export function createIosPreviewState() {
     let preview = null;     // aktualny podgląd (prowizorka albo final)
     let encoding = false;   // drabinka w toku
     let grayRecalc = false; // faza: przeliczanie wersji szarej
+    let grayTarget = null;  // cel przeliczania (boolean), fala B5
 
     return {
         get state() { return state; },
@@ -41,6 +42,7 @@ export function createIosPreviewState() {
         get preview() { return preview; },
         get encoding() { return encoding; },
         get grayRecalc() { return grayRecalc; },
+        get grayTarget() { return grayTarget; },
 
         // Nowy wybór obrazu: ZAWSZE wygrywa — stara drabinka unieważniona,
         // stary podgląd odrzucony natychmiast (nie ma milczących odrzutów).
@@ -48,6 +50,7 @@ export function createIosPreviewState() {
             generation += 1;
             encoding = true;
             grayRecalc = false;
+            grayTarget = null;
             state = IMG_STATE_EMPTY;
             preview = null;
             return generation;
@@ -71,12 +74,18 @@ export function createIosPreviewState() {
         },
 
         // Re-enkod szarości: dozwolony tylko z GOTOWY; stary final zostaje
-        // widoczny, wysyłka zablokowana do końca przeliczania.
-        beginGrayRecalc() {
+        // widoczny, wysyłka zablokowana do końca przeliczania. Cel (gray)
+        // pamiętany w maszynie: UI renderuje checkbox z celu, a powtórzony
+        // klik w ten sam cel NIE restartuje drabinki — restart osieracał
+        // bieżący enkod, a na wolnym silniku pętla restartów nigdy nie
+        // kończyła się w budżecie czasu (fala B5, RED dg-e2e webkit-a).
+        beginGrayRecalc(gray) {
             if (state !== IMG_STATE_READY) return false;
+            if (grayRecalc && grayTarget === gray) return false;
             generation += 1;
             encoding = true;
             grayRecalc = true;
+            grayTarget = gray;
             return generation;
         },
 
@@ -86,6 +95,7 @@ export function createIosPreviewState() {
             preview = final;
             encoding = false;
             grayRecalc = false;
+            grayTarget = null;
             state = IMG_STATE_READY;
             return true;
         },
@@ -96,6 +106,7 @@ export function createIosPreviewState() {
             if (gen !== generation) return null;
             encoding = false;
             grayRecalc = false;
+            grayTarget = null;
             if (state === IMG_STATE_PROVISIONAL) {
                 preview = null;
                 state = IMG_STATE_EMPTY;
@@ -111,6 +122,7 @@ export function createIosPreviewState() {
             preview = null;
             encoding = false;
             grayRecalc = false;
+            grayTarget = null;
         },
 
         // Wysyłka możliwa tylko ze spokojnego GOTOWY (final, nie prowizorka).

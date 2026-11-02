@@ -332,7 +332,17 @@ test.describe('arkszept e2e: glos i obraz na zywym kliencie (fake mic)', () => {
                 });
             }).observe(document.body, {childList: true, subtree: true});
         });
-        await grayBox.check();
+        await grayBox.click();
+        // fala B5: klik = cel przeliczania — checkbox ma od razu pokazywać
+        // cel. Odczyt POJEDYNCZY (isChecked), bez pollu: re-render po kliku
+        // jest synchroniczny, więc asercja nie zależy od szybkości
+        // enkodera. Stary kod renderował ze starego finalu (gray=false) —
+        // na szybkiej maszynie bug był niewidoczny (poll zdążył za
+        // finalnym enkodem), a na wolnym silniku pętla restartów drabinki
+        // nigdy nie kończyła się w budżecie (RED dg-e2e webkit-a
+        // run 41523902589, timeout check() 60 s)
+        const checkedPoKliku = await grayBox.isChecked();
+        expect(checkedPoKliku, 'checkbox = cel od razu po kliku (bez pollu)').toBe(true);
         await expect(meta, 're-enkod do szarosci').toContainText('skala szarości', {timeout: 60000});
         const encNotes = await P.A.page.evaluate(() => (window as any).__iosEncodingSeen as string[]);
         // fala B4: re-enkod szarosci pokazuje notke kontraktowa pod

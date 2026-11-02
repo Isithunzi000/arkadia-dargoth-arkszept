@@ -4,7 +4,7 @@ Wersja dokumentu: 1.1 (2026-09-28)
 Status: normatywny — zatwierdzony 2026-09-28 (decyzja ownera: zero
 kompatybilności wstecznej, ratchet twardo obowiązkowy).
 
-**Stan implementacji (2026-11-02, aktualny plugin 4.0.23):** zrealizowane
+**Stan implementacji (2026-11-02, aktualny plugin 4.0.24):** zrealizowane
 i zwolnione — fale W1–W4 zamknięte: rdzeń ratcheta w wire.js (plugin
 3.9.0, rp `a3ee207`), mirror `arkadia-dargoth-testy` + wektory
 ratcheta w Lua (32/32), release v3.9.0, macierz e2e 5/5 (chromium,
@@ -95,6 +95,17 @@ prawdziwym avif_enc.js ze skladniowym parse classic script); runtime
 logiki: twin www (ios_send 14/14, ios_prod_adapter 7/7, w tym
 bajt-parzystosc worker-vs-main-thread na prawdziwym ravif).
 Wire/GMCP/LPC bez zmian.
+4.0.24 (2026-11-02, fala B5 — lustro 1:1 www 1.5.15): IoS — maszyna
+pamięta cel przeliczania szarości (`beginGrayRecalc(gray)` +
+`grayTarget`): checkbox renderuje się z celu, a nie ze starego finalu
+(w trakcie przeliczania nie wygląda już odznaczony), a powtórzony klik
+w ten sam cel nie restartuje drabinki — restart osieracał bieżący
+enkd, a na wolnym silniku pętla restartów nigdy nie kończyła się
+w budżecie czasu (RED: dg-e2e webkit-a, media.spec t25, timeout
+check() 60 s; dowód RED lokalny deterministyczny: odczyt `isChecked()`
+bez pollu zaraz po kliku). Zmiana celu w trakcie (rezygnacja ze
+szarości) nadal dozwolona = celowy restart. `ios_state.js` bajt w bajt
+identyczne z www.
 4.0.23 (2026-11-02, fala B4 — lustro 1:1 www 1.5.13): IoS — maszyna
 stanow podgladu obrazu (`ios_state.js`): jawny stan PUSTY/PROWIZORKA/
 GOTOWY zamiast rozproszonych flag; licznik generacji — nowy pick

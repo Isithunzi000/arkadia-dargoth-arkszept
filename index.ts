@@ -75,7 +75,7 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "4.0.23";
+const PLUGIN_VERSION = "4.0.24";
 const PLUGIN_BUILD_DATE = "02-11-2026";
 
 const TAG = "arkszept";
@@ -7524,8 +7524,8 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
     // fala B4: re-enkod przez maszynę — stary final zostaje widoczny
     // (regresja 4.0.22: notka znikala, bo warunek thumil ja przy zywym
     // podgladzie; run 41439426331)
-    const gen = iosSt.beginGrayRecalc();
-    if (!gen) return;
+    const gen = iosSt.beginGrayRecalc(gray);
+    if (!gen) return; // ten sam cel w toku = no-op maszyny (fala B5)
     iosSyncMirror();
     renderHistory();
     await paintYield(); // notka musi zdążyć się namalować przed enkodem
@@ -7650,7 +7650,10 @@ function renderIosPreview(): void {
     const grayBox = document.createElement("input");
     grayBox.type = "checkbox";
     grayBox.className = "arkszept-ios-gray";
-    grayBox.checked = iosPreview.gray;
+    // fala B5: w trakcie przeliczania checkbox pokazuje CEL, nie stary
+    // final (inaczej po kliku wygląda odznaczony i każdy kolejny klik
+    // restartował drabinkę — pętla bez końca na wolnym silniku)
+    grayBox.checked = iosSt.grayRecalc ? iosSt.grayTarget === true : iosPreview.gray;
     grayBox.addEventListener("change", () => {
         void iosReencodeGray(grayBox.checked);
     });
