@@ -4,7 +4,7 @@ Wersja dokumentu: 1.1 (2026-09-28)
 Status: normatywny — zatwierdzony 2026-09-28 (decyzja ownera: zero
 kompatybilności wstecznej, ratchet twardo obowiązkowy).
 
-**Stan implementacji (2026-11-02, aktualny plugin 4.0.22):** zrealizowane
+**Stan implementacji (2026-11-02, aktualny plugin 4.0.23):** zrealizowane
 i zwolnione — fale W1–W4 zamknięte: rdzeń ratcheta w wire.js (plugin
 3.9.0, rp `a3ee207`), mirror `arkadia-dargoth-testy` + wektory
 ratcheta w Lua (32/32), release v3.9.0, macierz e2e 5/5 (chromium,
@@ -94,6 +94,19 @@ WORKER_DISPATCH evalowany z mockiem Module + transformacja glue na
 prawdziwym avif_enc.js ze skladniowym parse classic script); runtime
 logiki: twin www (ios_send 14/14, ios_prod_adapter 7/7, w tym
 bajt-parzystosc worker-vs-main-thread na prawdziwym ravif).
+Wire/GMCP/LPC bez zmian.
+4.0.23 (2026-11-02, fala B4 — lustro 1:1 www 1.5.13): IoS — maszyna
+stanow podgladu obrazu (`ios_state.js`): jawny stan PUSTY/PROWIZORKA/
+GOTOWY zamiast rozproszonych flag; licznik generacji — nowy pick
+zawsze wygrywa, sieroty drabinki odrzucane; przelicz szarosci z
+zachowaniem starego finala; canSend() tylko ze stanu GOTOWY, wysylka
+ze zamrozonego snapshotu; usuniety cichy guard "Zajete" (drugi pick
+przerywal pierwszy bez sladu). Szczere notki: "Szybki podglad — obraz
+pelnej jakosci jeszcze sie przetwarza…" (prowizorka), "Przeliczam na
+wersje szara — to chwile potrwa…" (szarosc), "Poczekaj na obraz pelnej
+jakosci" (blokada wysylki); etykieta finala "AVIF · 640×480 · jakosc 40"
+przez imagePreviewLabel. Testy: tests/ios_state.test.mjs (17) +
+strazniki w test_ui.py / ios-7kb1.test.mjs; e2e media.spec.ts zgodne.
 Wire/GMCP/LPC bez zmian.
 
 Zmiany v1.1 (2026-09-28, fala A1 — korekty z audytu przyrostowego):
