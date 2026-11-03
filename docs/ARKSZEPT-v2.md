@@ -4,7 +4,7 @@ Wersja dokumentu: 1.1 (2026-09-28)
 Status: normatywny — zatwierdzony 2026-09-28 (decyzja ownera: zero
 kompatybilności wstecznej, ratchet twardo obowiązkowy).
 
-**Stan implementacji (2026-11-02, aktualny plugin 4.0.24):** zrealizowane
+**Stan implementacji (2026-11-03, aktualny plugin 4.0.25):** zrealizowane
 i zwolnione — fale W1–W4 zamknięte: rdzeń ratcheta w wire.js (plugin
 3.9.0, rp `a3ee207`), mirror `arkadia-dargoth-testy` + wektory
 ratcheta w Lua (32/32), release v3.9.0, macierz e2e 5/5 (chromium,
@@ -214,3 +214,7 @@ dokładnie jak w v1 (pkt 6.7.2).
    `nextSend`, `lastRecv`) — zero migracji danych.
 10. Własność bezpieczeństwa: kompromitacja bieżącego klucza kierunku
     nie odsłania wcześniejszych wiadomości tego kierunku.
+4.0.25 (2026-11-03, fala B6 — lustro 1:1 www 1.5.16): IoS — final
+przejmuje podpis z prowizorki (podpis wpisany w trakcie wolnej
+drabinki AVIF nie ginie przy publikacji finalu; RED: e2e image 03
+lane firefox×firefox, run 41562347927).

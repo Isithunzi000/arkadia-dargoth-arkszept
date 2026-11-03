@@ -75,7 +75,7 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "4.0.24";
+const PLUGIN_VERSION = "4.0.25";
 const PLUGIN_BUILD_DATE = "02-11-2026";
 
 const TAG = "arkszept";
@@ -7472,6 +7472,11 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         return;
     }
     const scale = Math.min(1, chosen.maxDim / Math.max(decoded.width, decoded.height));
+    // fala B6 (lustro www 1.5.16): final przejmuje podpis z prowizorki —
+    // na wolnej drabince AVIF uzytkownik wpisuje podpis na prowizorce,
+    // a final z pustym captionem ja nadpisywal i kasowal tekst (RED: e2e
+    // image 03, lane firefox×firefox CI run 41562347927).
+    const capCarry = iosPreview && iosPreview.provisional ? iosPreview.caption : "";
     iosSt.publishFinal(gen, {
         decoded,
         encoded: chosen.encoded,
@@ -7480,7 +7485,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         height: Math.max(1, Math.round(decoded.height * scale)),
         quality: chosen.quality,
         maxDim: chosen.maxDim,
-        caption: "",
+        caption: capCarry,
         lines: imageLines(25 + 8 + capLen + chosen.encoded.length),
         gray,
     });
