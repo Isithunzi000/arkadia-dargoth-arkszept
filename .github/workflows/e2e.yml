@@ -19,7 +19,11 @@ on:
         default: all
         options: [all, chromium, firefox, webkit-a, webkit-b]
       specs:
-        description: "Tylko project=chromium: lista specow (np. lista.spec.ts wizualny.spec.ts); puste = pełna macierz shardowana"
+        description: "Lista specow (spacja); pusta = pelna macierz. Z project=all uruchamia dane specy na kazdej przegladarce"
+        type: string
+        default: ""
+      timeout:
+        description: "Timeout kroku E2E [min]: puste = domyslne | none = bez limitu (360) | all=N | chromium=120,webkit-b=45 | all=N,leg=M"
         type: string
         default: ""
 
@@ -41,6 +45,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           SELECTED: ${{ inputs.project || 'all' }}
           SPECS_INPUT: ${{ inputs.specs || '' }}
+          TIMEOUT_INPUT: ${{ inputs.timeout || '' }}
           COMMITS: ${{ toJSON(github.event.commits) }}
         run: |
           node --input-type=module <<'NODE'
@@ -49,35 +54,94 @@ jobs:
           // rosnie liniowo (prywatne repo, platne minuty), wiec sciana
           // czasu a budzet: 6 shardow ~30-40 min wall vs ~2 h jedna noga.
           const SHARDS = 6;
+          // Domyslne timeouty kroku "Run E2E project" [min], zmierzone na
+          // zdrowych przebiegach (srednia zielonych + ~40% marginesu).
+          // Granice tnja wiszace nogi i zostawiaja logi + artefakty.
+          const DEFAULT_TIMEOUTS = {
+            chromium: 120, // full ~85 min
+            firefox: 150,  // full ~108 min
+            'webkit-a': 30, // full ~17,5 min
+            'webkit-b': 50, // full ~34 min
+          };
+          // Per shard chromium (pelna macierz push): zdrowe czasy 6-44 min.
+          const SHARD_TIMEOUTS = {
+            '1/6': 30, '2/6': 60, '3/6': 30, '4/6': 20, '5/6': 20, '6/6': 20,
+          };
+          const FILTERED_TIMEOUT = 30; // pojedyncze specy ~4 min
+
+          // --- parser wejscia timeout (dispatch) ---
+          // Gramatyka: "none" | "all=N" | "leg=N,leg=M" | "all=N,leg=M".
+          // Puste = domyslne per noga. Rozstrzyganie per noga > all=N >
+          // domyslne. Nieznana noga / zly format / poza 1-360 = fail selecta
+          // z czytelnym bledem (glośna walidacja zamiast cichego skipa).
+          const rawTimeout = (process.env.TIMEOUT_INPUT || '').trim();
+          let timeoutNone = false;
+          let timeoutAll = null;
+          const timeoutLegs = {};
+          if (rawTimeout) {
+            if (rawTimeout.toLowerCase() === 'none') {
+              timeoutNone = true;
+            } else {
+              for (const part of rawTimeout.split(',')) {
+                const piece = part.trim();
+                if (!piece) continue;
+                const m = /^([A-Za-z-]+|all)=(\d+)$/.exec(piece);
+                if (!m) throw new Error(`Zly format timeout: "${piece}" (oczekiwane all=N lub nazwa=N)`);
+                const value = parseInt(m[2], 10);
+                if (value < 1 || value > 360) throw new Error(`Timeout poza zakresem 1-360: "${piece}"`);
+                const name = m[1].toLowerCase();
+                if (name === 'all') timeoutAll = value;
+                else {
+                  if (!(name in DEFAULT_TIMEOUTS)) throw new Error(`Nieznana noga timeout: "${name}" (dostepne: ${Object.keys(DEFAULT_TIMEOUTS).join(', ')})`);
+                  timeoutLegs[name] = value;
+                }
+              }
+            }
+          }
+          // Dla shardow wartosc per project obejmuje wszystkie jego shardy.
+          const resolveTimeout = (project, shard, specs) => {
+            if (timeoutNone) return 360;
+            const key = project.toLowerCase();
+            if (key in timeoutLegs) return timeoutLegs[key];
+            if (timeoutAll !== null) return timeoutAll;
+            if (specs) return FILTERED_TIMEOUT;
+            if (shard) return SHARD_TIMEOUTS[shard] ?? 30;
+            return DEFAULT_TIMEOUTS[key];
+          };
+
           const all = [
             {project: 'chromium', browser: 'chromium'},
             {project: 'firefox', browser: 'firefox'},
             {project: 'webkit-a', browser: 'webkit'},
             {project: 'webkit-b', browser: 'webkit'},
           ];
-          const label = (leg) => leg.shard ? leg.shard.replace('/', '-') : 'filtered';
+          const withTimeout = (leg) => ({...leg, timeout: resolveTimeout(leg.project, leg.shard || '', leg.specs || '')});
           const chromiumLegs = (specs) => specs
-            ? [{project: 'chromium', browser: 'chromium', shard: '', specs, label: 'filtered'}]
-            : Array.from({length: SHARDS}, (_, i) => ({
+            ? [withTimeout({project: 'chromium', browser: 'chromium', shard: '', specs, label: 'filtered'})]
+            : Array.from({length: SHARDS}, (_, i) => withTimeout({
                 project: 'chromium', browser: 'chromium',
                 shard: `${i + 1}/${SHARDS}`, specs: '', label: `${i + 1}-${SHARDS}`,
               }));
-          const oneLeg = (p) => {
+          const oneLeg = (p, specs) => {
             const found = all.find((item) => item.project === p);
             if (!found) throw new Error(`Unknown E2E project: ${p}`);
-            return [{...found, shard: '', specs: '', label: 'full'}];
+            return [withTimeout({...found, shard: '', specs: specs || '', label: specs ? 'filtered' : 'full'})];
           };
 
           let legs;
           if (process.env.EVENT_NAME === 'workflow_dispatch') {
             const selected = process.env.SELECTED;
             const specs = process.env.SPECS_INPUT.trim();
-            if (selected === 'all') legs = all.map((l) => ({...l, shard: '', specs: '', label: 'full'}));
-            else if (selected === 'chromium') legs = chromiumLegs(specs);
-            else {
-              if (specs) throw new Error('specs dziala tylko z project=chromium');
-              legs = oneLeg(selected);
+            if (selected === 'all') {
+              // specs + all = krzyzowo ta sama lista specow na kazdej
+              // przegladarce (4 rownolegle nogi filtered). Bez specs =
+              // pelna macierz full, jak dotychczas.
+              legs = specs
+                ? all.map((l) => withTimeout({...l, shard: '', specs, label: 'filtered'}))
+                : all.map((l) => withTimeout({...l, shard: '', specs: '', label: 'full'}));
             }
+            else if (selected === 'chromium') legs = chromiumLegs(specs);
+            else legs = oneLeg(selected, specs);
           } else {
             // push: dobieramy zakres ze zmienionych plikow. Pelna macierz
             // tylko gdy ruszyl plugin/config/workflow; same zmiany w e2e/**
@@ -89,6 +153,8 @@ jobs:
             for (const c of commits) {
               for (const f of c.modified || []) changed.add(f);
               for (const f of c.added || []) changed.add(f);
+              // Usuniete pliki celowo zostaja w zbiorze "changed" (jak
+              // dotychczas): usuniety plik spoza e2e/ ma odpalic pelna macierz.
               for (const f of c.removed || []) changed.add(f);
             }
             const files = [...changed];
@@ -106,9 +172,10 @@ jobs:
                   if (m) specs.add(m[1]);
                 }
               }
-              legs = chromiumLegs([...specs].join(' '));
+              legs = [...specs].map((s) => withTimeout({project: 'chromium', browser: 'chromium', shard: '', specs: s, label: 'filtered'}));
             }
           }
+          console.log('Rozstrzygnieta macierz E2E:', JSON.stringify(legs));
           fs.appendFileSync(process.env.GITHUB_OUTPUT, `matrix=${JSON.stringify(legs)}\n`);
           NODE
 
@@ -183,6 +250,7 @@ jobs:
 
       - name: Run E2E project
         working-directory: client
+        timeout-minutes: ${{ matrix.timeout }}
         env:
           ARKSZEPT_ZIP_PATH: ${{ github.workspace }}/dist/arkszept.zip
           ARKSZEPT_SHOTS: ${{ github.workspace }}/e2e-artifacts/${{ matrix.project }}-${{ matrix.label }}/screenshots
