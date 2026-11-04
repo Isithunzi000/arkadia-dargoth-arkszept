@@ -18,6 +18,7 @@ import {
     launchGameBrowser,
     openConversation,
     openPopup,
+    pickReaction,
     Player,
     POPUP,
     popupHistoryText,
@@ -422,8 +423,7 @@ test.describe.serial('arkszept e2e: multicast (trzej gracze)', () => {
         // B reaguje 👍 u siebie
         await openConversation(P.B.page, 'Adam');
         const msgB = P.B.page.locator(`${POPUP} .arkszept-msg`, {hasText: 'zwiad na polnocy'}).first();
-        await msgB.locator('.arkszept-react-btn').click({timeout: 15000});
-        await P.B.page.locator(`${POPUP} .arkszept-react-pick`, {hasText: '👍'}).first().click({timeout: 15000});
+        await pickReaction(msgB, '👍');
         // agregat u nadawcy pod dymkiem grupowym
         await openConversation(P.A.page, 'Bartek');
         const msg = P.A.page.locator(`${POPUP} .arkszept-msg`, {hasText: 'zwiad na polnocy'}).first();
@@ -432,8 +432,7 @@ test.describe.serial('arkszept e2e: multicast (trzej gracze)', () => {
             return (await msg.locator('.arkszept-reactions').textContent()) ?? '';
         }, {timeout: 30000}).toContain('👍 Bartek');
         // toggle zdejmuje z agregatu
-        await msgB.locator('.arkszept-react-btn').click({timeout: 15000});
-        await P.B.page.locator(`${POPUP} .arkszept-react-pick`, {hasText: '👍'}).first().click({timeout: 15000});
+        await pickReaction(msgB, '👍');
         await expect.poll(async () => {
             await pumpAll(P.A, P.B);
             return (await msg.locator('.arkszept-reactions').count());

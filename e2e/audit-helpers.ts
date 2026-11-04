@@ -16,7 +16,7 @@
  *   ARKSZEPT_ZIP_PATH  - ZIP pluginu pod test (wymagany w praktyce)
  *   ARKSZEPT_AUDIT_DIR - katalog na PNG + raporty JSON (domyslnie ./audit-results)
  */
-import {Browser, BrowserContext, BrowserType, chromium, expect, firefox, Page, test, webkit} from '@playwright/test';
+import {Browser, BrowserContext, BrowserType, chromium, expect, firefox, Locator, Page, test, webkit} from '@playwright/test';
 import fs from 'node:fs';
 import {
     ensureGameSocket,
@@ -585,6 +585,29 @@ export async function addContact(page: Page, name: string, genitive: string, dat
 export async function sendWhisper(page: Page, text: string): Promise<void> {
     await page.locator(`${POPUP} textarea`).fill(text);
     await page.locator(`${POPUP} button:has-text("Wyślij")`).click();
+}
+
+// Wybor reakcji pod dymkiem, odporny na gubienie zdarzenia click na
+// swiezo wyrenderowanej palecie (flake webkit z polowania 2026-11-04:
+// paleta otwarta po kliku, brak chipa, ramka nigdy nie wylatuje).
+// Chip optymistyczny "ja" plugin dokleja lokalnie PRZED wysylka, wiec
+// jego obecnosc dowodzi, ze klik zadzialal; gdy go nie ma — retry
+// przez deterministyczny dispatchEvent na tym samym elemencie.
+// beforePick: opcjonalny hak (np. screenshot otwartej palety w u8).
+export async function pickReaction(msg: Locator, emoji: string, beforePick?: () => Promise<void>): Promise<void> {
+    await msg.locator('.arkszept-react-btn').click({timeout: 15000});
+    const pick = msg.locator('.arkszept-react-pick', {hasText: emoji}).first();
+    await pick.waitFor({state: 'visible', timeout: 15000});
+    if (beforePick) await beforePick();
+    await pick.click({timeout: 15000});
+    const chip = msg.locator('.arkszept-reactions .reaction', {hasText: emoji}).first();
+    try {
+        await chip.waitFor({state: 'visible', timeout: 3000});
+        return;
+    } catch {
+        await pick.dispatchEvent('click');
+        await chip.waitFor({state: 'visible', timeout: 15000});
+    }
 }
 
 // Inicjacja parowania (U2): "Sparuj" nie zyje w menu - duzy CTA

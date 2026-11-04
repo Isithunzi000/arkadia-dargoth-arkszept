@@ -23,6 +23,7 @@ import {
     launchGameBrowser,
     openConversation,
     openPopup,
+    pickReaction,
     Player,
     POPUP,
     popupHistoryText,
@@ -34,11 +35,12 @@ import {
 } from './audit-helpers';
 
 // klik ☺ przy dymku zawierajacym tekst + wybor emoji z rzadka
+// (hover przed kliknieciem — kontrolka odkrywana po najechaniu; sam wybor
+// przez wspolny, odporny na flake webkita pickReaction z audit-helpers)
 async function react(page: Player['page'], msgText: string, emoji: string): Promise<void> {
     const msg = page.locator(`${POPUP} .arkszept-msg`, {hasText: msgText}).first();
     await msg.hover();
-    await msg.locator('.arkszept-react-btn').click({timeout: 15000});
-    await page.locator(`${POPUP} .arkszept-react-pick`, {hasText: emoji}).first().click({timeout: 15000});
+    await pickReaction(msg, emoji);
 }
 
 // wiersz reakcji pod dymkiem z tekstem (pusty string gdy brak)
