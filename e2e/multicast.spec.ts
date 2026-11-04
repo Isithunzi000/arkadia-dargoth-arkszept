@@ -181,10 +181,14 @@ test.describe.serial('arkszept e2e: multicast (trzej gracze)', () => {
         // jednorazowy pump() wysciga sie z async seal() (krypto webkita) i
         // potrafi nie zobaczyc ramki w sent[] -> echo nigdy nie leci ->
         // noga 1 "brak echa" po 5 s (flake, polowanie 2026-11-04).
+        // UWAGA: warunek > n0, NIE == n0+1 — na szybkich silnikach noga 2
+        // zdaza wyleciec przed odczytem i dalsze pompowanie dostarczaloby
+        // ja faktycznie (CI chromium 5/6, 2026-11-04). > n0 konczy pompe
+        // po pierwszym odczycie, zanim echo pusci noge 2.
         await expect.poll(async () => {
             await P.A.pump();
             return szepnijCount();
-        }, {timeout: 15000, message: 'noga 1 na drucie (pompa do odczytu)'}).toBe(n0 + 1);
+        }, {timeout: 15000, message: 'noga 1 na drucie (pompa do odczytu)'}).toBeGreaterThan(n0);
         // noga 2 wylatuje po echcie - czekamy na ramke BEZ pompy (evaluate only)
         await expect.poll(szepnijCount, {timeout: 15000}).toBe(n0 + 2);
         // gra odpowiada bledem w oknie nogi 2
