@@ -600,13 +600,18 @@ export async function pickReaction(msg: Locator, emoji: string, beforePick?: () 
     await pick.waitFor({state: 'visible', timeout: 15000});
     if (beforePick) await beforePick();
     await pick.click({timeout: 15000});
-    const chip = msg.locator('.arkszept-reactions .reaction', {hasText: emoji}).first();
+    // Potwierdzeniem obsluzonego kliku jest ZAMKNIECIE palety: sendReaction
+    // renderuje historie na kazdej sciezce (chip nowy, zamiana, toggle-off),
+    // a row pickera znika wraz z re-renderem. Sam chip nie nadaje sie na
+    // sygnal - przy toggle-off znika celowo (U6c), wiec wait na pojawienie
+    // chipa zawodzil dla drugiego kliku w parze (reakcje 02 padal w CI).
+    const row = msg.locator('.arkszept-react-row').first();
     try {
-        await chip.waitFor({state: 'visible', timeout: 3000});
+        await row.waitFor({state: 'detached', timeout: 3000});
         return;
     } catch {
         await pick.dispatchEvent('click');
-        await chip.waitFor({state: 'visible', timeout: 15000});
+        await row.waitFor({state: 'detached', timeout: 15000});
     }
 }
 
