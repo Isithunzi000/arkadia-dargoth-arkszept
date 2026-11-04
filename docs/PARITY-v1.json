@@ -23,10 +23,6 @@
       "www": "src/arkadia_arkszept/arkszept_codec2.js"
     },
     {
-      "dargoth": "arkszept_opus.js",
-      "www": "src/arkadia_arkszept/arkszept_opus.js"
-    },
-    {
       "dargoth": "emoji.js",
       "www": "src/arkadia_arkszept/emoji.js"
     },
@@ -60,7 +56,9 @@
     "www-static-codec-imports",
     "dargoth-dynamic-codec-imports-and-locate-file",
     "host-specific-event-attachment",
-    "host-specific-rendering-dom"
+    "host-specific-rendering-dom",
+    "www-web-only-opus-glue",
+    "dargoth-node-opus-glue-node-module"
   ],
   "allowedHostStringGroups": [
     "www-window-controls",
