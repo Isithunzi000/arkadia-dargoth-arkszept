@@ -19,7 +19,7 @@ on:
         default: all
         options: [all, chromium, firefox, webkit-a, webkit-b]
       specs:
-        description: "Lista specow (spacja); pusta = pelna macierz. Z project=all uruchamia dane specy na kazdej przegladarce"
+        description: "Lista specow (spacja); pusta = pelna macierz. Z project=all krzyzowo, kazdy spec na kazdej przegladarce, ktora go zawiera"
         type: string
         default: ""
       timeout:
@@ -40,6 +40,8 @@ jobs:
     outputs:
       matrix: ${{ steps.select.outputs.matrix }}
     steps:
+      - name: Checkout plugin
+        uses: actions/checkout@v4
       - id: select
         env:
           EVENT_NAME: ${{ github.event_name }}
@@ -115,6 +117,37 @@ jobs:
             {project: 'webkit-a', browser: 'webkit'},
             {project: 'webkit-b', browser: 'webkit'},
           ];
+
+          // --- mapa spec -> projekt, jedno zrodlo prawdy: config playwrighta ---
+          // Projekty maja rozne testMatch (partycja webkita ze wzgledu na
+          // czas bundlingu), wiec tryb filtered odpala dany spec TYLKO na
+          // projektach, ktore go zawieraja - inaczej "no tests found".
+          // Parser czyta surowy TS configu (sekcja projects:); projekt bez
+          // wlasnego testMatch dziedziczy liste top-level.
+          const cfgText = fs.readFileSync('playwright.arkszept.config.ts', 'utf8');
+          const quotedSpecs = (block) => [...block.matchAll(/'([^']+\.spec\.ts)'/g)].map((m) => m[1]);
+          const projectsRegion = cfgText.slice(cfgText.indexOf('projects:'));
+          const topSpecs = quotedSpecs(/testMatch: \[([\s\S]*?)\]/.exec(cfgText)[1]);
+          const projectSpecs = {};
+          const projectNames = [...projectsRegion.matchAll(/name: '([\w-]+)'/g)].map((m) => ({name: m[1], idx: m.index}));
+          for (let i = 0; i < projectNames.length; i++) {
+            const seg = projectsRegion.slice(projectNames[i].idx, i + 1 < projectNames.length ? projectNames[i + 1].idx : projectsRegion.length);
+            const tm = /testMatch: \[([\s\S]*?)\]/.exec(seg);
+            projectSpecs[projectNames[i].name] = tm ? quotedSpecs(tm[1]) : topSpecs;
+          }
+          // Obcina liste specow nogi do tych faktycznie obecnych w jej
+          // projekcie; noga bez dopasowan odpada z macierzy.
+          const filterLegsByTestMatch = (legs, specsList) => {
+            const unknown = specsList.filter((s) => !Object.values(projectSpecs).some((set) => set.includes(s)));
+            if (unknown.length) throw new Error(`Spec niewystepujacy w zadnym projekcie: ${unknown.join(', ')}`);
+            const kept = legs.map((leg) => ({
+              ...leg,
+              specs: specsList.filter((s) => (projectSpecs[leg.project] || topSpecs).includes(s)).join(' '),
+            })).filter((leg) => leg.specs !== '');
+            if (!kept.length) throw new Error(`Zadna z nog nie zawiera podanych specow`);
+            return kept;
+          };
+
           const withTimeout = (leg) => ({...leg, timeout: resolveTimeout(leg.project, leg.shard || '', leg.specs || '')});
           const chromiumLegs = (specs) => specs
             ? [withTimeout({project: 'chromium', browser: 'chromium', shard: '', specs, label: 'filtered'})]
@@ -132,16 +165,25 @@ jobs:
           if (process.env.EVENT_NAME === 'workflow_dispatch') {
             const selected = process.env.SELECTED;
             const specs = process.env.SPECS_INPUT.trim();
+            const specsList = specs ? specs.split(/\s+/) : [];
             if (selected === 'all') {
-              // specs + all = krzyzowo ta sama lista specow na kazdej
-              // przegladarce (4 rownolegle nogi filtered). Bez specs =
+              // specs + all = krzyzowo: kazdy spec na kazdej przegladarce,
+              // ktora go zawiera (nogi bez dopasowan odpadaja). Bez specs =
               // pelna macierz full, jak dotychczas.
               legs = specs
-                ? all.map((l) => withTimeout({...l, shard: '', specs, label: 'filtered'}))
+                ? filterLegsByTestMatch(all.map((l) => ({...l, shard: '', label: 'filtered'})), specsList).map(withTimeout)
                 : all.map((l) => withTimeout({...l, shard: '', specs: '', label: 'full'}));
             }
-            else if (selected === 'chromium') legs = chromiumLegs(specs);
-            else legs = oneLeg(selected, specs);
+            else if (selected === 'chromium') {
+              legs = specs
+                ? filterLegsByTestMatch(chromiumLegs(specs), specsList).map(withTimeout)
+                : chromiumLegs('');
+            }
+            else {
+              legs = specs
+                ? filterLegsByTestMatch(oneLeg(selected, specs), specsList).map(withTimeout)
+                : oneLeg(selected, '');
+            }
           } else {
             // push: dobieramy zakres ze zmienionych plikow. Pelna macierz
             // tylko gdy ruszyl plugin/config/workflow; same zmiany w e2e/**
@@ -172,7 +214,7 @@ jobs:
                   if (m) specs.add(m[1]);
                 }
               }
-              legs = [...specs].map((s) => withTimeout({project: 'chromium', browser: 'chromium', shard: '', specs: s, label: 'filtered'}));
+              legs = [withTimeout({project: 'chromium', browser: 'chromium', shard: '', specs: [...specs].join(' '), label: 'filtered'})];
             }
           }
           console.log('Rozstrzygnieta macierz E2E:', JSON.stringify(legs));
