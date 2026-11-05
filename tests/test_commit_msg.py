@@ -19,7 +19,8 @@ import unittest
 
 MAX_FIRST_LINE = 100
 
-_WORDS = ["fala", "red", "green", "hunt", "lustro", "interop", "mirror", "e2e"]
+_WORDS = ["fala", "red", "green", "hunt", "lustro", "interop", "mirror",
+          "e2e", "dg", "www", "harness", "spec"]
 _PATTERNS = (
     [(re.compile(r"\b" + w + r"\b", re.IGNORECASE), "slowo '" + w + "'")
      for w in _WORDS]
@@ -27,8 +28,9 @@ _PATTERNS = (
         (re.compile(r"\brun\s+\d{4,}\b", re.IGNORECASE), "numer runu"),
         (re.compile(r"\bW\d{1,3}\b"), "kod fali W.."),
         (re.compile(r"\bM\d{1,3}\b"), "kod fali M.."),
-        (re.compile(r"\bB\d+-\d+[a-z]?\b"), "kod fali B..-.."),
+        (re.compile(r"\bB\d{1,3}\b"), "kod fali B.."),
         (re.compile(r"\b\d[A-Z]-[A-Z]\d\b"), "kod typu 7K-B1"),
+        (re.compile(r"\b\d[A-Z]/[A-Z]\d\b"), "kod typu 7J/A3"),
         (re.compile(r"@\s*[0-9a-f]{7,}\b"), "identyfikator commita"),
         (re.compile(r"\b[a-z]{2,}[A-Z]\w*\b"), "nazwa techniczna camelCase"),
     ]
