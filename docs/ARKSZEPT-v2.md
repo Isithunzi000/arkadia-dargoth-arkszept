@@ -4,7 +4,7 @@ Wersja dokumentu: 1.1 (2026-09-28)
 Status: normatywny — zatwierdzony 2026-09-28 (decyzja ownera: zero
 kompatybilności wstecznej, ratchet twardo obowiązkowy).
 
-**Stan implementacji (2026-11-03, aktualny plugin 4.0.25):** zrealizowane
+**Stan implementacji (2026-11-05, aktualny plugin 4.0.26):** zrealizowane
 i zwolnione — fale W1–W4 zamknięte: rdzeń ratcheta w wire.js (plugin
 3.9.0, rp `a3ee207`), mirror `arkadia-dargoth-testy` + wektory
 ratcheta w Lua (32/32), release v3.9.0, macierz e2e 5/5 (chromium,
@@ -218,3 +218,5 @@ dokładnie jak w v1 (pkt 6.7.2).
 przejmuje podpis z prowizorki (podpis wpisany w trakcie wolnej
 drabinki AVIF nie ginie przy publikacji finalu; RED: e2e image 03
 lane firefox×firefox, run 41562347927).
+
+4.0.26 (2026-11-05): wydanie w nowej konwencji nazewniczej — release "ArkSzept v4.0.26"; bez zmian w logice pluginu (aktualizacja numeru wersji i przebudowa paczki).
