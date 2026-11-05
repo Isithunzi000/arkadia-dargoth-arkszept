@@ -4546,7 +4546,7 @@ async function doUnpairClick(): Promise<void> {
     if (!apiRef) return;
     const c = activeContact();
     if (!c) return;
-    if (!gateForms(c, "szept", "usunięcie parowania")) return;
+    if (!gateForms(c, bearerOf(c), "usunięcie parowania")) return;
     setBusy(true);
     try {
         stirEntropy("unpair");
@@ -4584,7 +4584,7 @@ async function doResetNotifyClick(): Promise<void> {
     if (!apiRef) return;
     const c = activeContact();
     if (!c) return;
-    if (!gateForms(c, "szept", "naprawa szyfrowania")) return;
+    if (!gateForms(c, bearerOf(c), "naprawa szyfrowania")) return;
     setBusy(true);
     try {
         stirEntropy("reset");
@@ -5715,7 +5715,7 @@ async function runWipe(): Promise<void> {
     if (!apiRef || activeContactName === null) return;
     const c = contacts.get(activeContactName);
     if (!c || !c.machine.session.active) return;
-    if (!gateForms(c, "szept", "wyczyszczenie rozmowy")) return;
+    if (!gateForms(c, bearerOf(c), "wyczyszczenie rozmowy")) return;
 
     c.history = [];
     vosPurgeContact(c.name); // U4b: wipe obejmuje glos (16.7)
@@ -5774,7 +5774,7 @@ const deletingEntries = new Set<HistoryEntry>();
 async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
     if (!apiRef || e.counter === undefined || !c.machine.session.active) return;
     if (deletingEntries.has(e)) return;
-    if (!gateForms(c, "szept", "usunięcie wiadomości")) return;
+    if (!gateForms(c, bearerOf(c), "usunięcie wiadomości")) return;
     deletingEntries.add(e);
     try {
         const sealed = await c.machine.session.seal(buildDeleteInner([e.counter]));
@@ -5826,7 +5826,7 @@ async function mcDeleteLeg(host: Contact, entry: HistoryEntry, leg: McLeg): Prom
     if (!apiRef || leg.counter === undefined || leg.deleted) return false;
     const rc = contacts.get(leg.name);
     if (!rc || !rc.machine.session.active) return false;
-    if (!gateForms(rc, "szept", "usunięcie wiadomości")) return false;
+    if (!gateForms(rc, bearerOf(rc), "usunięcie wiadomości")) return false;
     try {
         const sealed = await rc.machine.session.seal(buildDeleteInner([leg.counter]));
         if (!sealed.ok) {

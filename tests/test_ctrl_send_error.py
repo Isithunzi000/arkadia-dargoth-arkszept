@@ -8,6 +8,7 @@ handleSendError rozstrzyga status dedykowany, bez dotkniecia wpisow.
 DELETE 1:1 (wariant B) jest potwierdzane echem: wpis znika dopiero
 w onDelivered kind "del".
 """
+import re
 import unittest
 from pathlib import Path
 
@@ -81,7 +82,7 @@ class TestCtrlSendError(unittest.TestCase):
         self.assertIn("pairCtrlSendFailed", body, "doPairClick bez flagi bledu")
         self.assertIn('"Wysyłanie oferty parowania…"', body,
                       "status po kliku ma byc neutralny")
-        self.assertNotIn('"Wysłano ofertę parowania dla "', body,
+        self.assertNotIn('"Wysyłano ofertę parowania dla "', body,
                          "sukces oferty nie moze byc optymistyczny w doPairClick")
 
     def test_delete_1of1_potwierdzany_echem(self):
@@ -104,6 +105,66 @@ class TestCtrlSendError(unittest.TestCase):
         i2 = self.ts.index('(brak potwierdzenia z serwera)", "error")')
         self.assertIn("resolve(false)", self.ts[i2:i2 + 200],
                       "onTimeout kind del nie zwalnia oczekiwania")
+
+
+class TestCtrlGateTransport(unittest.TestCase):
+    """Akcje kontrolne (unpair, reset, wipe, kasowanie 1:1 i nogi
+    multicastu) docieraja do rozmowcy nośnikiem kontaktu — bramka form
+    musi wymagać form tego samego nośnika co transport ramki. Parowanie
+    pozostaje wymuszone szeptem (osoba na lokacji)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
+
+    @staticmethod
+    def _fn_body(ts: str, name: str) -> str:
+        m = re.search(rf"(?:async )?function {re.escape(name)}\(", ts)
+        if not m:
+            raise AssertionError(f"brak funkcji {name}")
+        start = m.start()
+        nxt = re.compile(r"\n(?:async )?function [A-Za-z]")
+        ends = [x.start() for x in nxt.finditer(ts, start + 10)]
+        end = min(ends) if ends else len(ts)
+        return ts[start:end]
+
+    def _assert_gate_matches_transport(self, fn_name: str, arg: str,
+                                       what: str) -> None:
+        body = self._fn_body(self.ts, fn_name)
+        self.assertIn(f'gateForms({arg}, bearerOf({arg}), "{what}")', body,
+                      f"{fn_name}: bramka form nie zgodna z transportem "
+                      f"(oczekiwano bearerOf({arg}) dla „{what}”)")
+        self.assertNotIn(f'gateForms({arg}, "szept"', body,
+                         f"{fn_name}: bramka sztywno na szept, a transport "
+                         f"nośnikiem kontaktu")
+
+    def test_unpair_bramka_jak_transport(self):
+        self._assert_gate_matches_transport("doUnpairClick", "c",
+                                            "usunięcie parowania")
+
+    def test_reset_bramka_jak_transport(self):
+        self._assert_gate_matches_transport("doResetNotifyClick", "c",
+                                            "naprawa szyfrowania")
+
+    def test_wipe_bramka_jak_transport(self):
+        self._assert_gate_matches_transport("runWipe", "c",
+                                            "wyczyszczenie rozmowy")
+
+    def test_delete_bramka_jak_transport(self):
+        self._assert_gate_matches_transport("doDeleteRemote", "c",
+                                            "usunięcie wiadomości")
+
+    def test_mc_delete_leg_bramka_jak_transport(self):
+        self._assert_gate_matches_transport("mcDeleteLeg", "rc",
+                                            "usunięcie wiadomości")
+
+    def test_parowanie_zostaje_szeptem(self):
+        for fn_name, what in (("doPairClick", "parowanie"),
+                              ("doAcceptClick", "parowanie"),
+                              ("doRejectClick", "odrzucenie oferty")):
+            body = self._fn_body(self.ts, fn_name)
+            self.assertIn(f'gateForms(c, "szept", "{what}")', body,
+                          f"{fn_name}: parowanie ma byc wymuszone szeptem")
 
 
 if __name__ == "__main__":
