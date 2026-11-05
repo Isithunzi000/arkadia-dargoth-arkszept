@@ -9,7 +9,7 @@ function loadMcDelLegDelivered(state) {
     const end = source.indexOf("\n// ---------------------------------------------------------------------------\n// Sending text", start);
     assert.ok(start >= 0 && end > start, "nie znaleziono produkcyjnego mcDelLegDelivered");
     const functionSource = source.slice(start, end).replace(
-        /^function mcDelLegDelivered\(meta: [\s\S]*?\): void \{/,
+        /^function mcDelLegDelivered\(meta: [\s\S]*?\): boolean \{/,
         "function mcDelLegDelivered(meta) {",
     );
     assert.ok(functionSource.startsWith("function mcDelLegDelivered(meta) {"),
