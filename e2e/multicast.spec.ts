@@ -528,5 +528,13 @@ test.describe.serial('arkszept e2e: multicast (trzej gracze)', () => {
             await pumpAll(P.A, P.B);
             return (await popupHistoryText(P.B.page)).includes('Rozmówca usunął wiadomość');
         }, {timeout: 30000}).toBe(true);
+        // siatka na regresje retry: wpis grupowy zostaje (noga C nietknieta),
+        // tylko wiersz B oznaczony, × znika wylacznie na B
+        await expect(msg).toBeVisible();
+        const rowC = msg.locator('.arkszept-mc-row', {hasText: 'Czeslaw'});
+        await expect(rowB).toContainText('usunięto u odbiorcy');
+        await expect(rowB.locator('.arkszept-mc-del')).toHaveCount(0);
+        await expect(rowC).not.toContainText('usunięto u odbiorcy');
+        await expect(rowC.locator('.arkszept-mc-del')).toHaveCount(1);
     });
 });
