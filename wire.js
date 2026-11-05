@@ -285,9 +285,10 @@ export class EchoTracker {
 
     /**
      * Bezwarunkowe wyrejestrowanie (bez onTimeout) — gdy wysylka padla
-     * przed wyruszeniem na drut i echo juz nadejdzie (fala C2: DELETE
-     * per noga multicastu rejestruje pod msgId "AAA", wiec wiszacy wpis
-     * zjadulby echo cudzej kontrolki).
+     * przed wyruszeniem na drut i echo juz nadejdzie. Uzywane tez przy
+     * odrzuceniu przez gre (handleSendError): ramki szyfrowane (DELETE,
+     * WIPE, UNPAIR, REACTION) maja unikalny msgId z licznika sesji;
+     * ramki pozasesyjne (PAIR_*, RESET_NOTIFY) staly "AAA".
      * @param {string} id
      */
     discard(id) {

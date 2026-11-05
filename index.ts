@@ -662,6 +662,9 @@ const controlEcho = new EchoTracker({
         if (meta && meta.kind === "mc-del-leg") {
             // C2: echo DELETE nogi = odbiorca dostat zadanie kasowania
             mcDelLegDelivered(meta);
+            // fala discard: nadpisujemy ewentualny wczesniejszy blad
+            // ("Niedoraczono usuniecie do X") czystym sukcesem po retry
+            setStatus("Usunięto u " + (meta.contactName || "?") + " — dostarczono do serwera", "success");
             if (meta.resolve) meta.resolve(true);
         } else if (meta && meta.kind === "del") {
             // fala D: echo DELETE 1:1 = dopiero teraz kasujemy lokalnie
@@ -802,12 +805,13 @@ let lastSentAt = -1e15;
 // fala D: ctrl rozstrzyga atrybucję błędu gry — akcje kontrolne (delete 1:1,
 // wipe, unpair, pair) NIE mogą paść na ostatnią wysyłkę tekstu. entry tylko
 // dla ścieżek, które go używają (tekst, del 1:1, mc-del-leg).
-type SendCtrl = "del" | "del-leg" | "wipe" | "unpair" | "pair-offer" | "pair-accept" | "pair-reject";
+type SendCtrl = "del" | "del-leg" | "wipe" | "unpair" | "pair-offer" | "pair-accept" | "pair-reject" | "reset" | "react";
 let lastSentRef: {
     contactName: string;
     entry?: HistoryEntry;
     mcLeg?: McLeg;
     ctrl?: SendCtrl;
+    msgId?: string;
     resolve?: (ok: boolean) => void;
 } | null = null;
 // fala 4.0.9/2: flaga ustawiana przez handleSendError przy bledzie gry
@@ -1730,6 +1734,8 @@ const CTRL_ERROR_MSGS: Record<string, string> = {
     // fala 4.0.9/2: pair-offer/pair-accept maja dedykowane galezie wyzej
     // (rollback maszyny + wpis w historii) — tu zostaje tylko pair-reject
     "pair-reject": "Niedoręczono odrzucenie parowania do ",
+    "reset": "Niedoręczono żądanie naprawy do ",
+    "react": "Niedoręczono reakcję do ",
 };
 
 function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind): AnsiAwareBuffer | null {
@@ -1740,12 +1746,16 @@ function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind): AnsiAwa
         const entry = lastSentRef.entry;
         const mcLeg = lastSentRef.mcLeg;
         const ctrl = lastSentRef.ctrl;
+        const msgId = lastSentRef.msgId;
         const resolve = lastSentRef.resolve;
         lastSentRef = null; // jednorazowe: kolejny blad w oknie = kolejna wysylka
         if (ctrl === "del-leg") {
             // C2: blad gry przy DELETE per noga — NIE ruszamy statusu
             // nogi wysylki (noga zostaje delivered), tylko dedykowany
             // status; × zostaje do retry
+            // fala discard: serwer ramki nie przyjal — echo nie nadejdzie,
+            // wiec oczekiwanie kasujemy od razu (symetria pair-offer/accept)
+            controlEcho.discard(ctlKey(msgId || "AAA"));
             setStatus("Niedoręczono usunięcie do " + contactName, "error");
             if (resolve) resolve(false);
             if (isWindowOpen() && ui && activeContactName !== null) renderHistory();
@@ -1802,6 +1812,11 @@ function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind): AnsiAwa
         // zero dotkniecia wpisow historii (wipe juz wyczyscil lokalnie,
         // unpair zrobil teardown — skutki optymistyczne zostaja)
         if (ctrl && CTRL_ERROR_MSGS[ctrl]) {
+            // fala discard: ramki odrzucone przez gre nie dostana echa —
+            // kasujemy oczekiwanie od razu. Klucz "AAA" dla ramek
+            // pozasesyjnych (pair-reject/reset), msgId dla szyfrowanych
+            // (wipe/unpair/react — unikalny z licznika sesji).
+            controlEcho.discard(ctlKey(msgId || "AAA"));
             setStatus(CTRL_ERROR_MSGS[ctrl] + contactName, "error");
             // fala 4.0.9/2: dotyczy tu juz tylko pair-reject — doRejectClick
             // po await musi wiedziec, zeby nie nadpisac statusu neutralnym
@@ -4542,7 +4557,7 @@ async function doUnpairClick(): Promise<void> {
             const msgId = msgIdOfMsgFrame(frame);
             controlEcho.register(ctlKey(msgId), { kind: "unpair", contactName: c.name });
             lastSentAt = Date.now();
-            lastSentRef = { contactName: c.name, ctrl: "unpair" };
+            lastSentRef = { contactName: c.name, ctrl: "unpair", msgId: msgId };
             const r = await sendFrameLines(c, frame, msgId);
             if (!r.ok) {
                 setStatus("Nie wysłano: " + humanizeSealReason(r.reason), "error");
@@ -4575,6 +4590,8 @@ async function doResetNotifyClick(): Promise<void> {
         stirEntropy("reset");
         const { frame } = c.machine.clickResetNotify();
         controlEcho.register(ctlKey("AAA"), { kind: "reset", contactName: c.name });
+        lastSentAt = Date.now();
+        lastSentRef = { contactName: c.name, ctrl: "reset" };
         const r = await sendFrameLines(c, frame, "AAA");
         if (!r.ok) {
             setStatus("Nie wysłano: " + humanizeSealReason(r.reason), "error");
@@ -5721,7 +5738,7 @@ async function runWipe(): Promise<void> {
         // echo serwera dopiero status "dostarczone" - sledzenie w controlEcho
         controlEcho.register(ctlKey(msgId), { kind: "wipe", contactName: c.name });
         lastSentAt = Date.now();
-        lastSentRef = { contactName: c.name, ctrl: "wipe" };
+        lastSentRef = { contactName: c.name, ctrl: "wipe", msgId: msgId };
         const r = await sendFrameLines(c, sealed.frame, msgId);
         if (!r.ok) {
             setStatus("Błąd wysyłki żądania: " + humanizeSealReason(r.reason), "error");
@@ -5750,9 +5767,9 @@ function removeEntry(c: Contact, e: HistoryEntry): void {
 // mc-del-leg): wpis znika lokalnie DOPERO w onDelivered kind "del", nie
 // optymistycznie na r.ok. Błąd gry (ctrl "del" w handleSendError), timeout
 // kontrolki albo porażka sendFrameLines = wpis zostaje, status „Niedoręczono
-// usunięcie: Imię", × zostaje do retry. Guard: jeden delete 1:1 w locie —
-// ramki DELETE mają msgId "AAA", rejestracja w controlEcho nadpisuje
-// poprzednią (timer cichy, stary resolve przepada).
+// usunięcie: Imię", × zostaje do retry. Guard: jeden delete 1:1 w locie
+// (deletingEntries). Ramka DELETE szyfrowana w FRAME_MSG — msgId unikalny
+// z licznika sesji, wiec proby nie gryza sie w controlEcho.
 const deletingEntries = new Set<HistoryEntry>();
 async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
     if (!apiRef || e.counter === undefined || !c.machine.session.active) return;
@@ -5778,7 +5795,7 @@ async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
                 kind: "del", contactName: c.name, entry: e, resolve: finish,
             });
             lastSentAt = Date.now();
-            lastSentRef = { contactName: c.name, entry: e, ctrl: "del", resolve: finish };
+            lastSentRef = { contactName: c.name, entry: e, ctrl: "del", msgId: msgId, resolve: finish };
             void sendFrameLines(c, sealed.frame, msgId).then((r) => {
                 if (!r.ok) {
                     controlEcho.discard(ctlKey(msgId));
@@ -5800,9 +5817,10 @@ async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
 // "usunięto u odbiorcy"; wpis kasuje dopiero "Usuń u wszystkich
 // odbiorców", gdy wszystkie dostarczone nogi oznaczono. Blad gry lapiemy
 // przez ref ctrl "del-leg" w handleSendError (noga zostaje delivered,
-// status "Niedoręczono usunięcie do Imię", × zostaje do retry); brak echa
-// = timeout kontrolki z tym samym statusem. UWAGA: ramki DELETE maja
-// msgId "AAA" — nadpisuja sie w controlEcho, wiec mcDeleteAll czeka na
+// status "Niedoręczono usunięcie do Imię", × zostaje do retry; oczekiwanie
+// w controlEcho kasowane od razu — echo nie nadejdzie); brak echa
+// = timeout kontrolki z tym samym statusem. Ramka DELETE szyfrowana w
+// FRAME_MSG — msgId unikalny z licznika sesji. mcDeleteAll czeka na
 // echo/fail nogi przed wyslka kolejnej (kolejka jak przy wysylce U3).
 async function mcDeleteLeg(host: Contact, entry: HistoryEntry, leg: McLeg): Promise<boolean> {
     if (!apiRef || leg.counter === undefined || leg.deleted) return false;
@@ -5830,7 +5848,7 @@ async function mcDeleteLeg(host: Contact, entry: HistoryEntry, leg: McLeg): Prom
             lastSentAt = Date.now();
             lastSentRef = {
                 contactName: rc.name, entry: entry, mcLeg: leg,
-                ctrl: "del-leg", resolve: finish,
+                ctrl: "del-leg", msgId: msgId, resolve: finish,
             };
             void sendFrameLines(rc, sealed.frame, msgId).then((r) => {
                 if (!r.ok) {
@@ -7934,6 +7952,8 @@ async function sendReaction(c: Contact, e: HistoryEntry, emoji: number): Promise
     }
     const msgId = msgIdOfMsgFrame(sealed.frame);
     controlEcho.register(ctlKey(msgId), { kind: "react", contactName: c.name });
+    lastSentAt = Date.now();
+    lastSentRef = { contactName: c.name, ctrl: "react", msgId: msgId };
     const r = await sendFrameLines(c, sealed.frame, msgId);
     if (!r.ok) setStatus("Błąd wysyłki reakcji: " + humanizeSealReason(r.reason), "error");
     stirEntropy("react");
