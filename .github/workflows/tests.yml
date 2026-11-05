@@ -22,6 +22,11 @@ jobs:
       - name: Run unittest suite
         run: python3 -m unittest discover -s tests -t . -v
 
+      - name: Straznik komunikatu commita
+        env:
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+        run: python3 -m unittest tests.test_commit_msg.TestCommitMsgCI -v
+
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
