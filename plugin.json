@@ -3,7 +3,7 @@
   "entryPoint": "index.ts",
   "metadata": {
     "name": "ArkSzept",
-    "version": "4.0.27",
+    "version": "4.0.28",
     "author": "Isithunzi000",
     "description": "Prywatne, szyfrowane szepty między graczami (alias /arkszept)"
   },

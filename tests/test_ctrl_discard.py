@@ -90,7 +90,9 @@ class TestCtrlDiscard(unittest.TestCase):
 
 class TestMcDelLegStatusSuccess(unittest.TestCase):
     """D4: po udanym kasowaniu nogi multicastu ma byc status sukcesu,
-    nie wiszacy wczesniejszy blad."""
+    nie wiszacy wczesniejszy blad. Fala B: sukces warunkowy — dopiero
+    przy domknietym wpisie grupowym albo swiadomym kasowaniu pojedynczej
+    nogi (announce); sukces jednej nogi nie zaslania bledu innej."""
 
     @classmethod
     def setUpClass(cls):
@@ -98,11 +100,13 @@ class TestMcDelLegStatusSuccess(unittest.TestCase):
 
     def test_on_delivered_mc_del_leg_ma_status_sukcesu(self):
         i = self.ts.index('meta && meta.kind === "mc-del-leg"')
-        body = self.ts[i:i + 400]
+        body = self.ts[i:i + 800]
         self.assertIn("setStatus(", body,
                       "onDelivered mc-del-leg bez statusu sukcesu")
         self.assertIn('"success"', body,
                       "onDelivered mc-del-leg bez statusu success")
+        self.assertIn("completed || meta.announce", body,
+                      "onDelivered mc-del-leg bez warunku pierwszenstwa bledu")
 
 
 class TestMulticast16Hardened(unittest.TestCase):

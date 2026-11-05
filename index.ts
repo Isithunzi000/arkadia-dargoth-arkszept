@@ -75,8 +75,8 @@ import { EMOJI_SECTIONS } from "./emoji.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "4.0.27";
-const PLUGIN_BUILD_DATE = "02-11-2026";
+const PLUGIN_VERSION = "4.0.28";
+const PLUGIN_BUILD_DATE = "05-11-2026";
 
 const TAG = "arkszept";
 const POPUP_ID = "arkszept";
@@ -657,14 +657,19 @@ const controlEcho = new EchoTracker({
         hostName?: string;
         entry?: HistoryEntry;
         leg?: McLeg;
+        announce?: boolean;
         resolve?: (ok: boolean) => void;
     } | null) => {
         if (meta && meta.kind === "mc-del-leg") {
             // C2: echo DELETE nogi = odbiorca dostat zadanie kasowania
-            mcDelLegDelivered(meta);
-            // fala discard: nadpisujemy ewentualny wczesniejszy blad
-            // ("Niedoraczono usuniecie do X") czystym sukcesem po retry
-            setStatus("Usunięto u " + (meta.contactName || "?") + " — dostarczono do serwera", "success");
+            const completed = mcDelLegDelivered(meta);
+            // fala B: sukces komunikujemy tylko przy domkniętym wpisie
+            // grupowym albo świadomym kasowaniu pojedynczej nogi
+            // (announce); sukces jednej nogi przy niedomkniętym wpisie
+            // nigdy nie zasłania błędu transportu innej nogi
+            if (completed || meta.announce) {
+                setStatus("Usunięto u " + (meta.contactName || "?") + " — dostarczono do serwera", "success");
+            }
             if (meta.resolve) meta.resolve(true);
         } else if (meta && meta.kind === "del") {
             // fala D: echo DELETE 1:1 = dopiero teraz kasujemy lokalnie
@@ -5822,7 +5827,7 @@ async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
 // = timeout kontrolki z tym samym statusem. Ramka DELETE szyfrowana w
 // FRAME_MSG — msgId unikalny z licznika sesji. mcDeleteAll czeka na
 // echo/fail nogi przed wyslka kolejnej (kolejka jak przy wysylce U3).
-async function mcDeleteLeg(host: Contact, entry: HistoryEntry, leg: McLeg): Promise<boolean> {
+async function mcDeleteLeg(host: Contact, entry: HistoryEntry, leg: McLeg, announce = true): Promise<boolean> {
     if (!apiRef || leg.counter === undefined || leg.deleted) return false;
     const rc = contacts.get(leg.name);
     if (!rc || !rc.machine.session.active) return false;
@@ -5843,7 +5848,8 @@ async function mcDeleteLeg(host: Contact, entry: HistoryEntry, leg: McLeg): Prom
             };
             controlEcho.register(ctlKey(msgId), {
                 kind: "mc-del-leg", contactName: rc.name,
-                hostName: host.name, entry: entry, leg: leg, resolve: finish,
+                hostName: host.name, entry: entry, leg: leg,
+                announce: announce, resolve: finish,
             });
             lastSentAt = Date.now();
             lastSentRef = {
@@ -5874,7 +5880,10 @@ async function mcDeleteAll(c: Contact, entry: HistoryEntry): Promise<void> {
     if (!apiRef || !entry.recipients) return;
     for (const leg of entry.recipients) {
         if (leg.status !== "delivered" || leg.deleted || leg.counter === undefined) continue;
-        await mcDeleteLeg(c, entry, leg);
+        // fala B: "Usuń u wszystkich" nie ogłasza sukcesu per noga —
+        // komunikat końcowy dopiero przy domkniętym wpisie; błąd jednej
+        // nogi ma pierwszeństwo przed sukcesem innej
+        await mcDeleteLeg(c, entry, leg, false);
     }
 }
 
@@ -5882,16 +5891,21 @@ async function mcDeleteAll(c: Contact, entry: HistoryEntry): Promise<void> {
 // wpisu grupowego oznaczono, wpis znika lokalnie (razem ze statusem).
 // Noga pending nadal moze zostac dostarczona, wiec blokuje usuniecie wpisu;
 // failed nie ma zdalnej kopii do kasowania i nie blokuje sprzatania.
-function mcDelLegDelivered(meta: { hostName?: string; entry?: HistoryEntry; leg?: McLeg }): void {
-    if (!meta.leg || !meta.entry) return;
+function mcDelLegDelivered(meta: { hostName?: string; entry?: HistoryEntry; leg?: McLeg }): boolean {
+    if (!meta.leg || !meta.entry) return false;
     meta.leg.deleted = true;
     mcAggregate(meta.entry);
     const legs = meta.entry.recipients || [];
-    if (legs.every((l) => l.deleted || l.status === "failed")) {
+    // fala B: domknięty = wszystkie dostarczone nogi oznaczone (failed nie
+    // ma zdalnej kopii i nie blokuje sprzątania) — wynik decyduje, czy echo
+    // nogi wolno komunikować jako sukces (pierwszeństwo błędu innej nogi)
+    const completed = legs.every((l) => l.deleted || l.status === "failed");
+    if (completed) {
         const host = meta.hostName ? contacts.get(meta.hostName) : null;
         if (host) removeEntry(host, meta.entry);
     }
     if (isWindowOpen() && ui && activeContactName !== null) renderHistory();
+    return completed;
 }
 
 // ---------------------------------------------------------------------------
@@ -7934,6 +7948,9 @@ function toggleReactionLocal(e: HistoryEntry, emoji: number, from: string): void
 
 async function sendReaction(c: Contact, e: HistoryEntry, emoji: number): Promise<void> {
     if (!apiRef || e.counter === undefined) return;
+    // fala B: bramka jak dla każdej kontrolki (transport = bearerOf);
+    // bez niej brak wymaganej formy wypuszczał na drut niezłożoną komendę
+    if (!gateForms(c, bearerOf(c), "reakcja")) return;
     // optimistic UI: lokalnie od razu, echo kontrolne cicho (jak DELETE)
     toggleReactionLocal(e, emoji, "ja");
     reactPickerFor = null;
