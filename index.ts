@@ -2568,9 +2568,6 @@ const STYLE_CSS =
     ".arkszept-row{display:flex;align-items:center;gap:0.4rem;}" +
     ".arkszept-row-spread{display:flex;align-items:center;justify-content:space-between;gap:0.4rem;}" +
     ".arkszept-grow{flex:1;min-width:0;}" +
-    ".arkszept-input,.arkszept-search,.arkszept-textarea{padding:0.3rem 0.5rem;border:calc(1px * var(--window-font-scale, 1)) solid var(--arkszept-border);border-radius:0.25rem;background-color:var(--arkszept-surface);color:var(--arkszept-text);font-size:calc(13px * var(--window-font-scale, 1));}" +
-    ".arkszept-input::placeholder,.arkszept-textarea::placeholder{color:var(--arkszept-text-dim);font-size:calc(10.5px * var(--window-font-scale, 1));}" +
-    ".arkszept-input:focus,.arkszept-search:focus,.arkszept-textarea:focus{border-color:var(--arkszept-accent);outline:none;}" +
     // U1: dwupanelowy layout z auto-doborem (UI-v3 pkt 2); .arkszept-body
     // musi nadpisac regule .arkszept-root>*{flex:0 0 auto}
     ".arkszept-body{display:flex;flex:1 1 auto;min-height:0;min-width:0;gap:0.4rem;}" +
@@ -2654,7 +2651,7 @@ const STYLE_CSS =
     ".arkszept-vos-preview{display:flex;flex-direction:column;gap:0.5rem;padding:0.5rem;}" +
     ".arkszept-vos-meta{color:var(--arkszept-text-dim);font-size:calc(12px * var(--window-font-scale, 1));}" +
     ".arkszept-vos-caplabel{display:flex;align-items:center;gap:0.4rem;font-size:calc(12px * var(--window-font-scale, 1));color:var(--arkszept-text);}" +
-    ".arkszept-vos-caption{flex:1;background:var(--arkszept-surface);color:var(--arkszept-text);border:calc(1px * var(--window-font-scale, 1)) solid var(--arkszept-surface-2);border-radius:0.3rem;padding:0.25rem 0.4rem;}" +
+    ".arkszept-vos-caption{flex:1;}" +
     ".arkszept-vos-capcount{font-size:calc(11px * var(--window-font-scale, 1));color:var(--arkszept-text-dim);}" +
     ".arkszept-vos-recipients{font-size:calc(12px * var(--window-font-scale, 1));color:var(--arkszept-text-dim);}" +
     ".arkszept-vos-skipped{font-size:calc(11px * var(--window-font-scale, 1));color:var(--arkszept-danger);}" +
@@ -2666,7 +2663,7 @@ const STYLE_CSS =
     ".arkszept-ios-img{max-width:100%;border-radius:0.4rem;align-self:center;}" +
     ".arkszept-ios-meta{color:var(--arkszept-text-dim);font-size:calc(12px * var(--window-font-scale, 1));}" +
     ".arkszept-ios-grayrow{display:flex;align-items:center;gap:0.35rem;font-size:calc(12px * var(--window-font-scale, 1));color:var(--arkszept-text);cursor:pointer;}" +
-    ".arkszept-ios-caption{flex:1;background:var(--arkszept-surface);color:var(--arkszept-text);border:calc(1px * var(--window-font-scale, 1)) solid var(--arkszept-surface-2);border-radius:0.3rem;padding:0.25rem 0.4rem;}" +
+    ".arkszept-ios-caption{flex:1;}" +
     ".arkszept-ios-capcount{font-size:calc(11px * var(--window-font-scale, 1));color:var(--arkszept-text-dim);}" +
     ".arkszept-ios-recipients{font-size:calc(12px * var(--window-font-scale, 1));color:var(--arkszept-text-dim);}" +
     ".arkszept-ios-note{font-size:calc(11px * var(--window-font-scale, 1));color:var(--arkszept-accent);}" +
@@ -2689,7 +2686,6 @@ const STYLE_CSS =
     // U7c/W32: panel emoji jako overlay (position:absolute, kotwica nad
     // przyciskiem liczona w renderEmojiPanel) - nie rozpycha layoutu
     ".arkszept-emoji-panel{position:absolute;pointer-events:auto;width:calc(240px * var(--window-font-scale, 1));box-sizing:border-box;border:calc(1px * var(--window-font-scale, 1)) solid var(--arkszept-surface-2);border-radius:0.4rem;background:var(--arkszept-bg);padding:0.4rem 0.5rem;display:flex;flex-direction:column;gap:0.3rem;max-height:11rem;overflow-y:auto;box-shadow:0 calc(4px * var(--window-font-scale, 1)) calc(16px * var(--window-font-scale, 1)) rgba(0,0,0,0.5);}" +
-    ".arkszept-emoji-search{background:var(--arkszept-surface);color:var(--arkszept-text);border:calc(1px * var(--window-font-scale, 1)) solid var(--arkszept-surface-2);border-radius:0.3rem;padding:0.25rem 0.4rem;font-size:calc(12px * var(--window-font-scale, 1));}" +
     ".arkszept-emoji-recent{display:flex;gap:0.2rem;flex-wrap:wrap;padding-bottom:0.25rem;border-bottom:calc(1px * var(--window-font-scale, 1)) solid var(--arkszept-surface-2);}" +
     ".arkszept-emoji-head{font-size:calc(10px * var(--window-font-scale, 1));color:var(--arkszept-text-dim);margin-top:0.2rem;}" +
     ".arkszept-emoji-row{display:flex;gap:0.2rem;flex-wrap:wrap;}" +
@@ -2777,7 +2773,7 @@ const STYLE_CSS =
     ".arkszept-inline-text{font-size:calc(12px * var(--window-font-scale, 1));color:var(--arkszept-text-dim);overflow-wrap:anywhere;}" +
     ".arkszept-add{display:flex;flex-direction:column;gap:0.4rem;margin-top:0.1rem;}" +
     ".arkszept-add-inputs{display:flex;flex-wrap:wrap;gap:0.4rem;}" +
-    ".arkszept-add-inputs .arkszept-input{flex:1 1 8rem;min-width:7rem;}" +
+    ".arkszept-add-inputs .popup-input{flex:1 1 8rem;min-width:7rem;}" +
     ".arkszept-add-btns{display:flex;gap:0.4rem;}" +
     ".arkszept-c-error{color:var(--arkszept-danger);}" +
     ".arkszept-c-success{color:var(--arkszept-ok);}" +
@@ -5456,19 +5452,19 @@ function buildAddInline(host: HTMLElement): void {
 
     const nameInput = document.createElement("input");
     nameInput.type = "text";
-    nameInput.className = "arkszept-input";
+    nameInput.className = "popup-input popup-input--control";
     nameInput.placeholder = "Imię";
     nameInput.autocomplete = "off";
 
     const genitiveInput = document.createElement("input");
     genitiveInput.type = "text";
-    genitiveInput.className = "arkszept-input";
+    genitiveInput.className = "popup-input popup-input--control";
     genitiveInput.placeholder = "Dopełniacz (kogo? czego?)";
     genitiveInput.autocomplete = "off";
 
     const dativeInput = document.createElement("input");
     dativeInput.type = "text";
-    dativeInput.className = "arkszept-input";
+    dativeInput.className = "popup-input popup-input--control";
     dativeInput.placeholder = "Celownik (komu? czemu?)";
     dativeInput.autocomplete = "off";
 
@@ -5547,14 +5543,14 @@ function buildEditInline(host: HTMLElement): void {
 
     const genitiveInput = document.createElement("input");
     genitiveInput.type = "text";
-    genitiveInput.className = "arkszept-input";
+    genitiveInput.className = "popup-input popup-input--control";
     genitiveInput.placeholder = "Dopełniacz (kogo? czego?)";
     genitiveInput.autocomplete = "off";
     genitiveInput.value = c.genitive;
 
     const dativeInput = document.createElement("input");
     dativeInput.type = "text";
-    dativeInput.className = "arkszept-input";
+    dativeInput.className = "popup-input popup-input--control";
     dativeInput.placeholder = "Celownik (komu? czemu?)";
     dativeInput.autocomplete = "off";
     dativeInput.value = c.dative;
@@ -6929,7 +6925,7 @@ function renderVosPreview(): void {
     capLabel.className = "arkszept-vos-caplabel";
     capLabel.textContent = "Podpis (opcjonalny):";
     const capInput = document.createElement("input");
-    capInput.className = "arkszept-vos-caption";
+    capInput.className = "popup-input popup-input--control arkszept-vos-caption";
     capInput.value = vosPreview.caption;
     capInput.placeholder = "np. atakujemy o świcie";
     const capCount = document.createElement("span");
@@ -7168,7 +7164,7 @@ function renderEmojiPanel(): void {
     panel.setAttribute("aria-label", "Wstaw emoji");
 
     const search = document.createElement("input");
-    search.className = "arkszept-emoji-search";
+    search.className = "popup-input popup-input--control arkszept-emoji-search";
     search.placeholder = "Szukaj emoji…";
     search.value = emojiQuery;
     search.addEventListener("input", () => {
@@ -7686,7 +7682,7 @@ function renderIosPreview(): void {
     capLabel.className = "arkszept-vos-caplabel";
     capLabel.textContent = "Podpis (opcjonalny):";
     const capInput = document.createElement("input");
-    capInput.className = "arkszept-ios-caption";
+    capInput.className = "popup-input popup-input--control arkszept-ios-caption";
     capInput.value = iosPreview.caption;
     const capCount = document.createElement("span");
     capCount.className = "arkszept-ios-capcount";
@@ -8135,7 +8131,7 @@ function buildContent(): HTMLElement {
     listPane.className = "arkszept-list-pane";
 
     const search = document.createElement("input");
-    search.className = "arkszept-search";
+    search.className = "popup-input popup-input--control arkszept-search";
     search.type = "text";
     search.placeholder = "Szukaj";
     search.setAttribute("aria-label", "Szukaj kontaktu");
@@ -8276,7 +8272,7 @@ function buildContent(): HTMLElement {
 
     // Row 4: kompozer (U2, UI-v3 pkt 7): [toolbar ikon | textarea | Wyslij]
     const textarea = document.createElement("textarea");
-    textarea.className = "arkszept-textarea";
+    textarea.className = "popup-input popup-input--control arkszept-textarea";
     textarea.placeholder = "Treść szeptu";
     // F12: rows=1 - domyslne rows=2 Chromium trzyma puste pole na ~41.6 px
     // mimo min-height:1.6rem (min-height to podloga, nie sufit) i psuje

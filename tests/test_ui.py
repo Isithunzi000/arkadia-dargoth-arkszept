@@ -741,7 +741,7 @@ class TestContactListAccessibleName(unittest.TestCase):
         self.assertIn("aria-label", m.group(0))
 
     def test_search_has_aria_label(self):
-        m = re.search(r'search\.className = "arkszept-search";[\s\S]{0,200}',
+        m = re.search(r'search\.className = "popup-input popup-input--control arkszept-search";[\s\S]{0,200}',
                       self.ts)
         self.assertIsNotNone(m, "nie znaleziono pola wyszukiwania")
         self.assertIn("aria-label", m.group(0))
