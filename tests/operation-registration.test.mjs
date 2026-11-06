@@ -119,12 +119,17 @@ function sendTextHarness(transport) {
             isWindowOpen, setStatus, msgIdOfMsgFrame, parseFrame2, fp8Hex, HISTORY_CAP,
             pushCapped, noteSent, sendFrameLines, pendingKey, pendingSends, window,
             SEND_ECHO_TIMEOUT_MS, sealErrorMessage, humanizeSealReason,
+            captureDraftOperation, claimDraft, releaseDraft, clearDraftIfCurrent,
         } = deps;
         ${body}
         return sendText;
     `);
     const run = factory({
         apiRef: {},
+        captureDraftOperation: (contactName) => ({ contactName, value: "test", version: 1 }),
+        claimDraft: () => true,
+        releaseDraft: () => {},
+        clearDraftIfCurrent: () => true,
         ui: { textarea: { value: "test" } },
         activeContactName: contact.name,
         contacts: new Map([[contact.name, contact]]),

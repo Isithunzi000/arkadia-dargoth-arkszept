@@ -684,12 +684,17 @@ class TestF12LayoutBudget(unittest.TestCase):
         self.assertNotIn("e.contentRect.height < 240", self.ts)
 
     def test_textarea_autogrow_js(self):
-        # autoGrow: definicja + 5 wywolan (input + obie sciezki sendText
-        # + sciezka multicastu U3 + wstawienie emoji U7c - kazde czyszczenie
-        # lub dopisanie textarei musi przeliczyc wysokosc)
+        # autoGrow: wspolny straznik szkicu + input + wstawienie emoji.
+        # Obie sciezki sendText i multicast wywoluja straznika, ktory po
+        # rzeczywistym wyczyszczeniu przelicza wysokosc pola.
         self.assertIn("function autoGrowTextarea(): void {", self.ts)
         calls = len(re.findall(r'^\s*autoGrowTextarea\(\);', self.ts, re.M))
-        self.assertEqual(calls, 5, f"wywolania autoGrowTextarea: {calls}, oczekiwano 5")
+        self.assertEqual(calls, 3, f"bezposrednie wywolania autoGrowTextarea: {calls}, oczekiwano 3")
+        guarded = len(re.findall(r'^\s*clearDraftIfCurrent\(draft\);', self.ts, re.M))
+        self.assertEqual(guarded, 3, f"strzezone czyszczenia szkicu: {guarded}, oczekiwano 3")
+        guard = self.ts[self.ts.index("function clearDraftIfCurrent("):]
+        guard = guard[:guard.index("\n}\n")]
+        self.assertIn("autoGrowTextarea();", guard)
 
     def test_textarea_rows_1(self):
         # domyslne rows=2 Chromium trzyma puste pole na 41.6 px mimo

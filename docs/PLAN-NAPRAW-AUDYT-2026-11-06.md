@@ -200,6 +200,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** dwie wysyłki, edycja podczas await, zmiana kontaktu, błąd pierwszej i sukces drugiej operacji. Test sprawdza treść/selection/fokus oraz kolejność counterów.
 - **Zakończenie:** nowe testy DOM i Node przechodzą; istniejące `ui1_*`, `ui2_*` i testy wysyłki pozostają zielone; każde czyszczenie szkicu ma guard wersji.
 - **Zależności:** 3.1, 4.1. K0.
+- **Wykonano 2026-11-06:** szkic ma właściciela, niezmienną treść migawki i monotoniczną wersję; jedna wersja może mieć tylko jedną aktywną operację. Sukces czyści pole wyłącznie przy zgodnym kontakcie, wersji i treści, zachowując fokus oraz ustawiając karetkę na początku pustego pola. Nowa edycja, zmiana kontaktu i błąd starszej operacji nie powodują czyszczenia nowego szkicu; wysyłka nie przełącza globalnego `busy`. Testy obejmują dwie świadome wysyłki, błąd pierwszej i sukces drugiej, selection/fokus, duplikat wersji oraz kolejność counterów; istniejąca kolejka `Session2` pozostaje objęta testami. Dowód RED na bazie: 0/5, po rozszerzeniu o scenariusze współbieżne nowy zestaw: 7/7 GREEN.
 
 #### 4.3. Częściowa awaria multipart
 

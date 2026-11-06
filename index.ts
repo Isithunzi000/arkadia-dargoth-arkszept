@@ -704,6 +704,10 @@ const noticedEchoes = new TtlSet({
 });
 
 let activeContactName: string | null = null;
+type DraftOperation = { contactName: string; value: string; version: number };
+let draftContactName: string | null = null;
+let draftVersion = 0;
+const claimedDrafts = new Set<string>();
 let ui: UiRefs | null = null;
 let inlineMode: InlineMode = null;
 let busy = false;
@@ -2480,9 +2484,9 @@ const STYLE_CSS =
     // >= 32 px), textarea rosnie, Wyslij po prawej; meta-wiersz pod spodem
     ".arkszept-composer{display:flex;align-items:flex-end;gap:0.4rem;}" +
     ".arkszept-composer-tools{display:flex;gap:0.15rem;flex:0 0 auto;}" +
-    
-    
-    
+
+
+
     ".arkszept-tool .arkszept-ic{width:calc(16px * var(--window-font-scale, 1));height:calc(16px * var(--window-font-scale, 1));}" +
     // W1: przycisk narzedzia musi byc kotwica pozycjonowania dla nakladki
     // cooldownu obrazu (.arkszept-img-cd, position:absolute) - bez tego
@@ -2713,7 +2717,7 @@ const STYLE_CSS =
     ".arkszept-msg-del{margin-left:auto;align-self:center;min-height:0;padding:0.1rem 0.3rem;border:none;border-radius:0.2rem;background:none;color:var(--arkszept-text-dim);font-size:calc(13px * var(--window-font-scale, 1));line-height:1;cursor:pointer;}" +
     ".arkszept-msg-del:hover{color:var(--arkszept-danger);background-color:var(--arkszept-surface-2);}" +
     ".arkszept-msg-confirm{display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap;padding:0.2rem 0;}" +
-    
+
     // dostepnosc (par. 9): fokus klawiatury zawsze widoczny
     ".arkszept-root :focus-visible{outline:calc(2px * var(--window-font-scale, 1)) solid var(--arkszept-accent);outline-offset:calc(1px * var(--window-font-scale, 1));}" +
     // F12: drugi stopien kompresji ponizej 240 px wysokosci roota
@@ -4682,6 +4686,7 @@ function switchTo(name: string, openConversation = false): void {
     reactPickerFor = null;
     iosCloseOverlay();
     emojiOpen = false; // U7c: i panel emoji
+    noteDraftContact(name);
     activeContactName = name;
     if (openConversation && !twoPane) singlePaneView = "conversation";
     if (!ui) return;
@@ -5934,152 +5939,207 @@ function autoGrowTextarea(): void {
     if (emojiOpen) positionEmojiPanel();
 }
 
+// Wersja szkicu wiaze wysylke z dokladnie kliknietym tekstem i rozmowa.
+// Ta sama wersja moze miec jedna operacje; nowa edycja dostaje nowa wersje.
+function draftKey(draft: DraftOperation): string {
+    return JSON.stringify([draft.contactName, draft.version]);
+}
+
+function captureDraftOperation(contactName: string): DraftOperation {
+    if (!ui) throw new Error("brak kompozera");
+    if (draftContactName !== contactName) {
+        draftContactName = contactName;
+        draftVersion += 1;
+    }
+    return { contactName: contactName, value: ui.textarea.value, version: draftVersion };
+}
+
+function claimDraft(draft: DraftOperation): boolean {
+    const key = draftKey(draft);
+    if (claimedDrafts.has(key)) return false;
+    claimedDrafts.add(key);
+    return true;
+}
+
+function releaseDraft(draft: DraftOperation): void {
+    claimedDrafts.delete(draftKey(draft));
+}
+
+function noteDraftInput(): void {
+    if (!ui || activeContactName === null) return;
+    draftContactName = activeContactName;
+    draftVersion += 1;
+}
+
+function noteDraftContact(contactName: string): void {
+    draftContactName = contactName;
+    draftVersion += 1;
+}
+
+function clearDraftIfCurrent(draft: DraftOperation): boolean {
+    if (!ui || activeContactName !== draft.contactName || draftContactName !== draft.contactName) return false;
+    if (draftVersion !== draft.version || ui.textarea.value !== draft.value) return false;
+    const hadFocus = document.activeElement === ui.textarea;
+    ui.textarea.value = "";
+    draftVersion += 1;
+    if (hadFocus) {
+        ui.textarea.focus();
+        ui.textarea.setSelectionRange(0, 0);
+    }
+    autoGrowTextarea();
+    updateControlsEnabled();
+    return true;
+}
+
 async function sendText(): Promise<void> {
     if (!apiRef || !ui || activeContactName === null) return;
     const c = contacts.get(activeContactName);
     if (!c) return;
     const m = ui.textarea.value.replace(/\s+$/, "");
     if (m === "") return;
+    const draft = captureDraftOperation(c.name);
+    if (!claimDraft(draft)) return;
+    try {
+        const bearer = bearerOf(c);
+        if (!gateForms(c, bearer, "wysyłka wiadomości")) return;
 
-    const bearer = bearerOf(c);
-    if (!gateForms(c, bearer, "wysyłka wiadomości")) return;
-
-    // U3 (UI-v3 pkt 7.2): jawny wybor "Wybrani" przy nosniku szept =
-    // multicast szeregowy; telepatia zawsze 1:1 (picker zablokowany)
-    if (mcMode === "picked" && bearer === "szept") {
-        await sendMulticast(c, m);
-        return;
-    }
-
-    if (!c.encryptOut) {
-        // Checkbox OFF: jawna wiadomość przez grę. Atrybucja błędu jest
-        // aktywna przed transportem; wpis publikujemy dopiero po sukcesie.
-        const plainOperation = captureCharacterOperation(c);
-        const plainEntry: HistoryEntry = { ts: Date.now(), dir: "out", text: m, plain: true, bearer: bearer };
-        const plainSentRef = noteSent(c.name, plainEntry);
-        const plainSent = await sendConsciousCommand(plainOperation, bearerCommandFor(bearer, c, m));
-        if (!characterOperationCurrent(plainOperation)) return;
-        if (!plainSentRef.failed && plainSent) {
-            pushCapped(c.history, plainEntry, HISTORY_CAP);
-            c.unseenCount = 0;
-            if (isWindowOpen() && ui) {
-                renderHistory();
-                scrollHistoryToBottom();
-                c.scrollTop = ui.history.scrollHeight;
-                renderBackBadge();
-                renderNewBelow();
-                renderContactList();
-                ui.textarea.value = "";
-                autoGrowTextarea();
-            }
-            setStatus("", "info");
+        // U3 (UI-v3 pkt 7.2): jawny wybor "Wybrani" przy nosniku szept =
+        // multicast szeregowy; telepatia zawsze 1:1 (picker zablokowany)
+        if (mcMode === "picked" && bearer === "szept") {
+            await sendMulticast(c, m, draft);
             return;
         }
-        if (!plainSentRef.failed) setStatus("Błąd wysyłki", "error");
-        return;
-    }
 
-    if (!c.machine.session.active) {
-        // 4.0.9: jeden komunikat o stanie nieparowania w całym UI
-        setStatus("Ta rozmowa nie jest jeszcze szyfrowana — kliknij Sparuj", "error");
-        return;
-    }
+        if (!c.encryptOut) {
+            // Checkbox OFF: jawna wiadomość przez grę. Atrybucja błędu jest
+            // aktywna przed transportem; wpis publikujemy dopiero po sukcesie.
+            const plainOperation = captureCharacterOperation(c);
+            const plainEntry: HistoryEntry = { ts: Date.now(), dir: "out", text: m, plain: true, bearer: bearer };
+            const plainSentRef = noteSent(c.name, plainEntry);
+            const plainSent = await sendConsciousCommand(plainOperation, bearerCommandFor(bearer, c, m));
+            if (!characterOperationCurrent(plainOperation)) return;
+            if (!plainSentRef.failed && plainSent) {
+                pushCapped(c.history, plainEntry, HISTORY_CAP);
+                c.unseenCount = 0;
+                if (isWindowOpen() && ui) {
+                    renderHistory();
+                    scrollHistoryToBottom();
+                    c.scrollTop = ui.history.scrollHeight;
+                    renderBackBadge();
+                    renderNewBelow();
+                    renderContactList();
+                }
+                clearDraftIfCurrent(draft);
+                setStatus("", "info");
+                return;
+            }
+            if (!plainSentRef.failed) setStatus("Błąd wysyłki", "error");
+            return;
+        }
 
-    // znikajace wiadomosci (F9): toggle per kontakt; wlaczony = ramka
-    // czasowa 0x03, wylaczony = zwykly TEXT (nieretroaktywnosc)
-    const ttlSec = loadTtlSec(c.name);
-    const body = new TextEncoder().encode(m);
-    let inner: Uint8Array;
-    if (ttlSec !== null) {
-        inner = buildTextTimedInner(ttlSec, m);
-    } else {
-        inner = new Uint8Array(1 + body.length);
-        inner[0] = INNER2_TEXT;
-        inner.set(body, 1);
-    }
+        if (!c.machine.session.active) {
+            // 4.0.9: jeden komunikat o stanie nieparowania w całym UI
+            setStatus("Ta rozmowa nie jest jeszcze szyfrowana — kliknij Sparuj", "error");
+            return;
+        }
 
-    const operation = captureCharacterOperation(c);
-    if (!operation) return;
-    let sealed: { ok: true; frame: Uint8Array } | { ok: false; reason: string };
-    try {
-        sealed = await c.machine.session.seal(inner);
-    } catch (err) {
+        // znikajace wiadomosci (F9): toggle per kontakt; wlaczony = ramka
+        // czasowa 0x03, wylaczony = zwykly TEXT (nieretroaktywnosc)
+        const ttlSec = loadTtlSec(c.name);
+        const body = new TextEncoder().encode(m);
+        let inner: Uint8Array;
+        if (ttlSec !== null) {
+            inner = buildTextTimedInner(ttlSec, m);
+        } else {
+            inner = new Uint8Array(1 + body.length);
+            inner[0] = INNER2_TEXT;
+            inner.set(body, 1);
+        }
+
+        const operation = captureCharacterOperation(c);
+        if (!operation) return;
+        let sealed: { ok: true; frame: Uint8Array } | { ok: false; reason: string };
+        try {
+            sealed = await c.machine.session.seal(inner);
+        } catch (err) {
+            if (!characterOperationCurrent(operation)) return;
+            console.error("arkszept seal error:", err);
+            setStatus("Błąd szyfrowania", "error");
+            return;
+        }
         if (!characterOperationCurrent(operation)) return;
-        console.error("arkszept seal error:", err);
-        setStatus("Błąd szyfrowania", "error");
-        return;
-    }
-    if (!characterOperationCurrent(operation)) return;
-    if (!sealed.ok) {
-        setStatus(sealErrorMessage(sealed.reason), "error");
-        return;
-    }
+        if (!sealed.ok) {
+            setStatus(sealErrorMessage(sealed.reason), "error");
+            return;
+        }
 
-    const msgId = msgIdOfMsgFrame(sealed.frame);
-    const entry: HistoryEntry = {
-        ts: Date.now(),
-        dir: "out",
-        text: m,
-        status: "pending",
-        bearer: bearer,
-    };
-    // F10: licznik ramki + epoka sesji na wpisie (zdalne kasowanie)
-    const sealedFrame = parseFrame2(sealed.frame);
-    if (sealedFrame && sealedFrame.type === "msg") entry.counter = sealedFrame.counter;
-    entry.sessionFp = fp8Hex(c.machine.fp8);
-    if (ttlSec !== null) {
-        // Własna kopia znikającej wiadomości: treść widoczna, TTL od wysłania.
-        entry.ttlSec = ttlSec;
-        entry.revealed = true;
-    }
-    pushCapped(c.history, entry, HISTORY_CAP);
-    const sentRef = noteSent(c.name, entry);
-    // Pelna korelacja istnieje przed pierwszym await transportu. Natychmiastowe
-    // echo lub rozpoznany blad gry trafia zatem do tej wlasnie operacji.
-    const contactName = c.name;
-    const pKey = pendingKey(contactName, msgId);
-    const timer = window.setTimeout(() => {
-        if (pendingSends.get(pKey)?.timer === timer) pendingSends.delete(pKey);
-    }, SEND_ECHO_TIMEOUT_MS);
-    pendingSends.set(pKey, { contactName: contactName, entry: entry, timer: timer });
-    const discardPending = () => {
-        window.clearTimeout(timer);
-        if (pendingSends.get(pKey)?.timer === timer) pendingSends.delete(pKey);
-    };
-    const result = await sendFrameLines(c, sealed.frame, msgId);
-    if (!characterOperationCurrent(operation)) {
-        discardPending();
-        return;
-    }
-    if (sentRef.failed) {
-        discardPending();
-        return;
-    }
-    if (!result.ok) {
-        discardPending();
-        entry.status = "nie-wyslano";
-        setStatus("Nie wysłano: " + humanizeSealReason(result.reason), "error");
-        if (isWindowOpen() && ui && activeContactName === c.name) renderHistory();
-        return;
-    }
+        const msgId = msgIdOfMsgFrame(sealed.frame);
+        const entry: HistoryEntry = {
+            ts: Date.now(),
+            dir: "out",
+            text: m,
+            status: "pending",
+            bearer: bearer,
+        };
+        // F10: licznik ramki + epoka sesji na wpisie (zdalne kasowanie)
+        const sealedFrame = parseFrame2(sealed.frame);
+        if (sealedFrame && sealedFrame.type === "msg") entry.counter = sealedFrame.counter;
+        entry.sessionFp = fp8Hex(c.machine.fp8);
+        if (ttlSec !== null) {
+            // Własna kopia znikającej wiadomości: treść widoczna, TTL od wysłania.
+            entry.ttlSec = ttlSec;
+            entry.revealed = true;
+        }
+        pushCapped(c.history, entry, HISTORY_CAP);
+        const sentRef = noteSent(c.name, entry);
+        // Pelna korelacja istnieje przed pierwszym await transportu. Natychmiastowe
+        // echo lub rozpoznany blad gry trafia zatem do tej wlasnie operacji.
+        const contactName = c.name;
+        const pKey = pendingKey(contactName, msgId);
+        const timer = window.setTimeout(() => {
+            if (pendingSends.get(pKey)?.timer === timer) pendingSends.delete(pKey);
+        }, SEND_ECHO_TIMEOUT_MS);
+        pendingSends.set(pKey, { contactName: contactName, entry: entry, timer: timer });
+        const discardPending = () => {
+            window.clearTimeout(timer);
+            if (pendingSends.get(pKey)?.timer === timer) pendingSends.delete(pKey);
+        };
+        const result = await sendFrameLines(c, sealed.frame, msgId);
+        if (!characterOperationCurrent(operation)) {
+            discardPending();
+            return;
+        }
+        if (sentRef.failed) {
+            discardPending();
+            return;
+        }
+        if (!result.ok) {
+            discardPending();
+            entry.status = "nie-wyslano";
+            setStatus("Nie wysłano: " + humanizeSealReason(result.reason), "error");
+            if (isWindowOpen() && ui && activeContactName === c.name) renderHistory();
+            return;
+        }
 
-    // Sukces jest lokalnym wynikiem świadomego transportu. Echo służy tylko
-    // do korelacji notki, a jego brak nigdy nie cofa tego wyniku.
-    entry.status = "wyslano";
-    if (ttlSec !== null) entry.expiresAt = Date.now() + ttlSec * 1000;
+        // Sukces jest lokalnym wynikiem świadomego transportu. Echo służy tylko
+        // do korelacji notki, a jego brak nigdy nie cofa tego wyniku.
+        entry.status = "wyslano";
+        if (ttlSec !== null) entry.expiresAt = Date.now() + ttlSec * 1000;
 
-    c.unseenCount = 0;
-    if (isWindowOpen() && ui) {
-        renderHistory();
-        scrollHistoryToBottom();
-        c.scrollTop = ui.history.scrollTop;
-        renderBackBadge();
-        renderNewBelow();
-        renderContactList();
-        ui.textarea.value = "";
-        autoGrowTextarea();
+        c.unseenCount = 0;
+        if (isWindowOpen() && ui) {
+            renderHistory();
+            scrollHistoryToBottom();
+            c.scrollTop = ui.history.scrollTop;
+            renderBackBadge();
+            renderNewBelow();
+            renderContactList();
+        }
+        clearDraftIfCurrent(draft);
+        setStatus("", "info");
+    } finally {
+        releaseDraft(draft);
     }
-    setStatus("", "info");
 }
 
 // ---------------------------------------------------------------------------
@@ -6211,7 +6271,7 @@ function sendMulticastLeg(
     });
 }
 
-async function sendMulticast(host: Contact, m: string): Promise<void> {
+async function sendMulticast(host: Contact, m: string, draft: DraftOperation): Promise<void> {
     if (!apiRef || !ui) return;
     // odfiltrowanie niesparowanych przy wysylce (moga stracic parowanie
     // po zaznaczeniu); pomijani wypisani w statusie z powodem (pkt 7.2)
@@ -6255,9 +6315,8 @@ async function sendMulticast(host: Contact, m: string): Promise<void> {
         renderBackBadge();
         renderNewBelow();
         renderContactList();
-        ui.textarea.value = "";
-        autoGrowTextarea();
     }
+    clearDraftIfCurrent(draft);
 
     const failed: { name: string; reason: string }[] = [];
     for (let i = 0; i < targets.length; i++) {
@@ -7230,6 +7289,7 @@ function emojiInsert(ch: string): void {
     const start = ta.selectionStart ?? ta.value.length;
     const end = ta.selectionEnd ?? ta.value.length;
     ta.value = ta.value.slice(0, start) + ch + ta.value.slice(end);
+    noteDraftInput();
     const pos = start + ch.length;
     ta.setSelectionRange(pos, pos);
     ta.focus();
@@ -7979,6 +8039,9 @@ function resetCharacterRuntime(): void {
     }
     contacts.clear();
     activeContactName = null;
+    draftContactName = null;
+    draftVersion += 1;
+    claimedDrafts.clear();
     inlineMode = null;
     inlineDirty = false;
     inlineSubmit = null;
@@ -8730,6 +8793,7 @@ function buildContent(): HTMLElement {
     scrollContent.addEventListener("scroll", positionEmojiPanel);
 
     textarea.addEventListener("input", () => {
+        noteDraftInput();
         autoGrowTextarea();
         updateControlsEnabled(); // U2: licznik linii + blokada Wyslij (pkt 7.1)
     });

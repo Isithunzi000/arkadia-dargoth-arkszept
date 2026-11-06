@@ -216,6 +216,10 @@ test("UI pokazuje dokladny komunikat limitu i nie uruchamia transportu", OPTS, a
   let transports = 0;
   const deps = {
     apiRef: {},
+    captureDraftOperation: (contactName) => ({ contactName, value: "test", version: 1 }),
+    claimDraft: () => true,
+    releaseDraft: () => {},
+    clearDraftIfCurrent: () => true,
     ui: { textarea: { value: "nie wyslac" } },
     activeContactName: contact.name,
     contacts: new Map([[contact.name, contact]]),
@@ -263,7 +267,7 @@ test("UI pokazuje dokladny komunikat limitu i nie uruchamia transportu", OPTS, a
       loadTtlSec, INNER2_TEXT, captureCharacterOperation, characterOperationCurrent,
       isWindowOpen, setStatus, msgIdOfMsgFrame, parseFrame2, fp8Hex, HISTORY_CAP,
       pushCapped, noteSent, sendFrameLines, pendingKey, pendingSends, window,
-      SEND_ECHO_TIMEOUT_MS,
+      SEND_ECHO_TIMEOUT_MS, captureDraftOperation, claimDraft, releaseDraft, clearDraftIfCurrent,
     } = deps;
     ${map}
     ${humanize}

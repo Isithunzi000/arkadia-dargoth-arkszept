@@ -88,6 +88,10 @@ function senderHarness() {
   const statuses = [];
   const deps = {
     apiRef: {},
+    captureDraftOperation: (contactName) => ({ contactName, value: "test", version: 1 }),
+    claimDraft: () => true,
+    releaseDraft: () => {},
+    clearDraftIfCurrent: () => true,
     ui: { textarea: { value: "czasowa" } },
     activeContactName: "KontaktA",
     contacts: new Map([["KontaktA", contact]]),
@@ -134,7 +138,7 @@ function senderHarness() {
       characterOperationCurrent, msgIdOfMsgFrame, parseFrame2, fp8Hex,
       HISTORY_CAP, pushCapped, noteSent, sendFrameLines, pendingKey,
       pendingSends, window, isWindowOpen, setStatus, humanizeSealReason,
-      SEND_ECHO_TIMEOUT_MS,
+      SEND_ECHO_TIMEOUT_MS, captureDraftOperation, claimDraft, releaseDraft, clearDraftIfCurrent,
     } = deps;
     ${fn}
     return sendText;

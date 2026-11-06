@@ -39,6 +39,7 @@ test("UI1 zmiana rozmowy zamyka reakcje i zoom starego wpisu", () => {
     const vosAbort = () => undefined;
     const iosAbort = () => undefined;
     const iosCloseOverlay = () => { iosOverlayUrl = null; };
+    const noteDraftContact = () => undefined;
     ${fn}
     return { switchTo, state: () => ({ activeContactName, reactPickerFor, iosOverlayUrl, delConfirmEntry }) };
   `);
