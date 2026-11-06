@@ -4,21 +4,21 @@ import test from "node:test";
 
 const source = readFileSync(new URL("../index.ts", import.meta.url), "utf8");
 
-function loadMcDelLegDelivered(state) {
-    const start = source.indexOf("function mcDelLegDelivered(");
+function loadMcDelLegSent(state) {
+    const start = source.indexOf("function mcDelLegSent(");
     const end = source.indexOf("\n// ---------------------------------------------------------------------------\n// Sending text", start);
-    assert.ok(start >= 0 && end > start, "nie znaleziono produkcyjnego mcDelLegDelivered");
+    assert.ok(start >= 0 && end > start, "nie znaleziono produkcyjnego mcDelLegSent");
     const functionSource = source.slice(start, end).replace(
-        /^function mcDelLegDelivered\(meta: [\s\S]*?\): boolean \{/,
-        "function mcDelLegDelivered(meta) {",
+        /^function mcDelLegSent\(meta: [\s\S]*?\): boolean \{/,
+        "function mcDelLegSent(meta) {",
     );
-    assert.ok(functionSource.startsWith("function mcDelLegDelivered(meta) {"),
+    assert.ok(functionSource.startsWith("function mcDelLegSent(meta) {"),
         "nie udało się przygotować funkcji do wykonania");
 
     const factory = new Function(
         "contacts", "isWindowOpen", "ui", "activeContactName", "renderHistory",
         "mcAggregate", "removeEntry",
-        `${functionSource}\nreturn mcDelLegDelivered;`,
+        `${functionSource}\nreturn mcDelLegSent;`,
     );
     const host = {history: [state.entry]};
     return factory(
@@ -46,11 +46,11 @@ function makeState(statuses) {
 }
 
 test("DELETE nogi nie usuwa całego wpisu, gdy inna noga jest jeszcze pending", () => {
-    const state = makeState([["B", "delivered"], ["C", "pending"]]);
-    const delivered = loadMcDelLegDelivered(state);
+    const state = makeState([["B", "wyslano"], ["C", "pending"]]);
+    const sent = loadMcDelLegSent(state);
     const [legB, legC] = state.entry.recipients;
 
-    delivered({hostName: "Host", entry: state.entry, leg: legB});
+    sent({hostName: "Host", entry: state.entry, leg: legB});
 
     assert.equal(legB.deleted, true);
     assert.equal(legC.deleted, false);
@@ -58,23 +58,23 @@ test("DELETE nogi nie usuwa całego wpisu, gdy inna noga jest jeszcze pending", 
     assert.equal(state.removals, 0, "oczekująca noga musi blokować usunięcie całego wpisu");
 });
 
-test("wpis znika dopiero po DELETE wszystkich dostarczonych nóg", () => {
-    const state = makeState([["B", "delivered"], ["C", "delivered"]]);
-    const delivered = loadMcDelLegDelivered(state);
+test("wpis znika dopiero po DELETE wszystkich wyslanych nóg", () => {
+    const state = makeState([["B", "wyslano"], ["C", "wyslano"]]);
+    const sent = loadMcDelLegSent(state);
     const [legB, legC] = state.entry.recipients;
 
-    delivered({hostName: "Host", entry: state.entry, leg: legB});
+    sent({hostName: "Host", entry: state.entry, leg: legB});
     assert.equal(state.removals, 0);
-    delivered({hostName: "Host", entry: state.entry, leg: legC});
+    sent({hostName: "Host", entry: state.entry, leg: legC});
     assert.equal(state.removals, 1);
 });
 
-test("noga failed nie blokuje usunięcia po DELETE dostarczonych nóg", () => {
-    const state = makeState([["B", "delivered"], ["C", "failed"]]);
-    const delivered = loadMcDelLegDelivered(state);
+test("noga niewyslana nie blokuje usunięcia po DELETE wyslanych nóg", () => {
+    const state = makeState([["B", "wyslano"], ["C", "nie-wyslano"]]);
+    const sent = loadMcDelLegSent(state);
     const [legB, legC] = state.entry.recipients;
 
-    delivered({hostName: "Host", entry: state.entry, leg: legB});
+    sent({hostName: "Host", entry: state.entry, leg: legB});
 
     assert.equal(legB.deleted, true);
     assert.equal(legC.deleted, false);

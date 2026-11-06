@@ -108,6 +108,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** dwa jednakowe nagłówki `AAA`, identyczne payloady, echo po timeoutcie i echo innej operacji. Brak fałszywego przypisania; wynik bez echa pozostaje „wysłano”.
 - **Zakończenie:** stare testy pending dostarczenia zostają zastąpione testami wyniku lokalnego; wszystkie wzorce UI/docs nie zawierają delivered jako potwierdzenia odbiorcy.
 - **Zależności:** wspólny transport C; korekta dokumentacji G. K1.
+- **Wykonano 2026-11-06:** `EchoTracker` przechowuje odrębne operacje o tym samym `msgId`, dopasowuje pełny payload, odbiorcę, nośnik, epokę i właściciela, a niejednoznaczne echo pozostawia bez skutku. `discard` usuwa wskazaną operację, timeout jedynie sprząta korelację. Tekst, multicast i kontrolki ustalają wynik lokalnie po świadomym transporcie; `SendOperationRef.failed` chroni operację przed nadpisaniem rozpoznanego błędu po `await`. Usunięto model delivered z UI i scenariuszy E2E; DELETE znika lokalnie po wysłaniu żądania, a TTL wiadomości 1:1 startuje po sukcesie transportu. Testy kolizji, błędów operacji i wyniku lokalnego mają lokalny dowód RED→GREEN. Pełne bramki: 495/495 Node 24, 350 testów Python (2 pominięte), TypeScript 7.0.2 `tsc --noEmit` i dwa identyczne buildy ZIP.
 
 #### 3.6. Fallback deszyfracji przerywany na `dup`
 

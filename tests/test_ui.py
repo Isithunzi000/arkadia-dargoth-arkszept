@@ -393,14 +393,15 @@ class TestF9Disappearing(unittest.TestCase):
         # wlaczenia przychodza jako zwykly TEXT bez ttlSec).
         self.assertIn("ttlSec: r.ttlSec", self.ts,
                       "F9: ttl przychodzi z ramki, nie z lokalnego toggle'a")
-        # Wlasne kopie: licza od wyslania (kotwica na sciezce szyfrowanej,
-        # nie na jawnej - tam entry ma plain: true). Od v2.5 szept i
-        # telepatia maja identyczny status "pending" (echo telepatii
-        # "Myslisz do X:" jest sledzone), wiec kotwica to sam poczatek
-        # wpisu wyjsciowego po sendFrameLines.
-        i = self.ts.index('ts: Date.now(),\n        dir: "out",\n        text: m,')
-        self.assertIn("expiresAt", self.ts[i:i + 700],
+        # Wlasna kopia startuje jako pending, a expiresAt powstaje dopiero
+        # po pomyslnym transporcie — TTL nadawcy liczy od wyslania.
+        i = self.ts.index("async function sendText")
+        j = self.ts.index("function mcTextInner", i)
+        body = self.ts[i:j]
+        self.assertIn("entry.expiresAt = Date.now() + ttlSec * 1000", body,
                       "F9: wlasna kopia czasowa liczy od wyslania")
+        self.assertLess(body.index("if (!result.ok)"), body.index("entry.expiresAt"),
+                        "TTL nie moze startowac przed wynikiem transportu")
 
 
 class TestF10Delete(unittest.TestCase):
@@ -923,7 +924,7 @@ class TestU3MulticastStatic(unittest.TestCase):
 
     def test_mc_status_row(self):
         for s in ["arkszept-mc-status", "arkszept-mc-row",
-                  "arkszept-mc-toggle", "dostarczono: ", "rozwiń"]:
+                  "arkszept-mc-toggle", "✓ wysłano: ", "rozwiń"]:
             self.assertIn(s, self.ts, f"brak statusu per odbiorca: {s}")
 
     def test_mc_send_guards(self):
@@ -1510,11 +1511,11 @@ class TestB5PairPrints(unittest.TestCase):
         return m.group(0)
 
     def test_oferta_wyslana_drukuje(self):
-        # fala 4.0.9/2: printGame przeniesiony z doPairClick do onDelivered
-        # echa (sukces dopiero na potwierdzenie serwera — deterministyczne
-        # parowanie, wariant b). Wlasciwosc B5 (print do logow gry) bez zmian.
-        self.assertIn('printGame("Wysłano zaproszenie do tajemniczej rozmowy dla " + meta.contactName)',
-                      self.ts)
+        # Wynik jest lokalny: printGame nastepuje po swiadomym transporcie.
+        # Wlasciwosc B5 (print do logow gry) pozostaje bez zmian.
+        body = self._fn("doPairClick")
+        self.assertIn('printGame("Wysłano zaproszenie do tajemniczej rozmowy dla " + c.name)',
+                      body)
 
     def test_oferta_odebrana_drukuje(self):
         body = self._fn("handleControlFrame2")
@@ -1552,8 +1553,8 @@ class TestB6Reject(unittest.TestCase):
     def test_ui_przycisk_odrzuc(self):
         self.assertIn('"Odrzuć"', self.ts, "baner oferty ma przycisk Odrzuc")
         self.assertIn("function doRejectClick", self.ts)
-        # fala 4.0.9/2: print przeniesiony do onDelivered echa (meta.contactName)
-        self.assertIn('printGame("Odrzucasz zaproszenie do tajemniczej rozmowy od " + meta.contactName)',
+        # Print po lokalnym wyslaniu odrzucenia, bez potwierdzenia odbiorcy.
+        self.assertIn('printGame("Odrzucasz zaproszenie do tajemniczej rozmowy od " + c.name)',
                       self.ts, "print po stronie odrzucajacego")
         self.assertIn('printGame(c.name + " odrzuca zaproszenie do tajemniczej rozmowy")',
                       self.ts, "print po stronie odrzuconego nadawcy")

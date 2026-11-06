@@ -3,9 +3,9 @@
  *
  * Bug report: wysylka oferty parowania bez celu na lokacji pisala
  * "Wyslano oferte parowania", mimo ze gra oddawala "Szepnij komu co?".
- * Fix: sukces dopiero na echo serwera (onDelivered), blad gry w trakcie
- * wysylki = rollback maszyny (clickPairFailed, symetria rxReject) + wpis
- * w historii + status z informacja o niedoreczeniu.
+ * Fix: sukces jest lokalnym wynikiem transportu, a rozpoznany blad gry
+ * w trakcie wysylki = rollback maszyny (clickPairFailed, symetria rxReject)
+ * + wpis w historii + status niewyslania; kontynuacja nie nadpisuje bledu.
  *
  * Hub (startPlayers) zawsze echoje szept nadawcy, wiec test wstrzykuje
  * linie "Szepnij komu co?" RECZNIE pomiedzy klik a pompe — symuluje
@@ -55,10 +55,10 @@ test.describe.serial('arkszept e2e: parowanie — blad wysylki bez celu na lokac
         await pumpAll(P.A);
         // status: jednoznaczna informacja o niedoreczeniu
         await expect(P.A.page.locator(`${POPUP} .arkszept-status`))
-            .toContainText('Oferta parowania nie dotarła do Czarek — spróbuj ponownie');
+            .toContainText('Nie wysłano oferty parowania do Czarek — spróbuj ponownie');
         // historia: wpis bledu, brak klamliwego sukcesu
         const hist = await popupHistoryText(P.A.page);
-        expect(hist).toContain('Oferta parowania nie dotarła do Czarek — spróbuj ponownie');
+        expect(hist).toContain('Nie wysłano oferty parowania do Czarek — spróbuj ponownie');
         expect(hist).not.toContain('Wysłano ofertę parowania dla Czarek');
         // stan wrocił do niesparowanego. Uwaga: wpis bledu jest juz w
         // historii, wiec NIE ma pustego CTA onboardingowego — jest baner
@@ -75,11 +75,10 @@ test.describe.serial('arkszept e2e: parowanie — blad wysylki bez celu na lokac
         await P.A.page.locator(`${POPUP} .arkszept-empty-cta, ${POPUP} .arkszept-banner button:has-text("Sparuj")`).first().click({timeout: 15000});
         await pumpAll(P.A);
         await expect(P.A.page.locator(`${POPUP} .arkszept-status`))
-            .toContainText('Wysłano ofertę parowania dla Czarek — dostarczono do serwera');
+            .toContainText('Wysłano ofertę parowania dla Czarek');
         expect(await popupHistoryText(P.A.page))
             .toContain('Wysłano ofertę parowania dla Czarek');
-        // i oczekuje na akceptacje (status neutralny z pierwszego kliku
-        // zostal nadpisany przez delivered — empty state zostaje zamkniety)
+        // I oczekuje na akceptację; lokalny wynik wysłania zostaje zapisany.
         await expect(P.A.page.locator(`${POPUP} .arkszept-empty`)).toHaveCount(0);
     });
 });

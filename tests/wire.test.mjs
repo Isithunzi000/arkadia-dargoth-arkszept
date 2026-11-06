@@ -147,46 +147,56 @@ test("pushCapped: cap historii odrzuca najstarsze", async () => {
     assert.equal(arr[arr.length - 1], 500);
 });
 
-// --- Fala 3: EchoTracker (delivered wiadomosci kontrolnych po echu serwera) ---
+// --- EchoTracker: techniczna korelacja echa bez wnioskow o odbiorze ---
+
+const ECHO_META = {
+    kind: "wipe", contactName: "Adam", payload: "123ABDABC.PAYLOAD",
+    recipient: "Adamowi", bearer: "szept",
+};
+const ECHO_EXPECTED = {
+    payload: ECHO_META.payload, recipient: ECHO_META.recipient, bearer: ECHO_META.bearer,
+};
 
 async function makeEchoTracker() {
     const { EchoTracker } = await import("../wire.js");
-    const calls = { delivered: [], timedOut: [] };
+    const calls = { matched: [], timedOut: [] };
     let timerId = 0;
     const timers = new Map();
     const t = new EchoTracker({
         timeoutMs: 5000,
         setTimeoutFn: (cb) => { timerId += 1; timers.set(timerId, cb); return timerId; },
         clearTimeoutFn: (id) => { timers.delete(id); },
-        onDelivered: (meta) => calls.delivered.push(meta),
+        onMatch: (meta) => calls.matched.push(meta),
         onTimeout: (meta) => calls.timedOut.push(meta),
     });
     return { t, calls, fireAll: () => { for (const cb of [...timers.values()]) cb(); timers.clear(); } };
 }
 
-test("EchoTracker: echo = delivered, powtorka nie strzela", async () => {
+test("EchoTracker: zgodne echo konsumuje jedna operacje, powtorka nie strzela", async () => {
     const { t, calls } = await makeEchoTracker();
-    t.register("ABC", { kind: "wipe", contactName: "Adam" });
+    const operationId = t.register("ABC", ECHO_META);
     assert.equal(t.has("ABC"), true);
-    assert.equal(t.matchEcho("ABC"), true);
-    assert.deepEqual(calls.delivered, [{ kind: "wipe", contactName: "Adam" }]);
-    assert.equal(t.matchEcho("ABC"), false, "drugi raz to juz obce echo");
+    assert.equal(t.matchEcho("ABC", ECHO_EXPECTED), true);
+    assert.equal(calls.matched.length, 1);
+    assert.equal(calls.matched[0].operationId, operationId);
+    assert.equal(calls.matched[0].kind, "wipe");
+    assert.equal(t.matchEcho("ABC", ECHO_EXPECTED), false, "drugi raz to juz obce echo");
     assert.equal(t.has("ABC"), false);
 });
 
 test("EchoTracker: obce echo niepasujace do rejestru", async () => {
     const { t, calls } = await makeEchoTracker();
-    assert.equal(t.matchEcho("ZZZ"), false);
-    assert.equal(calls.delivered.length, 0);
+    assert.equal(t.matchEcho("ZZZ", ECHO_EXPECTED), false);
+    assert.equal(calls.matched.length, 0);
 });
 
-test("EchoTracker: timeout = brak potwierdzenia; clear() gasi timery", async () => {
+test("EchoTracker: timeout tylko sprzata korelacje; clear() gasi timery", async () => {
     const { t, calls, fireAll } = await makeEchoTracker();
-    t.register("ABC", { kind: "wipe", contactName: "Adam" });
+    t.register("ABC", ECHO_META);
     fireAll();
     assert.equal(calls.timedOut.length, 1);
     assert.equal(t.has("ABC"), false);
-    t.register("DEF", { kind: "wipe", contactName: "Ewa" });
+    t.register("DEF", { ...ECHO_META, contactName: "Ewa" });
     t.clear();
     fireAll();
     assert.equal(calls.timedOut.length, 1, "po clear() zadnych nowych timeoutow");

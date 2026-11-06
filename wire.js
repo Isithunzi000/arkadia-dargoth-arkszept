@@ -246,82 +246,114 @@ export function pushCapped(arr, entry, cap, onEvict) {
 }
 
 /**
- * Sledzenie ech wiadomosci kontrolnych (WIPE). Echo serwera = komenda
- * przyjeta i przekazana ("delivered"); brak echa w timeoutMs = brak
- * potwierdzenia. Zadnych odpowiedzi do gry - to tylko lokalny status.
+ * Techniczna korelacja ech operacji. Wiele operacji moze miec ten sam msgId;
+ * dopasowanie wymaga pelnego payloadu, odbiorcy i nosnika oraz co najwyzej
+ * jednego aktualnego kandydata. Timeout wylacznie sprzata korelacje.
  */
 export class EchoTracker {
     /**
      * @param {{timeoutMs: number,
      *          setTimeoutFn: (cb: () => void, ms: number) => any,
      *          clearTimeoutFn: (id: any) => void,
-     *          onDelivered: (meta: any) => void,
-     *          onTimeout: (meta: any) => void}} opts
+     *          onMatch?: (meta: any) => void,
+     *          onTimeout?: (meta: any) => void}} opts
      */
     constructor(opts) {
         this.timeoutMs = opts.timeoutMs;
         this.setTimeoutFn = opts.setTimeoutFn;
         this.clearTimeoutFn = opts.clearTimeoutFn;
-        this.onDelivered = opts.onDelivered;
-        this.onTimeout = opts.onTimeout;
-        /** @type {Map<string, {meta: any, timer: any}>} */
+        this.onMatch = opts.onMatch || null;
+        this.onTimeout = opts.onTimeout || null;
+        /** @type {Map<string, Map<number, {meta: any, timer: any}>>} */
         this.pending = new Map();
+        this.nextOperationId = 1;
+    }
+
+    remove(id, operationId) {
+        const bucket = this.pending.get(id);
+        if (!bucket) return null;
+        const entry = bucket.get(operationId);
+        if (!entry) return null;
+        this.clearTimeoutFn(entry.timer);
+        bucket.delete(operationId);
+        if (bucket.size === 0) this.pending.delete(id);
+        return entry;
     }
 
     /**
      * @param {string} id msgId kontrolki
-     * @param {any} meta
+     * @param {any} meta pelny kontekst operacji
+     * @returns {number} identyfikator operacji do selektywnego discard
      */
     register(id, meta) {
-        const existing = this.pending.get(id);
-        if (existing) this.clearTimeoutFn(existing.timer);
+        const operationId = this.nextOperationId++;
+        const storedMeta = Object.assign({}, meta, { operationId });
+        let bucket = this.pending.get(id);
+        if (!bucket) {
+            bucket = new Map();
+            this.pending.set(id, bucket);
+        }
         const timer = this.setTimeoutFn(() => {
-            const p = this.pending.get(id);
-            if (!p) return;
-            this.pending.delete(id);
-            this.onTimeout(p.meta);
+            const entry = this.remove(id, operationId);
+            if (entry && this.onTimeout) this.onTimeout(entry.meta);
         }, this.timeoutMs);
-        this.pending.set(id, { meta, timer });
+        bucket.set(operationId, { meta: storedMeta, timer });
+        return operationId;
     }
 
     /**
-     * Echo linii o danym msgId. Pierwsze dopasowanie konsumuje wpis.
      * @param {string} id
-     * @returns {boolean} true gdy echo bylo nasze (kontrolne)
+     * @param {{payload: string, recipient: string, bearer: string}} expected
+     * @param {(meta: any) => boolean} [isCurrent] kontrola epoki/wlasciciela
+     * @returns {boolean} true tylko przy dokladnie jednym dopasowaniu
      */
-    matchEcho(id) {
-        const p = this.pending.get(id);
-        if (!p) return false;
-        this.clearTimeoutFn(p.timer);
-        this.pending.delete(id);
-        this.onDelivered(p.meta);
+    matchEcho(id, expected, isCurrent) {
+        const bucket = this.pending.get(id);
+        if (!bucket) return false;
+        const recipient = String(expected.recipient).trim().toLowerCase();
+        const hits = [];
+        for (const [operationId, entry] of bucket) {
+            const meta = entry.meta;
+            if (meta.payload !== expected.payload) continue;
+            if (String(meta.recipient).trim().toLowerCase() !== recipient) continue;
+            if (meta.bearer !== expected.bearer) continue;
+            if (isCurrent && !isCurrent(meta)) continue;
+            hits.push(operationId);
+        }
+        if (hits.length !== 1) return false;
+        const entry = this.remove(id, hits[0]);
+        if (!entry) return false;
+        if (this.onMatch) this.onMatch(entry.meta);
         return true;
     }
 
     /** @param {string} id @returns {boolean} */
     has(id) {
-        return this.pending.has(id);
+        const bucket = this.pending.get(id);
+        return !!bucket && bucket.size > 0;
     }
 
     /**
-     * Bezwarunkowe wyrejestrowanie (bez onTimeout) — gdy wysylka padla
-     * przed wyruszeniem na drut i echo juz nadejdzie. Uzywane tez przy
-     * odrzuceniu przez gre (handleSendError): ramki szyfrowane (DELETE,
-     * WIPE, UNPAIR, REACTION) maja unikalny msgId z licznika sesji;
-     * ramki pozasesyjne (PAIR_*, RESET_NOTIFY) staly "AAA".
+     * Selektywne wyrejestrowanie bez onTimeout. Bez identyfikatora wolno
+     * usunac tylko jednoznaczny wpis; grupa niejednoznaczna zostaje nietknieta.
      * @param {string} id
+     * @param {number} [operationId]
+     * @returns {boolean}
      */
-    discard(id) {
-        const p = this.pending.get(id);
-        if (!p) return;
-        this.clearTimeoutFn(p.timer);
-        this.pending.delete(id);
+    discard(id, operationId) {
+        const bucket = this.pending.get(id);
+        if (!bucket) return false;
+        if (operationId === undefined) {
+            if (bucket.size !== 1) return false;
+            operationId = bucket.keys().next().value;
+        }
+        return this.remove(id, operationId) !== null;
     }
 
     /** Gasi wszystkie timery (bez onTimeout). */
     clear() {
-        for (const p of this.pending.values()) {
-            this.clearTimeoutFn(p.timer);
+        for (const bucket of this.pending.values()) {
+            for (const entry of bucket.values()) this.clearTimeoutFn(entry.timer);
         }
         this.pending.clear();
     }

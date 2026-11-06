@@ -121,7 +121,7 @@ test.describe.serial('arkszept e2e: multicast (trzej gracze)', () => {
         await openConversation(P.A.page, 'Bartek');
     });
 
-    test('02 multicast 2 odbiorcow: jeden dymek u A, obaj dostaja, 2 ramki, status dostarczono', async () => {
+    test('02 multicast 2 odbiorcow: jeden dymek u A, obaj dostaja, 2 ramki, status wyslano', async () => {
         await pickRecipients(P.A.page, ['Bartek', 'Czeslaw']);
         await expect(P.A.page.locator(`${POPUP} .arkszept-do-btn`)).toContainText('Odbiorcy: Bartek, Czeslaw');
         const sent0 = await sentWhisperCount(P.A.page);
@@ -135,7 +135,7 @@ test.describe.serial('arkszept e2e: multicast (trzej gracze)', () => {
         // jeden dymek u A ze statusem zbiorczym
         const msg = P.A.page.locator(`${POPUP} .arkszept-msg`, {hasText: 'spotkanie o zmierzchu'}).first();
         await expect(msg, 'jeden dymek u nadawcy').toHaveCount(1);
-        await expect(msg.locator('.arkszept-mc-status')).toContainText('✓ dostarczono: Bartek, Czeslaw', {timeout: 15000});
+        await expect(msg.locator('.arkszept-mc-status')).toContainText('✓ wysłano: Bartek, Czeslaw', {timeout: 15000});
         // B2 (1e): strzalki OUT — multicast: wlasny dymek = "Ty" (bez "-> ja")
         await expect(msg.locator('.arkszept-msg-meta')).toContainText('Ty');
         await expect(msg.locator('.arkszept-msg-meta')).not.toContainText('-> ja');
@@ -154,21 +154,17 @@ test.describe.serial('arkszept e2e: multicast (trzej gracze)', () => {
         await expect(msg.locator('.arkszept-mc-row').first()).toContainText('✓');
     });
 
-    test('03 serializacja: noga 2 wylatuje dopiero po echcie nogi 1', async () => {
+    test('03 serializacja transportu: obie nogi wylatuja bez echa', async () => {
         await pickRecipients(P.A.page, ['Bartek', 'Czeslaw']);
         const szepnijCount = async () =>
             (await rawGameCommands(P.A.page)).filter((w) => /^szepnij/i.test(w)).length;
         const n0 = await szepnijCount();
         await sendText(P.A.page, 'kolejka szeregowa');
-        // bez pompy echo nie dochodzi: na drucie tylko noga 1
-        await expect.poll(szepnijCount, {timeout: 15000}).toBe(n0 + 1);
-        await P.A.page.waitForTimeout(500);
-        expect(await szepnijCount(), 'noga 2 czeka na echo - bez pompy nie wylatuje').toBe(n0 + 1);
-        // pompa: echo nogi 1 -> noga 2 wylatuje
-        await expect.poll(async () => {
-            await pumpAll(P.A, P.B, P.C);
-            return szepnijCount();
-        }, {timeout: 30000}).toBe(n0 + 2);
+        // Echo nie odblokowuje kolejki: druga noga rusza po zakończeniu
+        // lokalnego transportu pierwszej, nawet bez pompy.
+        await expect.poll(szepnijCount, {timeout: 15000}).toBe(n0 + 2);
+        const msg = P.A.page.locator(`${POPUP} .arkszept-msg`, {hasText: 'kolejka szeregowa'}).first();
+        await expect(msg.locator('.arkszept-mc-status')).toContainText('✓ wysłano: Bartek, Czeslaw');
     });
 
     test('04 blad gry przy nodze 2: fail z powodem u wlasciwego odbiorcy, noga 1 nietknieta', async () => {
@@ -177,26 +173,20 @@ test.describe.serial('arkszept e2e: multicast (trzej gracze)', () => {
             (await rawGameCommands(P.A.page)).filter((w) => /^szepnij/i.test(w)).length;
         const n0 = await szepnijCount();
         await sendText(P.A.page, 'nocna zmiana posterunku');
-        // noga 1 (Bartek): dostawa + echo. Pompujemy DO odczytu ramki nogi 1:
-        // jednorazowy pump() wysciga sie z async seal() (krypto webkita) i
-        // potrafi nie zobaczyc ramki w sent[] -> echo nigdy nie leci ->
-        // noga 1 "brak echa" po 5 s (flake, polowanie 2026-11-04).
-        // UWAGA: warunek > n0, NIE == n0+1 — na szybkich silnikach noga 2
-        // zdaza wyleciec przed odczytem i dalsze pompowanie dostarczaloby
-        // ja faktycznie (CI chromium 5/6, 2026-11-04). > n0 konczy pompe
-        // po pierwszym odczycie, zanim echo pusci noge 2.
+        // Pompujemy do odczytu co najmniej pierwszej ramki, a następnie
+        // czekamy na zakończenie lokalnego transportu obu nóg. Echo nie jest
+        // warunkiem drugiej wysyłki ani wyniku którejkolwiek nogi.
         await expect.poll(async () => {
             await P.A.pump();
             return szepnijCount();
-        }, {timeout: 15000, message: 'noga 1 na drucie (pompa do odczytu)'}).toBeGreaterThan(n0);
-        // noga 2 wylatuje po echcie - czekamy na ramke BEZ pompy (evaluate only)
+        }, {timeout: 15000, message: 'pierwsza noga na drucie'}).toBeGreaterThan(n0);
         await expect.poll(szepnijCount, {timeout: 15000}).toBe(n0 + 2);
         // gra odpowiada bledem w oknie nogi 2
         await pushText(P.A.page, 'Szepnij komu co?');
         const msg = P.A.page.locator(`${POPUP} .arkszept-msg`, {hasText: 'nocna zmiana posterunku'}).first();
         await expect(msg.locator('.arkszept-mc-status'))
             .toContainText('✗ Czeslaw', {timeout: 15000});
-        await expect(msg.locator('.arkszept-mc-status')).toContainText('✓ dostarczono: Bartek');
+        await expect(msg.locator('.arkszept-mc-status')).toContainText('✓ wysłano: Bartek');
         await msg.locator('.arkszept-mc-toggle').click();
         await expect(msg.locator('.arkszept-mc-row', {hasText: 'Czeslaw'}))
             .toContainText('zła forma albo offline');
@@ -208,21 +198,18 @@ test.describe.serial('arkszept e2e: multicast (trzej gracze)', () => {
         }, {timeout: 30000}).toBe(true);
     });
 
-    test('05 timeout echa nogi: obie nogi failed, kolejka odblokowana', async () => {
+    test('05 brak echa: obie nogi zostaja wyslano, kolejka odblokowana', async () => {
         await pickRecipients(P.A.page, ['Bartek', 'Czeslaw']);
         await sendText(P.A.page, 'cisza w eterze');
-        // zero pompy: echo nie przychodzi; noga 1 po ~5 s failed, potem noga 2
+        // Zero pompy: echo nie przychodzi, ale transport obu nóg się kończy.
         const msg = P.A.page.locator(`${POPUP} .arkszept-msg`, {hasText: 'cisza w eterze'}).first();
-        // lista failed jest joinowana ("✗ Bartek, Czeslaw") - rozwijamy
-        // i asertujemy wiersze per odbiorca
         await expect(msg.locator('.arkszept-mc-status'))
-            .toContainText('✗ Bartek', {timeout: 30000});
-        await msg.locator('.arkszept-mc-toggle').click();
-        await expect(msg.locator('.arkszept-mc-row', {hasText: 'Bartek'}))
-            .toContainText('✗ Bartek', {timeout: 30000});
-        await expect(msg.locator('.arkszept-mc-row', {hasText: 'Czeslaw'}))
-            .toContainText('✗ Czeslaw');
-        // i dalej da sie wysylac
+            .toContainText('✓ wysłano: Bartek, Czeslaw', {timeout: 15000});
+        await P.A.page.waitForTimeout(6000);
+        await expect(msg.locator('.arkszept-mc-status'))
+            .toContainText('✓ wysłano: Bartek, Czeslaw');
+        await expect(msg.locator('.arkszept-mc-status')).not.toContainText('✗');
+        // I dalej da się wysyłać.
         await sendText(P.A.page, 'kontrola po timeout');
         await expect.poll(async () => {
             await pumpAll(P.A, P.B, P.C);
@@ -264,7 +251,7 @@ test.describe.serial('arkszept e2e: multicast (trzej gracze)', () => {
             .toContainText('Pominięto: Czeslaw (niesparowany)', {timeout: 15000});
         const msg = P.A.page.locator(`${POPUP} .arkszept-msg`, {hasText: 'tylko dla sparowanych'}).first();
         await expect(msg.locator('.arkszept-mc-status'))
-            .toContainText('✓ dostarczono: Bartek', {timeout: 15000});
+            .toContainText('✓ wysłano: Bartek', {timeout: 15000});
         expect(await popupHistoryText(P.C.page)).not.toContain('tylko dla sparowanych');
         // re-pair A<->C na potrzeby kolejnych testow
         await pairWith(P, 'Czeslaw', 'C');
@@ -413,7 +400,7 @@ test.describe.serial('arkszept e2e: multicast (trzej gracze)', () => {
         }, {timeout: 45000}).toBe(true);
         const msg = P.A.page.locator(`${POPUP} .arkszept-msg`, {hasText: 'wiadomość głosowa'}).first();
         await expect(msg.locator('.arkszept-mc-status'))
-            .toContainText('✓ dostarczono: Bartek, Czeslaw', {timeout: 20000});
+            .toContainText('✓ wysłano: Bartek, Czeslaw', {timeout: 20000});
     });
 
     // fala C3: reakcje per noga multicastu — agregat u nadawcy
@@ -465,7 +452,7 @@ test.describe.serial('arkszept e2e: multicast (trzej gracze)', () => {
         await expect.poll(async () => {
             await pumpAll(P.A, P.B, P.C);
             return (await rowB.textContent()) ?? '';
-        }, {timeout: 30000}).toContain('usunięto u odbiorcy');
+        }, {timeout: 30000}).toContain('wysłano żądanie usunięcia');
         await expect(rowB.locator('.arkszept-mc-del')).toHaveCount(0);
         // u Bartka kopia zastąpiona notką; Czeslaw nietknięty
         await expect.poll(async () => {
@@ -513,17 +500,17 @@ test.describe.serial('arkszept e2e: multicast (trzej gracze)', () => {
         // gra odrzuca komendę usunięcia
         await pushText(P.A.page, 'Szepnij komu co?');
         await expect(P.A.page.locator(`${POPUP} .arkszept-status`))
-            .toContainText('Niedoręczono usunięcie do Bartek', {timeout: 15000});
+            .toContainText('Nie wysłano usunięcia do Bartek', {timeout: 15000});
         // dymek zostaje, × zostaje
         await expect(msg).toBeVisible();
         await expect(rowB.locator('.arkszept-mc-del')).toHaveCount(1);
         expect((await popupHistoryText(P.B.page)).includes('delikatna sprawa')).toBe(true);
-        // retry: echo dociera (pompujemy), noga oznaczona
+        // Retry: żądanie zostaje wysłane, a noga ma opis lokalnego wyniku.
         await rowB.locator('.arkszept-mc-del').click({timeout: 15000});
         await expect.poll(async () => {
             await pumpAll(P.A, P.B);
             return (await rowB.textContent()) ?? '';
-        }, {timeout: 30000}).toContain('usunięto u odbiorcy');
+        }, {timeout: 30000}).toContain('wysłano żądanie usunięcia');
         await expect.poll(async () => {
             await pumpAll(P.A, P.B);
             return (await popupHistoryText(P.B.page)).includes('Rozmówca usunął wiadomość');
@@ -532,9 +519,9 @@ test.describe.serial('arkszept e2e: multicast (trzej gracze)', () => {
         // tylko wiersz B oznaczony, × znika wylacznie na B
         await expect(msg).toBeVisible();
         const rowC = msg.locator('.arkszept-mc-row', {hasText: 'Czeslaw'});
-        await expect(rowB).toContainText('usunięto u odbiorcy');
+        await expect(rowB).toContainText('wysłano żądanie usunięcia');
         await expect(rowB.locator('.arkszept-mc-del')).toHaveCount(0);
-        await expect(rowC).not.toContainText('usunięto u odbiorcy');
+        await expect(rowC).not.toContainText('wysłano żądanie usunięcia');
         await expect(rowC.locator('.arkszept-mc-del')).toHaveCount(1);
     });
 });

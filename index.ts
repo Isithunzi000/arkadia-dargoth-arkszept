@@ -146,9 +146,9 @@ const ERR_WHISPER_RE = /^Szepnij komu co\?$/;
 
 type Direction = "in" | "out" | "info";
 type StatusKind = "error" | "success" | "info";
-// szept i telepatia sa sledzone identycznie: pending -> delivered (echo)
-// albo failed (timeout echa 5 s / kontekstowy blad gry w oknie 3 s)
-type SendStatus = "pending" | "delivered" | "failed";
+// Szept i telepatia: wynik lokalny po transporcie albo rozpoznanym błędzie;
+// echo służy tylko do notki i technicznej korelacji, timeout niczego nie cofa.
+type SendStatus = "pending" | "wyslano" | "wyslano-czesciowo" | "nie-wyslano";
 // nosnik wychodzacy per kontakt (chip); telepatia sesyjna (reload = szept)
 type Bearer = "szept" | "telepatia";
 // telepatia: twardy cap linii na jeden przekaz (decyzja ownera
@@ -209,7 +209,7 @@ type HistoryEntry = {
 };
 
 // U3 (UI-v3 pkt 6): jedna noga multicastu - wlasny tor pending -> echo,
-// niepowodzenie z powodem (offline / zla forma / brak echa)
+// niepowodzenie z powodem rozpoznanego bledu przygotowania lub gry
 type McLeg = { name: string; status: SendStatus; reason?: string; plain?: boolean; counter?: number; sessionFp?: string; deleted?: boolean; reactions?: { emoji: number; from: string }[] };
 
 type Contact = {
@@ -251,7 +251,6 @@ type PendingSend = {
     // aktywnej rozmowie nadawcy, nie u odbiorcy) + hak kolejki szeregowej
     mcLeg?: McLeg;
     viewName?: string;
-    onDone?: () => void;
 };
 
 // Rekord jednej linii szyfrogramu: nadawca z regexa gry + oryginalny tekst
@@ -659,141 +658,43 @@ function pendingKey(name: string, msgId: string): string {
 function ctlKey(id: string): string {
     return "ctl:" + id;
 }
-// echa ramek kontrolnych (PAIR_*, WIPE, UNPAIR, RESET_NOTIFY): echo serwera =
-// "dostarczone do serwera". Plugin nigdy nie odpowiada na odebrane ramki.
+// Korelacja wlasnych ech ramek kontrolnych. Nie reprezentuje odbioru przez
+// rozmowce i nie zmienia wyniku operacji; timeout jedynie usuwa wpis.
 const controlEcho = new EchoTracker({
     timeoutMs: SEND_ECHO_TIMEOUT_MS,
     setTimeoutFn: (cb: () => void, ms: number) => window.setTimeout(cb, ms),
     clearTimeoutFn: (id: number) => window.clearTimeout(id),
-    onDelivered: (meta: {
-        kind: string;
-        contactName?: string;
-        hostName?: string;
-        entry?: HistoryEntry;
-        leg?: McLeg;
-        announce?: boolean;
-        resolve?: (ok: boolean) => void;
-    } | null) => {
-        if (meta && meta.kind === "mc-del-leg") {
-            // C2: echo DELETE nogi = odbiorca dostat zadanie kasowania
-            const completed = mcDelLegDelivered(meta);
-            // fala B: sukces komunikujemy tylko przy domkniętym wpisie
-            // grupowym albo świadomym kasowaniu pojedynczej nogi
-            // (announce); sukces jednej nogi przy niedomkniętym wpisie
-            // nigdy nie zasłania błędu transportu innej nogi
-            if (completed || meta.announce) {
-                setStatus("Usunięto u " + (meta.contactName || "?") + " — dostarczono do serwera", "success");
-            }
-            if (meta.resolve) meta.resolve(true);
-        } else if (meta && meta.kind === "del") {
-            // fala D: echo DELETE 1:1 = dopiero teraz kasujemy lokalnie
-            const host = meta.contactName ? contacts.get(meta.contactName) : null;
-            if (host && meta.entry) removeEntry(host, meta.entry);
-            setStatus("Usunięto u rozmówcy — dostarczono do serwera", "success");
-            if (meta.resolve) meta.resolve(true);
-        } else if (meta && meta.kind === "wipe") {
-            setStatus("Wysłano żądanie wyczyszczenia — dostarczono do serwera", "success");
-        } else if (meta && meta.kind === "pair-offer") {
-            // fala 4.0.9/2: echo = dopiero teraz wiemy, ze oferta wyszla.
-            // Historia + printGame przeniesione z doPairClick — bezwarunkowy
-            // sukces po sendFrameLines klamal przy braku celu na lokacji.
-            const host = meta.contactName ? contacts.get(meta.contactName) : null;
-            if (host) {
-                appendHistory(host, {
-                    ts: Date.now(),
-                    dir: "info",
-                    kind: "info",
-                    text: "Wysłano ofertę parowania dla " + meta.contactName,
-                });
-                // B5: parowanie ma byc widoczne tez w oknie gry — zamkniety
-                // popup inaczej ukrywa caly flow (print trafia do logow)
-                printGame("Wysłano zaproszenie do tajemniczej rozmowy dla " + meta.contactName);
-                if (isWindowOpen() && ui && activeContactName === meta.contactName) renderHistory();
-            }
-            setStatus("Wysłano ofertę parowania dla " + (meta.contactName || "?") + " — dostarczono do serwera", "success");
-        } else if (meta && meta.kind === "pair-accept") {
-            // 1e: wersja z imieniem (jak wpis w historii) — wpis przeniesiony
-            // z doAcceptClick: sukces dopiero na echo, nie optymistycznie
-            const host = meta.contactName ? contacts.get(meta.contactName) : null;
-            if (host) {
-                appendHistory(host, {
-                    ts: Date.now(),
-                    dir: "info",
-                    kind: "success",
-                    text: "Sparowano z " + meta.contactName + " — porównaj kod bezpieczeństwa",
-                });
-                if (isWindowOpen() && ui && activeContactName === meta.contactName) renderHistory();
-            }
-            setStatus("Sparowano z " + (meta.contactName || "?") + " — porównaj kod bezpieczeństwa", "success");
-        } else if (meta && meta.kind === "pair-reject") {
-            // fala 4.0.9/2: widocznosc po stronie odrzucajacego dopiero na
-            // echo (symetria z pair-offer) — printGame przeniesiony z doRejectClick
-            const host = meta.contactName ? contacts.get(meta.contactName) : null;
-            if (host) {
-                appendHistory(host, {
-                    ts: Date.now(),
-                    dir: "info",
-                    kind: "info",
-                    text: "Odrzucono ofertę parowania od " + meta.contactName,
-                });
-                printGame("Odrzucasz zaproszenie do tajemniczej rozmowy od " + meta.contactName);
-                if (isWindowOpen() && ui && activeContactName === meta.contactName) renderHistory();
-            }
-            setStatus("Odrzucono ofertę parowania od " + (meta.contactName || "?") + " — dostarczono do serwera", "info");
-        } else {
-            setStatus("Żądanie dostarczone do serwera", "success");
-        }
-    },
-    onTimeout: (meta: {
-        kind: string;
-        contactName?: string;
-        resolve?: (ok: boolean) => void;
-    } | null) => {
-        if (meta && meta.kind === "mc-del-leg") {
-            // C2: brak echa DELETE nogi — noga nietknieta, status + retry
-            setStatus("Niedoręczono usunięcie do " + (meta.contactName || "?"), "error");
-            if (meta.resolve) meta.resolve(false);
-        } else if (meta && meta.kind === "del") {
-            // fala D: brak echa DELETE 1:1 — wpis zostaje, status + retry
-            setStatus("Niedoręczono usunięcie do " + (meta.contactName || "?") + " (brak potwierdzenia z serwera)", "error");
-            if (meta.resolve) meta.resolve(false);
-        } else if (meta && meta.kind === "wipe") {
-            setStatus("Wysłano żądanie wyczyszczenia (brak potwierdzenia z serwera)", "info");
-        } else if (meta && meta.kind === "pair-offer") {
-            // fala 4.0.9/2: brak echa — oferta moze dojsc, wiec maszyna
-            // zostaje w "oczekuje"; wpis w historii + status z imieniem
-            const host = meta.contactName ? contacts.get(meta.contactName) : null;
-            if (host) {
-                appendHistory(host, {
-                    ts: Date.now(),
-                    dir: "info",
-                    kind: "error",
-                    text: "Oferta parowania nie dotarła do " + meta.contactName + " — spróbuj ponownie",
-                });
-                if (isWindowOpen() && ui && activeContactName === meta.contactName) renderHistory();
-            }
-            setStatus("Wysłano ofertę parowania dla " + (meta.contactName || "?") + " (brak potwierdzenia z serwera)", "info");
-        } else if (meta && meta.kind === "pair-accept") {
-            // maszyna juz zrobila lokalny rekey — bez rollbacku (desync);
-            // wpis kaze ponowic "Sparuj"
-            const host = meta.contactName ? contacts.get(meta.contactName) : null;
-            if (host) {
-                appendHistory(host, {
-                    ts: Date.now(),
-                    dir: "info",
-                    kind: "error",
-                    text: "Akceptacja parowania nie dotarła do " + meta.contactName + " — spróbuj ponownie (Sparuj)",
-                });
-                if (isWindowOpen() && ui && activeContactName === meta.contactName) renderHistory();
-            }
-            setStatus("Sparowano z " + (meta.contactName || "?") + " — porównaj kod bezpieczeństwa (brak potwierdzenia z serwera)", "info");
-        } else if (meta && meta.kind === "pair-reject") {
-            setStatus("Odrzucono ofertę parowania od " + (meta.contactName || "?") + " (brak potwierdzenia z serwera)", "info");
-        } else {
-            setStatus("Żądanie wysłane (brak potwierdzenia z serwera)", "info");
-        }
-    },
 });
+
+type ControlEchoMeta = {
+    kind: SendCtrl | "mc-del-leg";
+    contactName: string;
+    hostName?: string;
+    entry?: HistoryEntry;
+    leg?: McLeg;
+    announce?: boolean;
+};
+
+function registerControlEcho(
+    c: Contact,
+    frame: Uint8Array,
+    msgId: string,
+    meta: ControlEchoMeta,
+    forceBearer?: Bearer
+): number {
+    const lines = armorPayload(frame, msgId);
+    if (lines.length !== 1) throw new Error("ramka kontrolna musi miec jedna linie");
+    const bearer = forceBearer || bearerOf(c);
+    return controlEcho.register(ctlKey(msgId), {
+        ...meta,
+        payload: lines[0].toUpperCase(),
+        recipient: bearer === "telepatia" ? c.genitive : c.dative,
+        bearer: bearer,
+        epoch: c.machine.session.epoch,
+        characterGeneration: c.characterGeneration,
+    });
+}
+
 // echa fragmentow jednej wiadomosci: notka "Szepczesz do X..." tylko za
 // pierwszym echem, pozostale echa tego msgId znikaja cicho (RAM-only, TTL)
 const noticedEchoes = new TtlSet({
@@ -819,19 +720,16 @@ let lastSentAt = -1e15;
 // wipe, unpair, pair) NIE mogą paść na ostatnią wysyłkę tekstu. entry tylko
 // dla ścieżek, które go używają (tekst, del 1:1, mc-del-leg).
 type SendCtrl = "del" | "del-leg" | "wipe" | "unpair" | "pair-offer" | "pair-accept" | "pair-reject" | "reset" | "react";
-let lastSentRef: {
+type SendOperationRef = {
     contactName: string;
     entry?: HistoryEntry;
     mcLeg?: McLeg;
     ctrl?: SendCtrl;
     msgId?: string;
-    resolve?: (ok: boolean) => void;
-} | null = null;
-// fala 4.0.9/2: flaga ustawiana przez handleSendError przy bledzie gry
-// ("Szepnij komu co?") na wysylce ramki PAIR_* — wywolanie asynchroniczne
-// doPairClick/doAcceptClick/doRejectClick po await sendFrameLines MUSI
-// sprawdzic ten flag, zebym nie nadpisal statusu bledu optymistycznym sukcesem
-let pairCtrlSendFailed = false;
+    controlOperationId?: number;
+    failed?: boolean;
+};
+let lastSentRef: SendOperationRef | null = null;
 
 // ---------------------------------------------------------------------------
 // Small utilities
@@ -1679,15 +1577,15 @@ function handleIncomingTeleLocal(line: AnsiAwareBuffer, matches: RegExpMatchArra
 
 // Kontekstowe bledy wysylki: linie gry nie podaja adresata, wiec
 // dopasowanie wylacznie w oknie SEND_ERROR_WINDOW_MS po wlasnej wysylce
-// tekstu. Wpis od razu "niedostarczono" (bez czekania na timeout echa),
-// linia znika z ekranu; poza oknem - zero reakcji. Komunikat zalezy od
+// tekstu. Wpis od razu ma wynik "wyslano"; rozpoznany blad zmienia go na
+// "nie-wyslano", linia znika z ekranu, a poza oknem nie ma reakcji. Komunikat zalezy od
 // wzorca: generyczny (zla forma/skladnia), offline (telepatia) i
 // niedostepna telepatia.
 type SendErrorKind = "generic" | "offline" | "inactive";
 const SEND_ERROR_MSGS: Record<SendErrorKind, string> = {
-    generic: "Niedoręczono — sprawdź formy kontaktu (menu ⋮ → Edytuj kontakt) i czy rozmówca jest w grze",
-    offline: "Niedoręczono — rozmówca niedostępny (offline?)",
-    inactive: "Niedoręczono — telepatia nie działa (przełącz nośnik na szept)",
+    generic: "Nie wysłano — sprawdź formy kontaktu (menu ⋮ → Edytuj kontakt) i czy rozmówca jest w grze",
+    offline: "Nie wysłano — rozmówca niedostępny (offline?)",
+    inactive: "Nie wysłano — telepatia nie działa (przełącz nośnik na szept)",
 };
 // U3: krotkie powody do wiersza statusu dymka multicast (per odbiorca)
 const MC_ERROR_REASONS: Record<SendErrorKind, string> = {
@@ -1698,44 +1596,47 @@ const MC_ERROR_REASONS: Record<SendErrorKind, string> = {
 // fala D: statusy bledu gry per akcja kontrolna (ctrl w lastSentRef) —
 // atrybucja nigdy nie spada na ostatnia wysylke tekstu
 const CTRL_ERROR_MSGS: Record<string, string> = {
-    "del": "Niedoręczono usunięcie do ",
-    "wipe": "Niedoręczono wyczyszczenie do ",
-    "unpair": "Niedoręczono usunięcie parowania do ",
+    "del": "Nie wysłano usunięcia do ",
+    "wipe": "Nie wysłano wyczyszczenia do ",
+    "unpair": "Nie wysłano usunięcia parowania do ",
     // fala 4.0.9/2: pair-offer/pair-accept maja dedykowane galezie wyzej
     // (rollback maszyny + wpis w historii) — tu zostaje tylko pair-reject
-    "pair-reject": "Niedoręczono odrzucenie parowania do ",
-    "reset": "Niedoręczono żądanie naprawy do ",
-    "react": "Niedoręczono reakcję do ",
+    "pair-reject": "Nie wysłano odrzucenia parowania do ",
+    "reset": "Nie wysłano żądania naprawy do ",
+    "react": "Nie wysłano reakcji do ",
 };
 
 function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind): AnsiAwareBuffer | null {
     try {
         if (!apiRef) return line;
         if (!lastSentRef || Date.now() - lastSentAt > SEND_ERROR_WINDOW_MS) return line;
-        const contactName = lastSentRef.contactName;
-        const entry = lastSentRef.entry;
-        const mcLeg = lastSentRef.mcLeg;
-        const ctrl = lastSentRef.ctrl;
-        const msgId = lastSentRef.msgId;
-        const resolve = lastSentRef.resolve;
+        const operation = lastSentRef;
+        const contactName = operation.contactName;
+        const entry = operation.entry;
+        const mcLeg = operation.mcLeg;
+        const ctrl = operation.ctrl;
+        const msgId = operation.msgId;
+        const controlOperationId = operation.controlOperationId;
+        // Blad nalezy do tej konkretnej operacji. Kontynuacja po await
+        // sprawdza operation.failed i nie moze nadpisac go sukcesem.
+        operation.failed = true;
         lastSentRef = null; // jednorazowe: kolejny blad w oknie = kolejna wysylka
         if (ctrl === "del-leg") {
             // C2: blad gry przy DELETE per noga — NIE ruszamy statusu
-            // nogi wysylki (noga zostaje delivered), tylko dedykowany
+            // nogi wysylki (noga zostaje wyslano), tylko dedykowany
             // status; × zostaje do retry
             // fala discard: serwer ramki nie przyjal — echo nie nadejdzie,
             // wiec oczekiwanie kasujemy od razu (symetria pair-offer/accept)
-            controlEcho.discard(ctlKey(msgId || "AAA"));
-            setStatus("Niedoręczono usunięcie do " + contactName, "error");
-            if (resolve) resolve(false);
+            controlEcho.discard(ctlKey(msgId || "AAA"), controlOperationId);
+            setStatus("Nie wysłano usunięcia do " + contactName, "error");
             if (isWindowOpen() && ui && activeContactName !== null) renderHistory();
             return null;
         }
         // fala 4.0.9/2: blad gry przy wysylce oferty ("Szepnij komu co?" =
         // brak celu na lokacji). Rollback maszyny (symetria rxReject) — inaczej
         // kontakt wisialby w "oczekuje" po ofercie, ktora w ogole nie wyszla.
-        // Echo "AAA" wyrejestrowane — serwer ramki nie przyjal, timeout echa
-        // nie wolno nadpisac statusu bledu. Flaga pilnuje doPairClick po await.
+        // Korelację echa usuwamy selektywnie. Referencja operacji pilnuje,
+        // aby kontynuacja doPairClick po await nie nadpisała błędu sukcesem.
         if (ctrl === "pair-offer") {
             const c = contacts.get(contactName);
             if (c) {
@@ -1744,12 +1645,11 @@ function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind): AnsiAwa
                     ts: Date.now(),
                     dir: "info",
                     kind: "error",
-                    text: "Oferta parowania nie dotarła do " + contactName + " — spróbuj ponownie",
+                    text: "Nie wysłano oferty parowania do " + contactName + " — spróbuj ponownie",
                 });
             }
-            controlEcho.discard(ctlKey("AAA"));
-            pairCtrlSendFailed = true;
-            setStatus("Oferta parowania nie dotarła do " + contactName + " — spróbuj ponownie", "error");
+            controlEcho.discard(ctlKey("AAA"), controlOperationId);
+            setStatus("Nie wysłano oferty parowania do " + contactName + " — spróbuj ponownie", "error");
             if (isWindowOpen() && ui && activeContactName !== null) {
                 renderPairZone();
                 renderHistory();
@@ -1766,12 +1666,11 @@ function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind): AnsiAwa
                     ts: Date.now(),
                     dir: "info",
                     kind: "error",
-                    text: "Akceptacja parowania nie dotarła do " + contactName + " — spróbuj ponownie (Sparuj)",
+                    text: "Nie wysłano akceptacji parowania do " + contactName + " — spróbuj ponownie (Sparuj)",
                 });
             }
-            controlEcho.discard(ctlKey("AAA"));
-            pairCtrlSendFailed = true;
-            setStatus("Akceptacja parowania nie dotarła do " + contactName + " — spróbuj ponownie (Sparuj)", "error");
+            controlEcho.discard(ctlKey("AAA"), controlOperationId);
+            setStatus("Nie wysłano akceptacji parowania do " + contactName + " — spróbuj ponownie (Sparuj)", "error");
             if (isWindowOpen() && ui && activeContactName !== null) {
                 renderPairZone();
                 renderHistory();
@@ -1786,12 +1685,8 @@ function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind): AnsiAwa
             // kasujemy oczekiwanie od razu. Klucz "AAA" dla ramek
             // pozasesyjnych (pair-reject/reset), msgId dla szyfrowanych
             // (wipe/unpair/react — unikalny z licznika sesji).
-            controlEcho.discard(ctlKey(msgId || "AAA"));
+            controlEcho.discard(ctlKey(msgId || "AAA"), controlOperationId);
             setStatus(CTRL_ERROR_MSGS[ctrl] + contactName, "error");
-            // fala 4.0.9/2: dotyczy tu juz tylko pair-reject — doRejectClick
-            // po await musi wiedziec, zeby nie nadpisac statusu neutralnym
-            if (ctrl.indexOf("pair-") === 0) pairCtrlSendFailed = true;
-            if (resolve) resolve(false);
             if (isWindowOpen() && ui && activeContactName !== null) renderHistory();
             return null;
         }
@@ -1799,14 +1694,14 @@ function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind): AnsiAwa
         if (mcLeg && entry) {
             // U3: blad dotyczy biezacej nogi (kolejka szeregowa = jedna noga
             // w locie); powod w wierszu statusu dymka, bez wpisu w historii
-            mcLeg.status = "failed";
+            mcLeg.status = "nie-wyslano";
             mcLeg.reason = MC_ERROR_REASONS[errKind];
             mcAggregate(entry);
         } else if (mcLeg) {
-            mcLeg.status = "failed";
+            mcLeg.status = "nie-wyslano";
             mcLeg.reason = MC_ERROR_REASONS[errKind];
         } else if (entry) {
-            entry.status = "failed";
+            entry.status = "nie-wyslano";
         }
         // zgas timeout echa, jesli wpis byl sledzony
         for (const [id, p] of pendingSends) {
@@ -1814,7 +1709,6 @@ function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind): AnsiAwa
                 window.clearTimeout(p.timer);
                 pendingSends.delete(id);
                 if (p.viewName) viewName = p.viewName;
-                if (p.onDone) p.onDone(); // kolejka szeregowa U3 idzie dalej
             }
         }
         const msg = SEND_ERROR_MSGS[errKind];
@@ -1833,9 +1727,11 @@ function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind): AnsiAwa
 
 
 
-function noteSent(contactName: string, entry: HistoryEntry, mcLeg?: McLeg): void {
+function noteSent(contactName: string, entry: HistoryEntry, mcLeg?: McLeg): SendOperationRef {
+    const operation: SendOperationRef = { contactName: contactName, entry: entry, mcLeg: mcLeg };
     lastSentAt = Date.now();
-    lastSentRef = { contactName: contactName, entry: entry, mcLeg: mcLeg };
+    lastSentRef = operation;
+    return operation;
 }
 
 // bearer: "szept" (echo "Szepczesz do X:") albo "telepatia" (echo
@@ -1852,12 +1748,18 @@ function handleEcho(line: AnsiAwareBuffer, matches: RegExpMatchArray, bearer: Be
         if (tUpper.length >= 9) {
             const msgId = tUpper.slice(6, 9);
             const echoTarget = matches && matches[1] ? matches[1] : "";
-            // echo ramki kontrolnej (PAIR_*, WIPE, UNPAIR, RESET_NOTIFY):
-            // serwer przyjal - status delivered, linia znika (D1: maskowane)
-            if (controlEcho.matchEcho(ctlKey(msgId))) {
-                noticedEchoes.add(msgId);
-                return null;
-            }
+            // Techniczne echo kontrolne: pelny payload, odbiorca, nosnik oraz
+            // nadal aktualna epoka i postac. Niejednoznacznosc niczego nie konsumuje.
+            const controlMatched = controlEcho.matchEcho(ctlKey(msgId), {
+                payload: tUpper,
+                recipient: trimEdges(echoTarget),
+                bearer: bearer,
+            }, (meta) => {
+                const host = contacts.get(meta.contactName);
+                return !!host && host.characterGeneration === meta.characterGeneration &&
+                    host.machine.session.epoch === meta.epoch;
+            });
+            if (controlMatched) return null;
             // A1: kontrolka PRZED pendingSends i klucz per kontakt - zderzenie
             // "ctl:AAA" z "Ktos:AAA" obsluguje matchEcho, zderzenie dwoch
             // rozmow na tym samym msgId obsluguje resolvePendingKey
@@ -1866,14 +1768,8 @@ function handleEcho(line: AnsiAwareBuffer, matches: RegExpMatchArray, bearer: Be
             if (pending && pKey) {
                 window.clearTimeout(pending.timer);
                 pendingSends.delete(pKey);
-                // U3: noga multicastu rozstrzyga sie per odbiorca, agregat
-                // na wpisie; 1:1 bez zmian
-                if (pending.mcLeg) {
-                    pending.mcLeg.status = "delivered";
-                    mcAggregate(pending.entry);
-                } else {
-                    pending.entry.status = "delivered";
-                }
+                // Wynik zostal ustalony po transporcie. Echo wylacznie zamyka
+                // korelacje i steruje jedna notka; nie jest statusem odbiorcy.
                 if (
                     isWindowOpen() &&
                     (activeContactName === pending.contactName || activeContactName === pending.viewName)
@@ -1884,7 +1780,6 @@ function handleEcho(line: AnsiAwareBuffer, matches: RegExpMatchArray, bearer: Be
                 noticedEchoes.add(msgId);
                 const echoTarget = trimEdges(matches && matches[1] ? matches[1] : "");
                 printGame(bearer === "telepatia" ? noticeTelepathyEcho(echoTarget) : noticeEcho(echoTarget));
-                if (pending.onDone) pending.onDone(); // kolejka szeregowa U3
                 return null;
             }
             if (noticedEchoes.has(msgId)) return null;
@@ -3353,10 +3248,10 @@ function renderHistory(): void {
                     dir.textContent = "Ty";
                     meta.appendChild(dir);
                 }
-                if (e.status === "failed") {
+                if (e.status === "nie-wyslano") {
                     const mark = document.createElement("span");
                     mark.className = "arkszept-msg-mark arkszept-c-error";
-                    mark.textContent = "(niedostarczono)";
+                    mark.textContent = "(nie wysłano)";
                     meta.appendChild(mark);
                 }
 
@@ -3466,15 +3361,15 @@ function renderHistory(): void {
                 // zdalne kasowanie: tylko wpis biezacej epoki sesji, aktywna
                 // sesja i wlaczone szyfrowanie (U7a: DELETE = ramka
                 // szyfrowana); lokalne "Usun u siebie" bez zmian.
-                // Multicast (C2): DELETE szeregowo per dostarczona noga
-                // (counter per noga z C1), wpis znika lokalnie dopiero gdy
-                // wszystkie nogi oznaczono jako usuniete
+                // Multicast (C2): DELETE szeregowo dla każdej wysłanej nogi
+                // (counter per noga z C1); wpis znika lokalnie po wysłaniu
+                // żądań dla wszystkich wysłanych nóg.
                 if (e.recipients) {
                     if (c.machine.session.active && c.encryptOut) {
                         const delAll = makeButton(
                             "popup-btn popup-btn--control popup-btn--sm popup-btn--ghost popup-btn--danger arkszept-del-all",
                             "Usuń u wszystkich odbiorców",
-                            "Usuwa wiadomość u Ciebie i u wszystkich odbiorców"
+                            "Wysyła żądanie usunięcia do wszystkich odbiorców i usuwa wpis lokalnie"
                         );
                         delAll.addEventListener("click", () => {
                             delConfirmEntry = null;
@@ -3532,7 +3427,7 @@ function renderHistory(): void {
 }
 
 // U3 (UI-v3 pkt 6): wiersz statusu dymka multicast - zwiniety:
-// "✓ dostarczono: A, B · ⏳ C · ✗ D [rozwiń]", rozwiniecie = lista per
+// "✓ wysłano: A, B · ⏳ C · ✗ D [rozwiń]", rozwiniecie = lista per
 // odbiorca z powodem niepowodzenia
 function buildMcStatus(host: Contact, e: HistoryEntry): HTMLElement {
     const legs = e.recipients || [];
@@ -3540,12 +3435,12 @@ function buildMcStatus(host: Contact, e: HistoryEntry): HTMLElement {
     const head = document.createElement("div");
     head.className = "arkszept-mc-status";
     const parts: string[] = [];
-    const delivered = legs.filter((l) => l.status === "delivered").map((l) => l.name);
+    const sent = legs.filter((l) => l.status === "wyslano").map((l) => l.name);
     const pending = legs.filter((l) => l.status === "pending").map((l) => l.name);
-    const failedL = legs.filter((l) => l.status === "failed");
-    if (delivered.length) parts.push("✓ dostarczono: " + delivered.join(", "));
+    const unsent = legs.filter((l) => l.status === "nie-wyslano");
+    if (sent.length) parts.push("✓ wysłano: " + sent.join(", "));
     if (pending.length) parts.push("⏳ " + pending.join(", "));
-    if (failedL.length) parts.push("✗ " + failedL.map((l) => l.name).join(", "));
+    if (unsent.length) parts.push("✗ " + unsent.map((l) => l.name).join(", "));
     const sum = document.createElement("span");
     sum.textContent = parts.join("  ·  ");
     head.appendChild(sum);
@@ -3565,14 +3460,14 @@ function buildMcStatus(host: Contact, e: HistoryEntry): HTMLElement {
         for (const l of legs) {
             const row = document.createElement("div");
             row.className = "arkszept-mc-row";
-            const icon = l.status === "delivered" ? "✓" : l.status === "pending" ? "⏳" : "✗";
+            const icon = l.status === "wyslano" ? "✓" : l.status === "pending" ? "⏳" : "✗";
             row.textContent =
                 icon + " " + l.name + (l.plain ? " (jawnie)" : "") +
-                (l.deleted ? " — usunięto u odbiorcy" : l.reason ? " — " + l.reason : "");
-            // C2: zdalne kasowanie per noga (tylko dostarczona, nieusunięta);
-            // DELETE leci na counter nogi (C1)
-            if (l.status === "delivered" && !l.deleted) {
-                const del = makeButton("arkszept-mc-del", "×", "Usuń u odbiorcy");
+                (l.deleted ? " — wysłano żądanie usunięcia" : l.reason ? " — " + l.reason : "");
+            // C2: żądanie usunięcia per wysłana noga bez wcześniejszego
+            // żądania; DELETE leci na counter nogi (C1).
+            if (l.status === "wyslano" && !l.deleted) {
+                const del = makeButton("arkszept-mc-del", "×", "Wyślij żądanie usunięcia");
                 del.addEventListener("click", (ev) => {
                     ev.stopPropagation();
                     void mcDeleteLeg(host, e, l);
@@ -4399,25 +4294,29 @@ async function doPairClick(): Promise<void> {
             setStatus(MSG_KEYGEN_FAIL, "error");
             return;
         }
-        controlEcho.register(ctlKey("AAA"), { kind: "pair-offer", contactName: c.name });
+        const controlOperationId = registerControlEcho(
+            c, frame, "AAA", { kind: "pair-offer", contactName: c.name }, "szept"
+        );
         lastSentAt = Date.now();
-        lastSentRef = { contactName: c.name, ctrl: "pair-offer" };
+        const sentRef: SendOperationRef = { contactName: c.name, ctrl: "pair-offer", controlOperationId: controlOperationId };
+        lastSentRef = sentRef;
         const r = await sendFrameLines(c, frame, "AAA", "szept");
-        // fala 4.0.9/2: blad gry mogl przyjsc W trakcie await — handleSendError
-        // zrobil rollback maszyny, wpis w historii i status; tu tylko konczymy
-        if (pairCtrlSendFailed) {
-            pairCtrlSendFailed = false;
-            return;
-        }
+        // Rozpoznany blad tej operacji juz wykonal rollback i ustawil wynik.
+        if (sentRef.failed) return;
         if (!r.ok) {
+            controlEcho.discard(ctlKey("AAA"), controlOperationId);
             setStatus("Nie wysłano: " + humanizeSealReason(r.reason), "error");
             return;
         }
-        // deterministyczne potwierdzenie: sukces (historia + printGame)
-        // dopiero w onDelivered echa — tu tylko status neutralny; w przypadku
-        // braku celu na lokacji gra oddaje "Szepnij komu co?" w trakcie
-        // sendFrameLines i zaden sukces nie moze zostac nadpisany
-        setStatus("Wysyłanie oferty parowania…", "info");
+        appendHistory(c, {
+            ts: Date.now(),
+            dir: "info",
+            kind: "info",
+            text: "Wysłano ofertę parowania dla " + c.name,
+        });
+        printGame("Wysłano zaproszenie do tajemniczej rozmowy dla " + c.name);
+        setStatus("Wysłano ofertę parowania dla " + c.name, "success");
+        renderHistory();
         renderPairZone();
     } finally {
         setBusy(false);
@@ -4448,24 +4347,28 @@ async function doAcceptClick(): Promise<void> {
             setStatus("Nie wysłano: " + humanizeSealReason(r.reason), "error");
             return;
         }
-        controlEcho.register(ctlKey("AAA"), { kind: "pair-accept", contactName: c.name });
+        const controlOperationId = registerControlEcho(
+            c, r.frame, "AAA", { kind: "pair-accept", contactName: c.name }, "szept"
+        );
         lastSentAt = Date.now();
-        lastSentRef = { contactName: c.name, ctrl: "pair-accept" };
+        const sentRef: SendOperationRef = { contactName: c.name, ctrl: "pair-accept", controlOperationId: controlOperationId };
+        lastSentRef = sentRef;
         const sent = await sendFrameLines(c, r.frame, "AAA", "szept");
-        // fala 4.0.9/2: symetrycznie z doPairClick — blad gry w trakcie await
-        if (pairCtrlSendFailed) {
-            pairCtrlSendFailed = false;
-            return;
-        }
+        if (sentRef.failed) return;
         if (!sent.ok) {
+            controlEcho.discard(ctlKey("AAA"), controlOperationId);
             setStatus("Nie wysłano: " + humanizeSealReason(sent.reason), "error");
             return;
         }
         c.desync = false; // akceptacja = nowa sesja, desync przestaje obowiazywac
-        // sukces (historia "Sparowano z X") dopiero w onDelivered echa —
-        // tu status neutralny; bez celu na lokacji gra oddaje blad w trakcie
-        // sendFrameLines i handleSendError ustawia wlasny status + wpis
-        setStatus("Wysyłanie akceptacji parowania…", "info");
+        appendHistory(c, {
+            ts: Date.now(),
+            dir: "info",
+            kind: "success",
+            text: "Sparowano z " + c.name + " — porównaj kod bezpieczeństwa",
+        });
+        setStatus("Sparowano z " + c.name + " — porównaj kod bezpieczeństwa", "success");
+        renderHistory();
         renderPairZone();
     } finally {
         setBusy(false);
@@ -4485,22 +4388,30 @@ async function doRejectClick(): Promise<void> {
     try {
         m.clearIncomingOffer();
         refreshPairUi(c); // baner znika od razu — nie czeka na echo odrzucenia
-        controlEcho.register(ctlKey("AAA"), { kind: "pair-reject", contactName: c.name });
+        const frame = buildPairRejectFrame();
+        const controlOperationId = registerControlEcho(
+            c, frame, "AAA", { kind: "pair-reject", contactName: c.name }, "szept"
+        );
         lastSentAt = Date.now();
-        lastSentRef = { contactName: c.name, ctrl: "pair-reject" };
-        const sent = await sendFrameLines(c, buildPairRejectFrame(), "AAA", "szept");
-        // fala 4.0.9/2: symetrycznie z doPairClick — blad gry w trakcie await
-        // (status "Niedoręczono odrzucenie parowania do X" z tabeli)
-        if (pairCtrlSendFailed) {
-            pairCtrlSendFailed = false;
-            return;
-        }
+        const sentRef: SendOperationRef = { contactName: c.name, ctrl: "pair-reject", controlOperationId: controlOperationId };
+        lastSentRef = sentRef;
+        const sent = await sendFrameLines(c, frame, "AAA", "szept");
+        // Rozpoznany blad juz ustawil wynik tej operacji.
+        if (sentRef.failed) return;
         if (!sent.ok) {
+            controlEcho.discard(ctlKey("AAA"), controlOperationId);
             setStatus("Nie wysłano: " + humanizeSealReason(sent.reason), "error");
             return;
         }
-        // widocznosc w oknie gry + wpis w historii dopiero w onDelivered echa
-        setStatus("Wysyłanie odrzucenia oferty…", "info");
+        appendHistory(c, {
+            ts: Date.now(),
+            dir: "info",
+            kind: "info",
+            text: "Odrzucono ofertę parowania od " + c.name,
+        });
+        printGame("Odrzucasz zaproszenie do tajemniczej rozmowy od " + c.name);
+        setStatus("Odrzucono ofertę parowania od " + c.name, "info");
+        renderHistory();
     } finally {
         setBusy(false);
     }
@@ -4518,11 +4429,14 @@ async function doUnpairClick(): Promise<void> {
         const { frame } = await c.machine.clickUnpair();
         if (frame) {
             const msgId = msgIdOfMsgFrame(frame);
-            controlEcho.register(ctlKey(msgId), { kind: "unpair", contactName: c.name });
+            const controlOperationId = registerControlEcho(c, frame, msgId, { kind: "unpair", contactName: c.name });
             lastSentAt = Date.now();
-            lastSentRef = { contactName: c.name, ctrl: "unpair", msgId: msgId };
+            const sentRef: SendOperationRef = { contactName: c.name, ctrl: "unpair", msgId: msgId, controlOperationId: controlOperationId };
+            lastSentRef = sentRef;
             const r = await sendFrameLines(c, frame, msgId);
+            if (sentRef.failed) return;
             if (!r.ok) {
+                controlEcho.discard(ctlKey(msgId), controlOperationId);
                 setStatus("Nie wysłano: " + humanizeSealReason(r.reason), "error");
                 renderPairZone();
                 return;
@@ -4551,11 +4465,14 @@ async function doResetNotifyClick(): Promise<void> {
     setBusy(true);
     try {
         const { frame } = c.machine.clickResetNotify();
-        controlEcho.register(ctlKey("AAA"), { kind: "reset", contactName: c.name });
+        const controlOperationId = registerControlEcho(c, frame, "AAA", { kind: "reset", contactName: c.name });
         lastSentAt = Date.now();
-        lastSentRef = { contactName: c.name, ctrl: "reset" };
+        const sentRef: SendOperationRef = { contactName: c.name, ctrl: "reset", controlOperationId: controlOperationId };
+        lastSentRef = sentRef;
         const r = await sendFrameLines(c, frame, "AAA");
+        if (sentRef.failed) return;
         if (!r.ok) {
+            controlEcho.discard(ctlKey("AAA"), controlOperationId);
             setStatus("Nie wysłano: " + humanizeSealReason(r.reason), "error");
             renderPairZone();
             return;
@@ -5770,14 +5687,18 @@ async function runWipe(): Promise<void> {
             return;
         }
         const msgId = msgIdOfMsgFrame(sealed.frame);
-        // echo serwera dopiero status "dostarczone" - sledzenie w controlEcho
-        controlEcho.register(ctlKey(msgId), { kind: "wipe", contactName: c.name });
+        const controlOperationId = registerControlEcho(c, sealed.frame, msgId, { kind: "wipe", contactName: c.name });
         lastSentAt = Date.now();
-        lastSentRef = { contactName: c.name, ctrl: "wipe", msgId: msgId };
+        const sentRef: SendOperationRef = { contactName: c.name, ctrl: "wipe", msgId: msgId, controlOperationId: controlOperationId };
+        lastSentRef = sentRef;
         const r = await sendFrameLines(c, sealed.frame, msgId);
+        if (sentRef.failed) return;
         if (!r.ok) {
+            controlEcho.discard(ctlKey(msgId), controlOperationId);
             setStatus("Błąd wysyłki żądania: " + humanizeSealReason(r.reason), "error");
+            return;
         }
+        setStatus("Wysłano żądanie wyczyszczenia do rozmówcy", "success");
     } catch (err) {
         console.error("arkszept wipe error:", err);
         setStatus("Błąd wysyłki żądania", "error");
@@ -5795,16 +5716,12 @@ function removeEntry(c: Contact, e: HistoryEntry): void {
     }
 }
 
-// "Usun u obu stron" (F10): ramka DELETE leci istniejaca sciezka echa
-// (generyczny status); wpis znika lokalnie dopiero po pomyslnym wyslaniu.
+// "Usun u obu stron" (F10): wpis znika lokalnie dopiero po pomyslnym
+// wyslaniu żądania DELETE. Nie jest to potwierdzenie usunięcia u odbiorcy.
 // Zero auto-send: jedyna ramka wystrzeliwana klikiem uzytkownika.
-// fala D: zdalne kasowanie 1:1 potwierdzone echem (wariant B — jak
-// mc-del-leg): wpis znika lokalnie DOPERO w onDelivered kind "del", nie
-// optymistycznie na r.ok. Błąd gry (ctrl "del" w handleSendError), timeout
-// kontrolki albo porażka sendFrameLines = wpis zostaje, status „Niedoręczono
-// usunięcie: Imię", × zostaje do retry. Guard: jeden delete 1:1 w locie
-// (deletingEntries). Ramka DELETE szyfrowana w FRAME_MSG — msgId unikalny
-// z licznika sesji, wiec proby nie gryza sie w controlEcho.
+// Rozpoznany blad gry albo porazka sendFrameLines pozostawia wpis do recznej
+// decyzji. Guard: jeden delete 1:1 w locie (deletingEntries). Ramka DELETE
+// jest szyfrowana w FRAME_MSG, a korelacja echa zawiera pelny kontekst.
 const deletingEntries = new Set<HistoryEntry>();
 async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
     if (!apiRef || e.counter === undefined || !c.machine.session.active) return;
@@ -5818,27 +5735,24 @@ async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
             return;
         }
         const msgId = msgIdOfMsgFrame(sealed.frame);
-        await new Promise<void>((res) => {
-            let done = false;
-            const finish = (ok: boolean): void => {
-                if (done) return;
-                done = true;
-                if (!ok) { /* status ustawiony w źródle porażki */ }
-                res();
-            };
-            controlEcho.register(ctlKey(msgId), {
-                kind: "del", contactName: c.name, entry: e, resolve: finish,
-            });
-            lastSentAt = Date.now();
-            lastSentRef = { contactName: c.name, entry: e, ctrl: "del", msgId: msgId, resolve: finish };
-            void sendFrameLines(c, sealed.frame, msgId).then((r) => {
-                if (!r.ok) {
-                    controlEcho.discard(ctlKey(msgId));
-                    setStatus("Niedoręczono usunięcie do " + c.name, "error");
-                    finish(false);
-                }
-            });
+        const controlOperationId = registerControlEcho(c, sealed.frame, msgId, {
+            kind: "del", contactName: c.name, entry: e,
         });
+        lastSentAt = Date.now();
+        const sentRef: SendOperationRef = {
+            contactName: c.name, entry: e, ctrl: "del", msgId: msgId,
+            controlOperationId: controlOperationId,
+        };
+        lastSentRef = sentRef;
+        const r = await sendFrameLines(c, sealed.frame, msgId);
+        if (sentRef.failed) return;
+        if (!r.ok) {
+            controlEcho.discard(ctlKey(msgId), controlOperationId);
+            setStatus("Nie wysłano usunięcia do " + c.name, "error");
+            return;
+        }
+        removeEntry(c, e);
+        setStatus("Wysłano żądanie usunięcia do " + c.name, "success");
     } catch (err) {
         console.error("arkszept delete error:", err);
         setStatus("Błąd wysyłki żądania", "error");
@@ -5847,16 +5761,14 @@ async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
     }
 }
 
-// C2: zdalne kasowanie pojedynczej nogi multicastu. DELETE na counter nogi
-// (C1). Sukces = echo ramki (onDelivered mc-del-leg): noga oznaczona
-// "usunięto u odbiorcy"; wpis kasuje dopiero "Usuń u wszystkich
-// odbiorców", gdy wszystkie dostarczone nogi oznaczono. Blad gry lapiemy
-// przez ref ctrl "del-leg" w handleSendError (noga zostaje delivered,
-// status "Niedoręczono usunięcie do Imię", × zostaje do retry; oczekiwanie
-// w controlEcho kasowane od razu — echo nie nadejdzie); brak echa
-// = timeout kontrolki z tym samym statusem. Ramka DELETE szyfrowana w
-// FRAME_MSG — msgId unikalny z licznika sesji. mcDeleteAll czeka na
-// echo/fail nogi przed wyslka kolejnej (kolejka jak przy wysylce U3).
+// C2: żądanie usunięcia pojedynczej nogi multicastu, DELETE na counter nogi
+// (C1). Sukces oznacza świadome wysłanie bez rozpoznanego błędu serwera.
+// Noga otrzymuje opis wysłanego żądania, bez twierdzenia o usunięciu u
+// odbiorcy. Rozpoznany błąd gry obsługuje ref ctrl "del-leg" w
+// handleSendError; korelację echa usuwamy selektywnie po identyfikatorze
+// operacji. Echo służy wyłącznie do wyciszenia własnej ramki i nie zmienia
+// wyniku. Ramka DELETE jest szyfrowana w FRAME_MSG — msgId pochodzi z
+// licznika sesji. mcDeleteAll wysyła kolejne żądania sekwencyjnie.
 async function mcDeleteLeg(host: Contact, entry: HistoryEntry, leg: McLeg, announce = true): Promise<boolean> {
     if (!apiRef || leg.counter === undefined || leg.deleted) return false;
     const rc = contacts.get(leg.name);
@@ -5869,31 +5781,26 @@ async function mcDeleteLeg(host: Contact, entry: HistoryEntry, leg: McLeg, annou
             return false;
         }
         const msgId = msgIdOfMsgFrame(sealed.frame);
-        return await new Promise<boolean>((res) => {
-            let done = false;
-            const finish = (ok: boolean): void => {
-                if (done) return;
-                done = true;
-                res(ok);
-            };
-            controlEcho.register(ctlKey(msgId), {
-                kind: "mc-del-leg", contactName: rc.name,
-                hostName: host.name, entry: entry, leg: leg,
-                announce: announce, resolve: finish,
-            });
-            lastSentAt = Date.now();
-            lastSentRef = {
-                contactName: rc.name, entry: entry, mcLeg: leg,
-                ctrl: "del-leg", msgId: msgId, resolve: finish,
-            };
-            void sendFrameLines(rc, sealed.frame, msgId).then((r) => {
-                if (!r.ok) {
-                    controlEcho.discard(ctlKey(msgId));
-                    setStatus("Niedoręczono usunięcie do " + rc.name, "error");
-                    finish(false);
-                }
-            });
+        const controlOperationId = registerControlEcho(rc, sealed.frame, msgId, {
+            kind: "mc-del-leg", contactName: rc.name,
+            hostName: host.name, entry: entry, leg: leg, announce: announce,
         });
+        lastSentAt = Date.now();
+        const sentRef: SendOperationRef = {
+            contactName: rc.name, entry: entry, mcLeg: leg,
+            ctrl: "del-leg", msgId: msgId, controlOperationId: controlOperationId,
+        };
+        lastSentRef = sentRef;
+        const r = await sendFrameLines(rc, sealed.frame, msgId);
+        if (sentRef.failed) return false;
+        if (!r.ok) {
+            controlEcho.discard(ctlKey(msgId), controlOperationId);
+            setStatus("Nie wysłano usunięcia do " + rc.name, "error");
+            return false;
+        }
+        const completed = mcDelLegSent({ hostName: host.name, entry: entry, leg: leg });
+        if (completed || announce) setStatus("Wysłano żądanie usunięcia do " + rc.name, "success");
+        return true;
     } catch (err) {
         console.error("arkszept mc delete error:", err);
         setStatus("Błąd wysyłki żądania", "error");
@@ -5901,15 +5808,15 @@ async function mcDeleteLeg(host: Contact, entry: HistoryEntry, leg: McLeg, annou
     }
 }
 
-// C2: "Usuń u wszystkich odbiorców" — DELETE szeregowo per dostarczona
-// noga (jak wysyłka multicastu: jedna świadoma akcja, atrybucja przez
-// kolejkę, noga N+1 dopiero po echu/fail nogi N). Oznaczanie nóg i
-// zniknięcie wpisu dzieje się na echach ramek (mc-del-leg); błąd jednej
+// C2: "Usuń u wszystkich odbiorców" — DELETE szeregowo dla każdej
+// wysłanej nogi. Każde żądanie jest świadomą operacją, a kolejna noga
+// rusza po zakończeniu transportu poprzedniej. Oznaczanie nóg i lokalne
+// usunięcie wpisu następuje po wysłaniu żądań; rozpoznany błąd jednej
 // nogi nie zatrzymuje kolejki (status per noga, retry przez ×).
 async function mcDeleteAll(c: Contact, entry: HistoryEntry): Promise<void> {
     if (!apiRef || !entry.recipients) return;
     for (const leg of entry.recipients) {
-        if (leg.status !== "delivered" || leg.deleted || leg.counter === undefined) continue;
+        if (leg.status !== "wyslano" || leg.deleted || leg.counter === undefined) continue;
         // fala B: "Usuń u wszystkich" nie ogłasza sukcesu per noga —
         // komunikat końcowy dopiero przy domkniętym wpisie; błąd jednej
         // nogi ma pierwszeństwo przed sukcesem innej
@@ -5917,19 +5824,19 @@ async function mcDeleteAll(c: Contact, entry: HistoryEntry): Promise<void> {
     }
 }
 
-// C2: po echu DELETE nogi — oznacz noga; jesli wszystkie dostarczone nogi
-// wpisu grupowego oznaczono, wpis znika lokalnie (razem ze statusem).
-// Noga pending nadal moze zostac dostarczona, wiec blokuje usuniecie wpisu;
-// failed nie ma zdalnej kopii do kasowania i nie blokuje sprzatania.
-function mcDelLegDelivered(meta: { hostName?: string; entry?: HistoryEntry; leg?: McLeg }): boolean {
+// C2: po wysłaniu DELETE nogi — oznacz żądanie jako wysłane; gdy obsłużono
+// wszystkie wysłane nogi wpisu grupowego, wpis znika lokalnie. Noga pending
+// blokuje usunięcie wpisu; noga niewysłana nie ma zdalnej kopii do kasowania
+// i nie blokuje sprzątania. Nie jest to potwierdzenie usunięcia u odbiorcy.
+function mcDelLegSent(meta: { hostName?: string; entry?: HistoryEntry; leg?: McLeg }): boolean {
     if (!meta.leg || !meta.entry) return false;
     meta.leg.deleted = true;
     mcAggregate(meta.entry);
     const legs = meta.entry.recipients || [];
-    // fala B: domknięty = wszystkie dostarczone nogi oznaczone (failed nie
-    // ma zdalnej kopii i nie blokuje sprzątania) — wynik decyduje, czy echo
-    // nogi wolno komunikować jako sukces (pierwszeństwo błędu innej nogi)
-    const completed = legs.every((l) => l.deleted || l.status === "failed");
+    // Domknięty = wszystkie wysłane nogi mają wysłane żądanie usunięcia;
+    // noga niewysłana nie ma zdalnej kopii i nie blokuje sprzątania. Wynik
+    // decyduje też o komunikacie końcowym bez przykrywania błędu innej nogi.
+    const completed = legs.every((l) => l.deleted || l.status === "nie-wyslano");
     if (completed) {
         const host = meta.hostName ? contacts.get(meta.hostName) : null;
         if (host) removeEntry(host, meta.entry);
@@ -5970,29 +5877,30 @@ async function sendText(): Promise<void> {
     }
 
     if (!c.encryptOut) {
-        // checkbox OFF: jawna wiadomosc przez gre (bez tunelu, bez markera);
-        // parowanie nie jest wymagane, statusu dostarczenia nie sledzimy
+        // Checkbox OFF: jawna wiadomość przez grę. Atrybucja błędu jest
+        // aktywna przed transportem; wpis publikujemy dopiero po sukcesie.
         const plainOperation = captureCharacterOperation(c);
+        const plainEntry: HistoryEntry = { ts: Date.now(), dir: "out", text: m, plain: true, bearer: bearer };
+        const plainSentRef = noteSent(c.name, plainEntry);
         const plainSent = await sendConsciousCommand(plainOperation, bearerCommandFor(bearer, c, m));
-        if (!plainSent || !characterOperationCurrent(plainOperation)) {
-            if (characterOperationCurrent(plainOperation)) setStatus("Błąd wysyłki", "error");
+        if (!characterOperationCurrent(plainOperation)) return;
+        if (!plainSentRef.failed && plainSent) {
+            pushCapped(c.history, plainEntry, HISTORY_CAP);
+            c.unseenCount = 0;
+            if (isWindowOpen() && ui) {
+                renderHistory();
+                scrollHistoryToBottom();
+                c.scrollTop = ui.history.scrollHeight;
+                renderBackBadge();
+                renderNewBelow();
+                renderContactList();
+                ui.textarea.value = "";
+                autoGrowTextarea();
+            }
+            setStatus("", "info");
             return;
         }
-        const plainEntry: HistoryEntry = { ts: Date.now(), dir: "out", text: m, plain: true, bearer: bearer };
-        pushCapped(c.history, plainEntry, HISTORY_CAP);
-        noteSent(c.name, plainEntry);
-        c.unseenCount = 0;
-        if (isWindowOpen() && ui) {
-            renderHistory();
-            scrollHistoryToBottom();
-            c.scrollTop = ui.history.scrollHeight;
-            renderBackBadge();
-            renderNewBelow();
-            renderContactList();
-            ui.textarea.value = "";
-            autoGrowTextarea();
-        }
-        setStatus("", "info");
+        if (!plainSentRef.failed) setStatus("Błąd wysyłki", "error");
         return;
     }
 
@@ -6033,15 +5941,6 @@ async function sendText(): Promise<void> {
     }
 
     const msgId = msgIdOfMsgFrame(sealed.frame);
-    const result = await sendFrameLines(c, sealed.frame, msgId);
-    if (!characterOperationCurrent(operation)) return;
-    if (!result.ok) {
-        setStatus("Nie wysłano: " + humanizeSealReason(result.reason), "error");
-        return;
-    }
-
-    // szept i telepatia: wpis pending do echa serwera ("Szepczesz do X:" /
-    // "Myslisz do X:"); timeout 5 s albo kontekstowy blad gry -> failed
     const entry: HistoryEntry = {
         ts: Date.now(),
         dir: "out",
@@ -6054,32 +5953,30 @@ async function sendText(): Promise<void> {
     if (sealedFrame && sealedFrame.type === "msg") entry.counter = sealedFrame.counter;
     entry.sessionFp = fp8Hex(c.machine.fp8);
     if (ttlSec !== null) {
-        // wlasna kopia znikajacej wiadomosci: tresc widoczna, liczy od wyslania
+        // Własna kopia znikającej wiadomości: treść widoczna, TTL od wysłania.
         entry.ttlSec = ttlSec;
         entry.revealed = true;
-        entry.expiresAt = Date.now() + ttlSec * 1000;
     }
     pushCapped(c.history, entry, HISTORY_CAP);
-    noteSent(c.name, entry);
+    const sentRef = noteSent(c.name, entry);
+    const result = await sendFrameLines(c, sealed.frame, msgId);
+    if (!characterOperationCurrent(operation)) return;
+    if (sentRef.failed) return;
+    if (!result.ok) {
+        entry.status = "nie-wyslano";
+        setStatus("Nie wysłano: " + humanizeSealReason(result.reason), "error");
+        if (isWindowOpen() && ui && activeContactName === c.name) renderHistory();
+        return;
+    }
+
+    // Sukces jest lokalnym wynikiem świadomego transportu. Echo służy tylko
+    // do korelacji notki, a jego brak nigdy nie cofa tego wyniku.
+    entry.status = "wyslano";
+    if (ttlSec !== null) entry.expiresAt = Date.now() + ttlSec * 1000;
     const contactName = c.name;
     const pKey = pendingKey(contactName, msgId);
     const timer = window.setTimeout(() => {
-        const p = pendingSends.get(pKey);
-        if (!p) return;
         pendingSends.delete(pKey);
-        p.entry.status = "failed";
-        const open = isWindowOpen();
-        if (open && ui && activeContactName === p.contactName) {
-            renderHistory();
-        } else {
-            const ac = contacts.get(p.contactName);
-            if (ac) ac.unseenCount += 1;
-        }
-        if (open && ui) {
-            renderBackBadge();
-            renderNewBelow();
-            renderContactList();
-        }
     }, SEND_ECHO_TIMEOUT_MS);
     pendingSends.set(pKey, { contactName: contactName, entry: entry, timer: timer });
 
@@ -6111,22 +6008,22 @@ function mcTextInner(m: string, ttlSec: number | null): Uint8Array {
     return inner;
 }
 
-// Agregat stanu dymka multicast z nog per odbiorca: dowolna pending ->
-// pending; wszystkie delivered -> delivered; inaczej failed (czesciowo
-// albo w calosci niedostarczona)
+// Agregat stanu dymka multicast: przekazywanie, wyslano, nie-wyslano
+// albo wyslano-czesciowo dla mieszanego wyniku nog.
 function mcAggregate(entry: HistoryEntry): void {
     const legs = entry.recipients;
     if (!legs) return;
     if (legs.some((l) => l.status === "pending")) entry.status = "pending";
-    else if (legs.every((l) => l.status === "delivered")) entry.status = "delivered";
-    else entry.status = "failed";
+    else if (legs.every((l) => l.status === "wyslano")) entry.status = "wyslano";
+    else if (legs.every((l) => l.status === "nie-wyslano")) entry.status = "nie-wyslano";
+    else entry.status = "wyslano-czesciowo";
 }
 
-// Jedna szyfrowana noga multicastu: seal sesja odbiorcy + ramki szeptem
-// (forceBearer - multicast zakazany na telepatii) + sledzenie echa.
-// Promise rozstrzyga sie dopiero na echcie / bledzie gry / timeoutcie,
-// co serializuje kolejke (atrybucja bledow wymaga jednej nogi w locie).
-// U4b: inner przekazane z zewnatrz (tekst wspolny / glos per wariant).
+// Jedna szyfrowana noga multicastu: seal sesją odbiorcy + ramki szeptem
+// (forceBearer — multicast jest zakazany na telepatii) + korelacja echa.
+// Promise kończy się po lokalnym transporcie albo rozpoznanym błędzie gry,
+// co serializuje kolejkę i atrybucję błędów. Echo nie zmienia wyniku nogi.
+// U4b: inner przekazane z zewnątrz (tekst wspólny / głos per wariant).
 function sendMulticastLeg(
     host: Contact,
     rc: Contact,
@@ -6148,7 +6045,7 @@ function sendMulticastLeg(
             } catch (err) {
                 if (!characterOperationCurrent(operation)) { resolve(); return; }
                 console.error("arkszept multicast seal error:", err);
-                leg.status = "failed";
+                leg.status = "nie-wyslano";
                 leg.reason = "błąd szyfrowania";
                 mcAggregate(entry);
                 resolve();
@@ -6156,7 +6053,7 @@ function sendMulticastLeg(
             }
             if (!characterOperationCurrent(operation)) { resolve(); return; }
             if (!sealed.ok) {
-                leg.status = "failed";
+                leg.status = "nie-wyslano";
                 leg.reason = sealed.reason ? humanizeSealReason(sealed.reason) : "błąd szyfrowania";
                 mcAggregate(entry);
                 resolve();
@@ -6182,26 +6079,26 @@ function sendMulticastLeg(
                 }
             }
             const msgId = msgIdOfMsgFrame(sealed.frame);
+            const sentRef = noteSent(rc.name, entry, leg);
             const result = await sendFrameLines(rc, sealed.frame, msgId, forceBearer);
             if (!characterOperationCurrent(operation)) { resolve(); return; }
+            if (sentRef.failed) {
+                resolve();
+                return;
+            }
             if (!result.ok) {
-                leg.status = "failed";
+                leg.status = "nie-wyslano";
                 leg.reason = result.reason ? humanizeSealReason(result.reason) : "błąd wysyłki";
                 mcAggregate(entry);
                 resolve();
                 return;
             }
-            noteSent(rc.name, entry, leg);
+            leg.status = "wyslano";
+            delete leg.reason;
+            mcAggregate(entry);
             const legKey = pendingKey(rc.name, msgId);
             const timer = window.setTimeout(() => {
-                const p = pendingSends.get(legKey);
-                if (!p) return;
                 pendingSends.delete(legKey);
-                leg.status = "failed";
-                leg.reason = "brak echa";
-                mcAggregate(entry);
-                if (isWindowOpen() && ui && activeContactName === host.name) renderHistory();
-                resolve();
             }, SEND_ECHO_TIMEOUT_MS);
             pendingSends.set(legKey, {
                 contactName: rc.name,
@@ -6209,9 +6106,9 @@ function sendMulticastLeg(
                 timer: timer,
                 mcLeg: leg,
                 viewName: host.name,
-                onDone: resolve,
             });
             if (isWindowOpen() && ui && activeContactName === host.name) renderHistory();
+            resolve();
         })();
     });
 }
@@ -6271,35 +6168,37 @@ async function sendMulticast(host: Contact, m: string): Promise<void> {
         if (!rc.encryptOut) {
             // noga jawna: encryptOut odbiorcy OFF - jak 1:1, bez sledzenia
             const plainOperation = captureCharacterOperation(rc);
+            const plainSentRef = noteSent(rc.name, entry, leg);
             const plainSent = await sendConsciousCommand(plainOperation, bearerCommandFor("szept", rc, m));
             if (!characterOperationCurrent(plainOperation)) return;
+            if (plainSentRef.failed) continue;
             if (plainSent) {
-                leg.status = "delivered";
+                leg.status = "wyslano";
                 leg.plain = true;
             } else {
-                leg.status = "failed";
+                leg.status = "nie-wyslano";
                 leg.reason = "błąd wysyłki";
             }
             mcAggregate(entry);
-            if (leg.status === "failed") failed.push({ name: leg.name, reason: leg.reason as string });
+            if (leg.status === "nie-wyslano") failed.push({ name: leg.name, reason: leg.reason as string });
             continue;
         }
         if (!gateForms(rc, "szept", "wysyłka multicast")) {
-            leg.status = "failed";
+            leg.status = "nie-wyslano";
             leg.reason = "zła forma";
             mcAggregate(entry);
             failed.push({ name: leg.name, reason: leg.reason });
             continue;
         }
         await sendMulticastLeg(host, rc, entry, leg, mcTextInner(m, ttlSec), "szept");
-        if (leg.status === "failed") failed.push({ name: leg.name, reason: leg.reason || "niedoręczono" });
+        if (leg.status === "nie-wyslano") failed.push({ name: leg.name, reason: leg.reason || "nie wysłano" });
     }
     mcAggregate(entry);
     const parts: string[] = [];
     if (skipped.length)
         parts.push("Pominięto: " + skipped.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
     if (failed.length)
-        parts.push("Niedoręczono do " + failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
+        parts.push("Nie wysłano do " + failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
     setStatus(parts.join(" · "), parts.length ? "error" : "info");
     if (isWindowOpen() && ui && activeContactName === host.name) renderHistory();
 }
@@ -6754,14 +6653,14 @@ async function sendVosPreview(): Promise<void> {
     for (const { rc, leg, codecId } of legsAll) {
         const bits = bitsByCodec.get(codecId);
         if (!bits) {
-            leg.status = "failed";
+            leg.status = "nie-wyslano";
             leg.reason = "brak bitstreamu";
             mcAggregate(entry);
             failed.push({ name: leg.name, reason: leg.reason });
             continue;
         }
         if (!gateForms(rc, bearerOf(rc) === "telepatia" && legsAll.length === 1 ? "telepatia" : "szept", "wysyłka wiadomości głosowej")) {
-            leg.status = "failed";
+            leg.status = "nie-wyslano";
             leg.reason = "zła forma";
             mcAggregate(entry);
             failed.push({ name: leg.name, reason: leg.reason });
@@ -6779,7 +6678,7 @@ async function sendVosPreview(): Promise<void> {
             inner = buildVoiceInner(codecId, durationMs, capBytes, bits, voiceBudgetBytes(legLines));
         } catch (err) {
             console.error("arkszept vos budget error:", err);
-            leg.status = "failed";
+            leg.status = "nie-wyslano";
             leg.reason = "nagranie nie mieści się w limicie linii";
             mcAggregate(entry);
             failed.push({ name: leg.name, reason: leg.reason });
@@ -6787,9 +6686,9 @@ async function sendVosPreview(): Promise<void> {
         }
         await sendMulticastLeg(host, rc, entry, leg, inner, legsAll.length === 1 ? undefined : "szept");
         if (!characterOperationCurrent(operation)) return;
-        if (leg.status === "failed") failed.push({ name: leg.name, reason: leg.reason || "niedoręczono" });
+        if (leg.status === "nie-wyslano") failed.push({ name: leg.name, reason: leg.reason || "nie wysłano" });
         // V6: cooldown globalny 120 s — start PO pierwszej udanej nodze
-        if (leg.status !== "failed" && !vosCdStarted) {
+        if (leg.status !== "nie-wyslano" && !vosCdStarted) {
             vosCdStarted = true;
             const cooldownSaved = await vosCooldownStart(vosSrc);
             if (!characterOperationCurrent(operation)) return;
@@ -6804,7 +6703,7 @@ async function sendVosPreview(): Promise<void> {
     if (plan.skipped.length)
         parts.push("Pominięto: " + plan.skipped.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
     if (failed.length)
-        parts.push("Niedoręczono do " + failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
+        parts.push("Nie wysłano do " + failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
     if (vosCooldownSaveFailed)
         parts.push("Nie zapisano blokady czasowej wiadomości głosowej — przed kolejną wysyłką odczekaj 120 sekund");
     setStatus(parts.join(" · "), parts.length ? "error" : "info");
@@ -7922,10 +7821,10 @@ async function sendIosPreview(): Promise<void> {
     await sendMulticastLeg(c, c, entry, leg, inner, bearerOf(c) === "telepatia" ? undefined : "szept");
     if (!characterOperationCurrent(operation)) return;
     entry.status = leg.status;
-    const cooldownSaved = leg.status === "failed" ? true : await iosCooldownStart();
+    const cooldownSaved = leg.status === "nie-wyslano" ? true : await iosCooldownStart();
     if (!characterOperationCurrent(operation)) return; // 1f: dopiero za pierwszym pomyslnym fragmentem (F-7)
-    if (leg.status === "failed") {
-        setStatus("Niedoręczono do " + c.name + " (" + humanizeSealReason(leg.reason) + ")", "error");
+    if (leg.status === "nie-wyslano") {
+        setStatus("Nie wysłano do " + c.name + " (" + humanizeSealReason(leg.reason) + ")", "error");
     } else if (!cooldownSaved) {
         setStatus("Nie zapisano blokady czasowej obrazu — przed kolejną wysyłką odczekaj 120 sekund", "error");
     }
@@ -7960,7 +7859,6 @@ function resetCharacterRuntime(): void {
     reassembly.clear();
     for (const p of pendingSends.values()) {
         window.clearTimeout(p.timer);
-        try { p.onDone?.(); } catch { /* ignore */ }
     }
     pendingSends.clear();
     controlEcho.clear();
@@ -7989,7 +7887,6 @@ function resetCharacterRuntime(): void {
     inlineGuardAction = null;
     lastSentAt = -1e15;
     lastSentRef = null;
-    pairCtrlSendFailed = false;
     busy = false;
     mcMode = "current";
     mcPicked = new Set<string>();
@@ -8119,11 +8016,18 @@ async function sendReaction(c: Contact, e: HistoryEntry, emoji: number): Promise
         return;
     }
     const msgId = msgIdOfMsgFrame(sealed.frame);
-    controlEcho.register(ctlKey(msgId), { kind: "react", contactName: c.name });
+    const controlOperationId = registerControlEcho(c, sealed.frame, msgId, { kind: "react", contactName: c.name });
     lastSentAt = Date.now();
-    lastSentRef = { contactName: c.name, ctrl: "react", msgId: msgId };
+    const sentRef: SendOperationRef = { contactName: c.name, ctrl: "react", msgId: msgId, controlOperationId: controlOperationId };
+    lastSentRef = sentRef;
     const r = await sendFrameLines(c, sealed.frame, msgId);
-    if (!r.ok) setStatus("Błąd wysyłki reakcji: " + humanizeSealReason(r.reason), "error");
+    if (sentRef.failed) return;
+    if (!r.ok) {
+        controlEcho.discard(ctlKey(msgId), controlOperationId);
+        setStatus("Błąd wysyłki reakcji: " + humanizeSealReason(r.reason), "error");
+        return;
+    }
+    setStatus("Wysłano reakcję", "success");
 }
 
 // odebrana reakcja: toggle na wpisie z biezacej epoki; brak wpisu = cicho

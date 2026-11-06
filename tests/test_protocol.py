@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 BANNED = ["INNER_ACK", "pendingAck", "ackPrompt", "wipeLog", "pendingWipes",
-          "registerControlEcho", "sendAck", "WIPE_ACK_TIMEOUT", "WIPE_LOG_MAX"]
+          "sendAck", "WIPE_ACK_TIMEOUT", "WIPE_LOG_MAX"]
 
 
 class TestNoAckProtocol(unittest.TestCase):

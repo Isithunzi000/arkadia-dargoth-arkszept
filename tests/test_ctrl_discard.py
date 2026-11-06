@@ -28,7 +28,7 @@ class TestCtrlDiscard(unittest.TestCase):
     # --- D1: reset dostaje atrybucje bledu gry ---
     def test_reset_ustawia_lastsentref(self):
         body = self._body("async function doResetNotifyClick")
-        self.assertIn('lastSentRef = { contactName: c.name, ctrl: "reset" }', body,
+        self.assertIn('const sentRef: SendOperationRef = { contactName: c.name, ctrl: "reset", controlOperationId: controlOperationId }', body,
                       "doResetNotifyClick bez lastSentRef z ctrl reset")
         self.assertIn("lastSentAt = Date.now()", body,
                       "doResetNotifyClick bez lastSentAt")
@@ -53,7 +53,7 @@ class TestCtrlDiscard(unittest.TestCase):
                       "galaz catch-all (pair-reject/wipe/unpair/react) bez kasowania echa")
 
     def test_lastsentref_ma_msgid(self):
-        i = self.ts.index("let lastSentRef: {")
+        i = self.ts.index("type SendOperationRef = {")
         decl = self.ts[i:i + 400]
         self.assertIn("msgId?", decl, "lastSentRef bez pola msgId")
 
@@ -98,15 +98,19 @@ class TestMcDelLegStatusSuccess(unittest.TestCase):
     def setUpClass(cls):
         cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
 
-    def test_on_delivered_mc_del_leg_ma_status_sukcesu(self):
-        i = self.ts.index('meta && meta.kind === "mc-del-leg"')
-        body = self.ts[i:i + 800]
+    def test_wyslanie_delete_nogi_ma_status_sukcesu(self):
+        i = self.ts.index("async function mcDeleteLeg")
+        body = self.ts[i:i + 1800]
+        self.assertIn("const completed = mcDelLegSent(", body,
+                      "brak lokalnego wyniku po wyslaniu DELETE nogi")
         self.assertIn("setStatus(", body,
-                      "onDelivered mc-del-leg bez statusu sukcesu")
+                      "wyslanie DELETE nogi bez statusu sukcesu")
         self.assertIn('"success"', body,
-                      "onDelivered mc-del-leg bez statusu success")
-        self.assertIn("completed || meta.announce", body,
-                      "onDelivered mc-del-leg bez warunku pierwszenstwa bledu")
+                      "wyslanie DELETE nogi bez statusu success")
+        self.assertIn("completed || announce", body,
+                      "brak warunku pierwszenstwa bledu")
+        self.assertLess(body.index("if (!r.ok)"), body.index("mcDelLegSent("),
+                        "wynik lokalny musi nastepowac po transporcie")
 
 
 class TestMulticast16Hardened(unittest.TestCase):
@@ -117,7 +121,7 @@ class TestMulticast16Hardened(unittest.TestCase):
         cls.spec = (ROOT / "e2e" / "multicast.spec.ts").read_text(encoding="utf-8")
 
     def test_test16_asertuje_wpis_po_retry(self):
-        i = self.spec.index("// retry: echo dociera")
+        i = self.spec.index("// Retry: żądanie zostaje wysłane")
         body = self.spec[i:i + 1600]
         self.assertIn("toBeVisible", body,
                       "test 16 bez asercji widocznosci wpisu po retry")

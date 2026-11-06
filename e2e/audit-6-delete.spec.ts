@@ -102,12 +102,12 @@ test('fala F10: usuwanie wiadomosci', async ({browser}) => {
     await pageA
         .locator(`${POPUP} .arkszept-del-remote`, {hasText: 'Usuń u obu stron'})
         .click();
-    // Fala D, wariant B: żądanie czeka na echo; dopiero onDelivered zdejmuje
-    // inline potwierdzenie i usuwa wpis, nigdy optymistycznie po samym kliku.
-    await expect(confirm).toBeVisible();
-    await pump();
-    await expect(pageA.locator(`${POPUP} .arkszept-status`)).toContainText('Usunięto u rozmówcy — dostarczono do serwera');
+    // Wynik jest lokalny: po wysłaniu żądania zamykamy potwierdzenie i usuwamy
+    // wpis nadawcy. Echo nie jest potwierdzeniem usunięcia u odbiorcy.
+    await expect(pageA.locator(`${POPUP} .arkszept-status`))
+        .toContainText('Wysłano żądanie usunięcia do Bartek');
     await expect(confirm).toHaveCount(0);
+    await pump();
     expect(await popupHistoryText(pageA)).not.toContain('zdalna do skasowania');
     expect(await popupHistoryText(pageB)).not.toContain('zdalna do skasowania');
     expect(await tombstones()).toBe(1);

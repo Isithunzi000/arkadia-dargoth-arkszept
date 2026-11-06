@@ -595,7 +595,7 @@ test.describe('arkszept ArkSzept-v1 UI F3 - dwaj gracze, pelna macierz', () => {
         await pageA.locator(`${POPUP} .arkszept-menu .arkszept-wipe-yes`).click(); // Tak
         await pump();
 
-        await expect(pageA.locator(`${POPUP} .arkszept-status`)).toContainText('dostarczono do serwera');
+        await expect(pageA.locator(`${POPUP} .arkszept-status`)).toContainText('Wysłano żądanie wyczyszczenia do rozmówcy');
         const bHistory = await popupHistoryText(pageB);
         expect(bHistory).not.toContain('tajne zlecenie');
         expect(bHistory).toContain('Historia wyczyszczona na żądanie rozmówcy');
@@ -928,8 +928,8 @@ test.describe('arkszept ArkSzept-v1 UI F3 - dwaj gracze, pelna macierz', () => {
     // atrybucja błędów gry per akcja kontrolna. Quirk 1:1 naprawiony:
     // lastSentRef dostaje ctrl dla DELETE/WIPE/UNPAIR/PAIR, więc błąd gry
     // („Szepnij komu co?") ląduje we właściwym statusie, nie na niewinnej
-    // tekstówce; wpis znika dopiero na echo DELETE, nie na r.ok.
-    test('21 „Usuń u obu stron”: wpis znika dopiero po echu, u B notka', async () => {
+    // tekstówce; wpis nadawcy znika po lokalnym wysłaniu żądania DELETE.
+    test('21 „Usuń u obu stron”: wpis znika po wysłaniu żądania, u B notka', async () => {
         await openPopup(pageA);
         await openConversation(pageA, 'Bartek');
         await sendWhisper(pageA, 'kasowana e2e');
@@ -939,11 +939,9 @@ test.describe('arkszept ArkSzept-v1 UI F3 - dwaj gracze, pelna macierz', () => {
         await msg.locator('.arkszept-msg-del').click({timeout: 15000});
         await pageA.locator(`${POPUP} .arkszept-msg-confirm button:has-text("Usuń u obu stron")`)
             .click({timeout: 15000});
-        // wariant B: wpis znika dopiero gdy echo DELETE wróci przez pompę
-        await expect.poll(async () => {
-            await pump();
-            return pageA.locator(`${POPUP} .arkszept-msg`, {hasText: 'kasowana e2e'}).count();
-        }, {timeout: 30000}).toBe(0);
+        // Lokalny wpis znika po transporcie żądania, bez potwierdzenia odbiorcy.
+        await expect(pageA.locator(`${POPUP} .arkszept-msg`, {hasText: 'kasowana e2e'}))
+            .toHaveCount(0, {timeout: 15000});
         await expect.poll(async () => {
             await pump();
             return (await popupHistoryText(pageB)).includes('Rozmówca usunął wiadomość');
@@ -963,21 +961,19 @@ test.describe('arkszept ArkSzept-v1 UI F3 - dwaj gracze, pelna macierz', () => {
         // (fala D), nie na ostatniej tekstówce
         await pushText(pageA, 'Szepnij komu co?');
         await expect(pageA.locator(`${POPUP} .arkszept-status`))
-            .toContainText('Niedoręczono usunięcie do Bartek', {timeout: 15000});
-        // wpis ZOSTAJE (brak echa = brak potwierdzenia kasowania) i u B też
+            .toContainText('Nie wysłano usunięcia do Bartek', {timeout: 15000});
+        // Rozpoznany błąd zachowuje wpis do ponowienia; u B też zostaje.
         await expect(msg).toBeVisible();
         expect((await popupHistoryText(pageB)).includes('delikatna 1:1')).toBe(true);
         // linia błędu gry nie trafia do historii pluginu (handleSendError
         // z ctrl zwraca null — konsumpcja bez wpisu)
         expect(await popupHistoryText(pageA)).not.toContain('Szepnij komu co?');
-        // retry: echo dociera przez normalne pompowanie, wpis znika
+        // Retry: po wysłaniu żądania wpis lokalny znika, a B przetwarza ramkę.
         await msg.locator('.arkszept-msg-del').click({timeout: 15000});
         await pageA.locator(`${POPUP} .arkszept-msg-confirm button:has-text("Usuń u obu stron")`)
             .click({timeout: 15000});
-        await expect.poll(async () => {
-            await pump();
-            return pageA.locator(`${POPUP} .arkszept-msg`, {hasText: 'delikatna 1:1'}).count();
-        }, {timeout: 30000}).toBe(0);
+        await expect(pageA.locator(`${POPUP} .arkszept-msg`, {hasText: 'delikatna 1:1'}))
+            .toHaveCount(0, {timeout: 15000});
         await expect.poll(async () => {
             await pump();
             return (await popupHistoryText(pageB)).includes('Rozmówca usunął wiadomość');

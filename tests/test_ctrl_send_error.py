@@ -3,10 +3,10 @@
 Uzasadnienie: gra zwraca blad ("Szepnij komu co?") asynchronicznie linia,
 bez adresata. Heurystyka SEND_ERROR_WINDOW_MS przypisywala go do ostatniej
 wysylki tekstu — przy kasowaniu 1:1/usunieciu/wipe oznaczala niewinny
-wpis jako niedoraczony. Kazda akcja kontrolna ustawia lastSentRef.ctrl;
+wpis jako niewyslany. Kazda akcja kontrolna ustawia lastSentRef.ctrl;
 handleSendError rozstrzyga status dedykowany, bez dotkniecia wpisow.
-DELETE 1:1 (wariant B) jest potwierdzane echem: wpis znika dopiero
-w onDelivered kind "del".
+Sukces DELETE 1:1 jest lokalnym wynikiem transportu: wpis znika po wyslaniu
+zadania, a echo sluzy wylacznie do technicznej korelacji.
 """
 import re
 import unittest
@@ -38,14 +38,14 @@ class TestCtrlSendError(unittest.TestCase):
         decl = self.ts[i:i + 500]
         # fala 4.0.9/2: pair-offer/pair-accept maja dedykowane galezie
         # (rollback maszyny + wpis w historii) — w tabeli zostal pair-reject
-        for frag in ("Niedoręczono usunięcie do ",
-                     "Niedoręczono wyczyszczenie do ",
-                     "Niedoręczono usunięcie parowania do ",
-                     "Niedoręczono odrzucenie parowania do "):
+        for frag in ("Nie wysłano usunięcia do ",
+                     "Nie wysłano wyczyszczenia do ",
+                     "Nie wysłano usunięcia parowania do ",
+                     "Nie wysłano odrzucenia parowania do "):
             self.assertIn(frag, decl, f"CTRL_ERROR_MSGS bez „{frag}”")
-        self.assertNotIn("Niedoręczono ofertę parowania do ", decl,
+        self.assertNotIn("Nie wysłano ofertę parowania do ", decl,
                          "pair-offe ma byc obsluzony dedykowana galazia")
-        self.assertNotIn("Niedoręczono akceptację parowania do ", decl,
+        self.assertNotIn("Nie wysłano akceptację parowania do ", decl,
                          "pair-accept ma byc obsluzony dedykowana galazia")
         self.assertIn('if (ctrl && CTRL_ERROR_MSGS[ctrl])', self.ts,
                       "handleSendError bez gałęzi ctrl")
@@ -57,11 +57,11 @@ class TestCtrlSendError(unittest.TestCase):
         i = self.ts.index('if (ctrl === "pair-offer")')
         body = self.ts[i:i + 1200]
         self.assertIn("clickPairFailed()", body, "brak rollbacku maszyny")
-        self.assertIn('"Oferta parowania nie dotarła do "', body,
-                      "brak wpisu w historii o niedoręczeniu oferty")
-        self.assertIn('controlEcho.discard(ctlKey("AAA"))', body,
+        self.assertIn('"Nie wysłano oferty parowania do "', body,
+                      "brak wpisu w historii o niewysłaniu oferty")
+        self.assertIn('controlEcho.discard(ctlKey("AAA"), controlOperationId)', body,
                       "wiszące echo musi zostać wyrejestrowane")
-        self.assertIn("pairCtrlSendFailed = true", body, "brak flagi")
+        self.assertIn("operation.failed = true", self.ts, "brak bledu konkretnej operacji")
 
     def test_pair_accept_blad_bez_rollbacku_z_wpisem(self):
         """Akceptacja: rekey juz dokonany lokalnie — BEZ rollbacku maszyny
@@ -71,40 +71,43 @@ class TestCtrlSendError(unittest.TestCase):
         body = self.ts[i:i + 1200]
         self.assertNotIn("clickPairFailed", body,
                          "akceptacji NIE wolno rollbackowac")
-        self.assertIn('"Akceptacja parowania nie dotarła do "', body)
-        self.assertIn("pairCtrlSendFailed = true", body)
+        self.assertIn('"Nie wysłano akceptacji parowania do "', body)
+        self.assertIn("operation.failed = true", self.ts)
 
-    def test_do_pair_click_czeka_na_echo(self):
-        """Sukces oferty (historia+printGame) dopiero w onDelivered echa;
-        po kliku status neutralny; blad w trakcie await nie jest nadpisywany."""
+    def test_do_pair_click_ustala_wynik_po_transporcie(self):
+        """Sukces oferty jest lokalny: historia, printGame i status nastepuja
+        po transporcie; rozpoznany blad w trakcie await nie jest nadpisywany."""
         i = self.ts.index("function doPairClick")
         body = self.ts[i:i + 2500]
-        self.assertIn("pairCtrlSendFailed", body, "doPairClick bez flagi bledu")
-        self.assertIn('"Wysyłanie oferty parowania…"', body,
-                      "status po kliku ma byc neutralny")
-        self.assertNotIn('"Wysyłano ofertę parowania dla "', body,
-                         "sukces oferty nie moze byc optymistyczny w doPairClick")
+        self.assertIn("sentRef.failed", body, "doPairClick bez ochrony bledu operacji")
+        self.assertIn('"Wysłano ofertę parowania dla " + c.name', body,
+                      "brak lokalnego wyniku wyslania oferty")
+        self.assertIn('printGame("Wysłano zaproszenie do tajemniczej rozmowy dla " + c.name)',
+                      body, "brak printu po wyslaniu oferty")
+        self.assertLess(body.index("if (!r.ok)"), body.index("appendHistory(c"),
+                        "sukces musi nastepowac po sprawdzeniu transportu")
 
-    def test_delete_1of1_potwierdzany_echem(self):
+    def test_delete_1of1_ustala_wynik_po_transporcie(self):
         i = self.ts.index("function doDeleteRemote")
         body = self.ts[i:i + 2500]
         self.assertIn('kind: "del"', body,
-                      "doDeleteRemote nie rejestruje echa kind del")
+                      "doDeleteRemote nie rejestruje korelacji kind del")
         self.assertIn("deletingEntries", body,
                       "doDeleteRemote bez guardu jednego kasowania w locie")
         self.assertIn('ctrl: "del"', body,
                       "doDeleteRemote bez ctrl w lastSentRef")
-        self.assertNotIn("removeEntry(c, e);", body,
-                         "doDeleteRemote kasuje optymistycznie przed echem")
+        self.assertIn("removeEntry(c, e);", body,
+                      "brak lokalnego usuniecia po wyslaniu zadania")
+        self.assertLess(body.index("if (!r.ok)"), body.index("removeEntry(c, e);"),
+                        "lokalne usuniecie musi nastepowac po sukcesie transportu")
 
-    def test_control_echo_del_kasuje_w_on_delivered(self):
-        i = self.ts.index('meta.kind === "del"')
-        frag = self.ts[i:i + 400]
-        self.assertIn("removeEntry(host, meta.entry)", frag,
-                      "onDelivered kind del nie kasuje wpisu")
-        i2 = self.ts.index('(brak potwierdzenia z serwera)", "error")')
-        self.assertIn("resolve(false)", self.ts[i2:i2 + 200],
-                      "onTimeout kind del nie zwalnia oczekiwania")
+    def test_control_echo_del_jest_wylacznie_korelacja(self):
+        i = self.ts.index("function doDeleteRemote")
+        body = self.ts[i:i + 2500]
+        self.assertIn("registerControlEcho", body)
+        self.assertIn("controlEcho.discard(ctlKey(msgId), controlOperationId)", body,
+                      "blad transportu musi kasowac tylko wlasna korelacje")
+        self.assertNotIn("onTimeout", body, "timeout echa nie moze zmieniac wyniku DELETE")
 
 
 class TestCtrlGateTransport(unittest.TestCase):

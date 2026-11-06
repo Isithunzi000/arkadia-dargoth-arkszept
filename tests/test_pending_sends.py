@@ -100,5 +100,31 @@ class TestControlEchoNamespace(unittest.TestCase):
         self.assertIn('"ctl:"', body)
 
 
+class TestLocalSendResult(unittest.TestCase):
+    """Echo zamyka korelacje, ale nigdy nie ustala wyniku wysylki."""
+
+    def test_text_jest_wyslany_po_transporcie(self):
+        body = fn_body("sendText")
+        self.assertIn('entry.status = "wyslano"', body)
+        self.assertLess(body.index("if (!result.ok)"), body.index('entry.status = "wyslano"'))
+        timer_start = body.index("const timer = window.setTimeout")
+        timer_body = body[timer_start:timer_start + 260]
+        self.assertIn("pendingSends.delete(pKey)", timer_body)
+        self.assertNotIn(".status", timer_body)
+
+    def test_echo_nie_zmienia_statusu(self):
+        body = fn_body("handleEcho")
+        self.assertNotIn(".status =", body)
+        self.assertNotIn("onDone", body)
+
+    def test_multicast_ma_trzy_koncowe_wyniki(self):
+        aggregate = fn_body("mcAggregate")
+        for status in ('"wyslano"', '"wyslano-czesciowo"', '"nie-wyslano"'):
+            self.assertIn(status, aggregate)
+        leg = fn_body("sendMulticastLeg")
+        self.assertIn('leg.status = "wyslano"', leg)
+        self.assertNotIn("onDone", leg)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -59,9 +59,9 @@ test.describe.serial('arkszept e2e: reboot w trakcie parowania', () => {
         await openConversation(P.A.page, 'Bartek');
         await P.A.page.locator(`${POPUP} .arkszept-empty-cta`).click({timeout: 15000});
         await pumpAll(P.A, P.B);
-        // oferta wyszla (sukces potwierdzony echem serwera)
+        // Oferta wyszła; wynik został ustalony lokalnie po transporcie.
         await expect(P.A.page.locator(`${POPUP} .arkszept-status`))
-            .toContainText('Wysłano ofertę parowania dla Bartek — dostarczono do serwera');
+            .toContainText('Wysłano ofertę parowania dla Bartek');
         // === REBOOT klienta A w trakcie oczekiwania na akceptację ===
         await rebootPlayer(P.A.page, 'Adam');
         await openPopup(P.A.page);
@@ -72,7 +72,7 @@ test.describe.serial('arkszept e2e: reboot w trakcie parowania', () => {
         // zero klamliwego sukcesu i zero wpisu bledu — oferta po prostu wisi
         const hist = await popupHistoryText(P.A.page);
         expect(hist).not.toContain('Sparowano z Bartek');
-        expect(hist).not.toContain('nie dotarła');
+        expect(hist).not.toContain('Nie wysłano oferty');
         // B widzi oferte do zaakceptowania
         await openConversation(P.B.page, 'Adam');
         await expect(P.B.page.locator(`${POPUP} .arkszept-banner`))

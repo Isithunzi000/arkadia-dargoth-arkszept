@@ -112,7 +112,7 @@ test.describe.serial('arkszept e2e: telepatia (dwaj gracze)', () => {
         await P.A.page.keyboard.press('Escape');
     });
 
-    test('03 szyfrowana telepatia E2E: drut "pomysl do", marker, B dekoduje, echo zamyka dostawe', async () => {
+    test('03 szyfrowana telepatia E2E: drut "pomysl do", marker, B dekoduje, wynik wyslano', async () => {
         await setBearer(P.A.page, 'Telepatia');
         const szepy0 = (await rawGameCommands(P.A.page)).filter((w) => /^szepnij/i.test(w)).length;
         await sendText(P.A.page, 'mysl strategiczna');
@@ -128,8 +128,8 @@ test.describe.serial('arkszept e2e: telepatia (dwaj gracze)', () => {
         expect(tele[0]).not.toContain('mysl strategiczna');
         expect(cmds.filter((w) => /^szepnij/i.test(w)).length,
             'telepatia NIE idzie szeptem').toBe(szepy0);
-        // echo gry zamyka dostawe: wpis u A bez "(niedostarczono)"
-        expect(await popupHistoryText(P.A.page)).not.toContain('(niedostarczono)');
+        // Wpis nadawcy ma wynik wysłania; brak oznaczenia błędu.
+        expect(await popupHistoryText(P.A.page)).not.toContain('(nie wysłano)');
     });
 
     // cap liczy LINIE PROTOKOLOWE z bajtow (estimateMsgLines, CHUNK_SIZE
@@ -205,28 +205,28 @@ test.describe.serial('arkszept e2e: telepatia (dwaj gracze)', () => {
         await expect(P.A.page.locator(`${POPUP} .arkszept-contact-row`)).toHaveCount(1);
     });
 
-    test('08 offline: "Wydaje sie, ze nikt cie nie uslyszal." -> Niedoreczono offline', async () => {
+    test('08 offline: "Wydaje sie, ze nikt cie nie uslyszal." -> Nie wyslano offline', async () => {
         // wysylka BEZ pompy (gra nie dostarcza); wstrzykujemy linie bledu
         // w oknie czasowym (jak prawdziwy serwer przy offline)
         await sendText(P.A.page, 'tele offline sonda');
         await pushText(P.A.page, 'Wydaje sie, ze nikt cie nie uslyszal.');
         await expect(P.A.page.locator(`${POPUP} .arkszept-status`))
-            .toContainText('Niedoręczono — rozmówca niedostępny (offline?)', {timeout: 15000});
+            .toContainText('Nie wysłano — rozmówca niedostępny (offline?)', {timeout: 15000});
         // linia bledu znika z ekranu gry (adapter ja lyka)
         await expect(P.A.page.locator(OUTPUT)).not.toContainText('Wydaje sie, ze nikt cie nie uslyszal.');
     });
 
-    test('09 euforia: "Pomysl sobie [co] ?" -> Niedoreczono inactive; "Euforia mija" -> status info, linia zostaje', async () => {
+    test('09 euforia: "Pomysl sobie [co] ?" -> Nie wyslano inactive; "Euforia mija" -> status info, linia zostaje', async () => {
         await sendText(P.A.page, 'tele euforia sonda');
         await pushText(P.A.page, 'Pomysl sobie [co] ?');
         await expect(P.A.page.locator(`${POPUP} .arkszept-status`))
-            .toContainText('Niedoręczono — telepatia nie działa (przełącz nośnik na szept)', {timeout: 15000});
+            .toContainText('Nie wysłano — telepatia nie działa (przełącz nośnik na szept)', {timeout: 15000});
         // wygasniecie euforii: zdarzenie async, linia ZOSTAJE na ekranie
         await pushText(P.A.page, 'Euforia mija, a twoj umysl znowu zamyka sie w sobie.');
         // B4.1: handler wygasniecia euforii usuniety - status nietkniety
         // (linie gry zostaja, nośnik nie jest automatycznie przełączany)
         await expect(P.A.page.locator(`${POPUP} .arkszept-status`))
-            .toContainText('Niedoręczono — telepatia nie działa', {timeout: 15000});
+            .toContainText('Nie wysłano — telepatia nie działa', {timeout: 15000});
         await expect(P.A.page.locator(OUTPUT))
             .toContainText('Euforia mija, a twoj umysl znowu zamyka sie w sobie.');
     });
@@ -241,10 +241,13 @@ test.describe.serial('arkszept e2e: telepatia (dwaj gracze)', () => {
         expect(await popupHistoryText(P.A.page)).toBe(hist0);
     });
 
-    test('11 timeout echa 5 s -> (niedostarczono) przy dymku', async () => {
+    test('11 brak echa: wpis zostaje wyslany takze po uplywie okna korelacji', async () => {
         await sendText(P.A.page, 'tele timeout sonda');
-        // zero pompy: echo nigdy nie przychodzi; wpis po ~5 s pada
+        // Zero pompy: echo nigdy nie przychodzi. Brak echa nie jest bledem
+        // transportu i nie moze zmienic lokalnego wyniku wysylki.
         const msg = P.A.page.locator(`${POPUP} .arkszept-msg`, {hasText: 'tele timeout sonda'}).first();
-        await expect(msg).toContainText('(niedostarczono)', {timeout: 20000});
+        await expect(msg).not.toContainText('(nie wysłano)');
+        await P.A.page.waitForTimeout(6500);
+        await expect(msg).not.toContainText('(nie wysłano)');
     });
 });
