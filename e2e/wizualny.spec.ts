@@ -93,7 +93,7 @@ async function expectLayoutClean(page: Page, label: string): Promise<void> {
 
 async function sendText(page: Page, text: string): Promise<void> {
     await page.locator(`${POPUP} textarea`).fill(text);
-    await page.locator(`${POPUP} .arkszept-btn:has-text("Wyślij")`).click();
+    await page.locator(`${POPUP} .arkszept-send`).click();
 }
 
 test.describe.serial('arkszept e2e: wizualny fit (UI teksty/ramki)', () => {
@@ -131,9 +131,9 @@ test.describe.serial('arkszept e2e: wizualny fit (UI teksty/ramki)', () => {
             const page = P[tag].page;
             await openConversation(page, tag === 'A' ? 'Bartek' : 'Adam');
             await expectFits(page.locator(`${POPUP} .arkszept-bearer-chip`), `chip nosnika ${label}`);
-            await expectFits(page.locator(`${POPUP} .arkszept-tool-btn`), `przyciski narzedzi ${label}`);
+            await expectFits(page.locator(`${POPUP} .arkszept-tool`), `przyciski narzedzi ${label}`);
             await expectFits(page.locator(`${POPUP} .arkszept-footer`), `stopka ${label}`);
-            await expectFits(page.locator(`${POPUP} .arkszept-btn:has-text("Wyślij")`), `przycisk Wyslij ${label}`);
+            await expectFits(page.locator(`${POPUP} .arkszept-send`), `przycisk Wyslij ${label}`);
             await expectEllipsisOrFits(page.locator(`${POPUP} .arkszept-status`), `status ${label}`);
             await expectLayoutClean(page, `rozmowa ${label}`);
         }

@@ -37,7 +37,7 @@ import {
     startPlayers,
 } from './audit-helpers';
 
-const SEND = `${POPUP} .arkszept-btn:has-text("Wyślij")`;
+const SEND = `${POPUP} .arkszept-send`;
 const PICKER = `${POPUP} .arkszept-picker`;
 const ENCRYPT_LABEL = `${POPUP} .arkszept-encrypt`;
 

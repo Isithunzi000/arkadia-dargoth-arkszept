@@ -96,7 +96,7 @@ test.describe.serial('arkszept e2e: reboot w trakcie parowania', () => {
 
     test('03 szyfrowana wymiana tekstu dziala po parowaniu z reboootem', async () => {
         await P.A.page.locator(`${POPUP} textarea`).fill('tajne po rebocie A');
-        await P.A.page.locator(`${POPUP} .arkszept-btn:has-text("Wyślij")`).click();
+        await P.A.page.locator(`${POPUP} .arkszept-send`).click();
         await pumpAll(P.A, P.B);
         await expect.poll(async () => {
             await pumpAll(P.A, P.B);
@@ -105,7 +105,7 @@ test.describe.serial('arkszept e2e: reboot w trakcie parowania', () => {
         // w druga strone: B -> A
         await openConversation(P.B.page, 'Adam');
         await P.B.page.locator(`${POPUP} textarea`).fill('odpowiedz B');
-        await P.B.page.locator(`${POPUP} .arkszept-btn:has-text("Wyślij")`).click();
+        await P.B.page.locator(`${POPUP} .arkszept-send`).click();
         await expect.poll(async () => {
             await pumpAll(P.A, P.B);
             return (await popupHistoryText(P.A.page)).includes('odpowiedz B');

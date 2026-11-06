@@ -161,7 +161,7 @@ test.describe('audyt 2: zly input i edge cases', () => {
         // sprzatanie: usun self-kontakt (menu -> potwierdzenie inline),
         // plugin przelacza na pozostaly kontakt (Bartek)
         await clickMenuItem(P.A.page, 'Usuń kontakt');
-        await P.A.page.locator(`${POPUP} .arkszept-inline .arkszept-icon-btn`, {hasText: 'Usuń'}).click();
+        await P.A.page.locator(`${POPUP} .arkszept-inline .arkszept-del-contact`, {hasText: 'Usuń'}).click();
         audit.check('2.05: po sprzataniu 1 kontakt',
             (await P.A.page.locator(`${POPUP} .arkszept-contact-row`).count()) === 1);
         await openConversation(P.A.page, 'Bartek');

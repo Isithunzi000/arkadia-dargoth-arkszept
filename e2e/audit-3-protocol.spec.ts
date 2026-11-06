@@ -138,7 +138,7 @@ test.describe('audyt 3: protokol ArkSzept v1', () => {
             await sendWhisper(P.A.page, 'przed unpair');
             await P.A.pump();
             await clickMenuItem(P.A.page, 'Usuń parowanie');
-            await P.A.page.locator(`${POPUP} .arkszept-menu .arkszept-btn-danger`).click(); // Tak
+            await P.A.page.locator(`${POPUP} .arkszept-menu .arkszept-wipe-yes`).click(); // Tak
             await P.A.pump();
             audit.check('3.03: B dostal notke o rozparowaniu',
                 ((await popupHistoryText(P.B.page)) + ((await P.B.page.locator(POPUP).textContent()) ?? '')).length > 0);
@@ -375,7 +375,7 @@ test.describe('audyt 3: protokol ArkSzept v1', () => {
             await sendWhisper(P.A.page, 'tajnosc do wyciecia');
             await P.A.pump();
             await clickMenuItem(P.A.page, 'Wyczyść rozmowę');
-            await P.A.page.locator(`${POPUP} .arkszept-menu .arkszept-btn-danger`).click();
+            await P.A.page.locator(`${POPUP} .arkszept-menu .arkszept-wipe-yes`).click();
             const frames = await rawWhispers(P.A.page);
             const wipePayload = frames[frames.length - 1];
             await P.A.pump();
@@ -409,7 +409,7 @@ test.describe('audyt 3: protokol ArkSzept v1', () => {
                 (await P.A.page.locator(`${POPUP} .arkszept-shield`).getAttribute('class'))?.includes('arkszept-shield-ok') ?? false);
             // unpair
             await clickMenuItem(P.A.page, 'Usuń parowanie');
-            await P.A.page.locator(`${POPUP} .arkszept-menu .arkszept-btn-danger`).click();
+            await P.A.page.locator(`${POPUP} .arkszept-menu .arkszept-wipe-yes`).click();
             await P.A.pump();
             audit.check('3.13: po unpair composer zablokowany',
                 await P.A.page.locator(`${POPUP} textarea`).isDisabled());
@@ -703,7 +703,7 @@ test.describe('audyt 3: protokol ArkSzept v1', () => {
         await audit.T('3.22', async () => {
             // A rozparowuje lokalnie; ramka UNPAIR zostaje na drucie (B "offline")
             await clickMenuItem(P.A.page, 'Usuń parowanie');
-            await P.A.page.locator(`${POPUP} .arkszept-menu .arkszept-btn-danger`).click();
+            await P.A.page.locator(`${POPUP} .arkszept-menu .arkszept-wipe-yes`).click();
             // B (nadal sparowany) wysyla szept, zanim dowie sie o unpair
             await sendWhisper(P.B.page, 'skrzyzowany w locie');
             // teraz dostawa obu ramek
@@ -727,7 +727,7 @@ test.describe('audyt 3: protokol ArkSzept v1', () => {
             await startPair(P.A.page); // oferta na drucie, bez dostawy
             // A usuwa kontakt zanim oferta dotrze
             await clickMenuItem(P.A.page, 'Usuń kontakt');
-            await P.A.page.locator(`${POPUP} .arkszept-inline .arkszept-icon-btn`, {hasText: 'Usuń'}).click();
+            await P.A.page.locator(`${POPUP} .arkszept-inline .arkszept-del-contact`, {hasText: 'Usuń'}).click();
             audit.check('3.23: lista A pusta', (await P.A.page.locator(`${POPUP} .arkszept-contact-row`).count()) === 0);
             await P.A.pump(); // oferta dociera do B
             audit.note('3.23:baner-B', await P.B.page.locator(`${POPUP} .arkszept-banner`).isVisible().catch(() => false));

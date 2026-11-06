@@ -193,7 +193,7 @@ test.describe('audyt 4: wizualny i tekstowy UI', () => {
             audit.check('4.01: stopka wersji',
                 /^v\d+\.\d+\.\d+/.test((await P.A.page.locator(`${POPUP} .arkszept-footer`).textContent()) ?? ''));
             audit.check('4.01: przycisk wysylki z ogonkiem (F-3)',
-                (await P.A.page.locator(`${POPUP} button.arkszept-btn`).allTextContents()).some(t => t.trim() === 'Wyślij'));
+                (await P.A.page.locator(`${POPUP} button.arkszept-send`).allTextContents()).some(t => t.trim() === 'Wyślij'));
             await visualSweep(P.A.page, '4.01');
             await shotPanel(P.A.page, 'audit4-01-pusty-popup');
             audit.note('4.01:kontrolki', await controlReport(P.A.page));
@@ -303,7 +303,7 @@ test.describe('audyt 4: wizualny i tekstowy UI', () => {
             const viewTxt = (await sasView.textContent()) ?? '';
             audit.check('4.05: podpis widoku (ogonki)',
                 viewTxt.includes('Porównaj kod z rozmówcą poza grą — zgodność potwierdza poufność połączenia.'));
-            const ctaTitle = await sasView.locator('button.arkszept-btn').getAttribute('title');
+            const ctaTitle = await sasView.locator('button.arkszept-sas-cta').getAttribute('title');
             audit.check('4.05: tooltip CTA bez (WIRE-v2 pkt 8)',
                 ctaTitle === 'Potwierdź, że kody zgadzają się u obu stron');
             // pomiar: ile pikseli ma kontener historii w stanie SAS
@@ -321,7 +321,7 @@ test.describe('audyt 4: wizualny i tekstowy UI', () => {
             // tylko ~10 px skrawkiem bez mozliwosci dotarcia)
             const sasGeo = await P.A.page.evaluate(() => {
                 const hist = document.querySelector('.arkszept-root .arkszept-history');
-                const cta = document.querySelector('.arkszept-root .arkszept-sasview button.arkszept-btn');
+                const cta = document.querySelector('.arkszept-root .arkszept-sasview button.arkszept-sas-cta');
                 if (!hist || !cta) return {ok: false, why: 'brak widoku SAS/CTA'};
                 (cta as HTMLElement).scrollIntoView({block: 'nearest'});
                 const h = hist.getBoundingClientRect();
@@ -335,7 +335,7 @@ test.describe('audyt 4: wizualny i tekstowy UI', () => {
             await visualSweep(P.A.page, '4.05-sas');
             await shotPanel(P.A.page, 'audit4-05-widok-sas');
             // CTA zamyka widok SAS i wraca do rozmowy — po kliku widoku juz nie ma
-            await sasView.locator('button.arkszept-btn').click({timeout: 10000});
+            await sasView.locator('button.arkszept-sas-cta').click({timeout: 10000});
             await sasView.waitFor({state: 'detached', timeout: 10000}).catch(() => {});
             audit.check('4.05: widok SAS zamkniety po CTA', (await sasView.count()) === 0);
             audit.check('4.05: baner zniknal po weryfikacji',
@@ -370,7 +370,7 @@ test.describe('audyt 4: wizualny i tekstowy UI', () => {
             const afterTxt = (await reopened.textContent()) ?? '';
             audit.check('4.05: po weryfikacji', afterTxt.includes('Kod bezpieczeństwa zweryfikowany.'));
             audit.check('4.05: brak CTA po weryfikacji',
-                (await reopened.locator('button.arkszept-btn').count()) === 0);
+                (await reopened.locator('button.arkszept-sas-cta').count()) === 0);
             await visualSweep(P.A.page, '4.05-zweryfikowany');
             await shotPanel(P.A.page, 'audit4-05-zweryfikowany');
         });

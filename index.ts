@@ -2618,11 +2618,15 @@ const STYLE_CSS =
     // >= 32 px), textarea rosnie, Wyslij po prawej; meta-wiersz pod spodem
     ".arkszept-composer{display:flex;align-items:flex-end;gap:0.4rem;}" +
     ".arkszept-composer-tools{display:flex;gap:0.15rem;flex:0 0 auto;}" +
-    ".arkszept-tool-btn{position:relative;min-width:calc(32px * var(--window-font-scale, 1));min-height:calc(32px * var(--window-font-scale, 1));display:inline-flex;align-items:center;justify-content:center;border:calc(1px * var(--window-font-scale, 1)) solid var(--arkszept-border);border-radius:0.25rem;background:none;color:var(--arkszept-text-dim);cursor:pointer;padding:0;}" +
-    ".arkszept-tool-btn:hover:not(:disabled){border-color:var(--arkszept-accent);color:var(--arkszept-text);}" +
-    ".arkszept-tool-btn:disabled{cursor:not-allowed;opacity:0.5;}" +
-    ".arkszept-tool-btn:focus-visible{outline:calc(1px * var(--window-font-scale, 1)) solid var(--arkszept-accent);outline-offset:calc(1px * var(--window-font-scale, 1));}" +
-    ".arkszept-tool-btn .arkszept-ic{width:calc(16px * var(--window-font-scale, 1));height:calc(16px * var(--window-font-scale, 1));}" +
+    
+    
+    
+    ".arkszept-tool .arkszept-ic{width:calc(16px * var(--window-font-scale, 1));height:calc(16px * var(--window-font-scale, 1));}" +
+    // W1: przycisk narzedzia musi byc kotwica pozycjonowania dla nakladki
+    // cooldownu obrazu (.arkszept-img-cd, position:absolute) - bez tego
+    // odliczanie kotwiczy sie do rogu calego popupu (regula wlasna bo
+    // klasy natywne nie gwarantuja position:relative na tym elemencie)
+    ".arkszept-tool{position:relative;}" +
     ".arkszept-tool-active{color:var(--arkszept-accent);border-color:var(--arkszept-accent);}" +
     ".arkszept-composer .arkszept-textarea{flex:1 1 auto;min-width:0;}" +
     ".arkszept-composer-meta{display:flex;align-items:center;gap:0.5rem;min-height:1rem;font-size:calc(11px * var(--window-font-scale, 1));}" +
@@ -2658,7 +2662,7 @@ const STYLE_CSS =
     // U5: IoS - podglad, miniatura, overlay
     ".arkszept-ios-preview{display:flex;flex-direction:column;gap:0.5rem;padding:0.5rem;}" +
     ".arkszept-ios-encoding-note,.arkszept-vos-processing{color:var(--arkszept-text-dim);font-style:italic;padding:0.25rem 0;}" +
-    ".arkszept-btn.arkszept-busy{opacity:.55;cursor:wait;}" +
+    ".popup-btn.arkszept-busy{opacity:.55;cursor:wait;}" +
     ".arkszept-ios-img{max-width:100%;border-radius:0.4rem;align-self:center;}" +
     ".arkszept-ios-meta{color:var(--arkszept-text-dim);font-size:calc(12px * var(--window-font-scale, 1));}" +
     ".arkszept-ios-grayrow{display:flex;align-items:center;gap:0.35rem;font-size:calc(12px * var(--window-font-scale, 1));color:var(--arkszept-text);cursor:pointer;}" +
@@ -2716,21 +2720,10 @@ const STYLE_CSS =
     // F12: autoGrow - puste pole 1 linia (1.6 rem, rows=1), rosnie do 5 rem
     // przy pisaniu; po wyslaniu wraca do 1 linii
     ".arkszept-textarea{resize:vertical;min-height:1.6rem;max-height:5rem;overflow-y:auto;font-family:inherit;box-sizing:border-box;}" +
-    // CTA: tekst bg na akcencie (kontrast 7.49)
-    // F12: 28 px (podloga WCAG 2.2 SC 2.5.8 to 24 px) - budzet pikseli
-    ".arkszept-btn{padding:0.3rem 0.75rem;border:none;border-radius:0.25rem;background-color:var(--arkszept-accent);color:var(--arkszept-bg);cursor:pointer;font-size:calc(13px * var(--window-font-scale, 1));font-weight:500;min-height:calc(28px * var(--window-font-scale, 1));}" +
     // U8d: przycisk wysylki nie moze sie kurczyc - przy waskim oknie
     // (np. 480 px) sciskal sie ponizej szerokosci etykiety i ucinal ja.
-    // Regula ZA baza .arkszept-btn: straznik rt czyta pierwsze wystapienie
-    ".arkszept-composer .arkszept-btn{flex:0 0 auto;}" +
-    ".arkszept-btn:hover:not(:disabled){filter:brightness(0.92);}" +
-    ".arkszept-btn:disabled{opacity:0.5;cursor:default;}" +
-    // destrukcyjny: danger WYLACZNIE na tle bg (4.57; na surface byloby 4.12)
-    ".arkszept-btn-danger{background-color:var(--arkszept-bg);color:var(--arkszept-danger);border:calc(1px * var(--window-font-scale, 1)) solid var(--arkszept-danger);}" +
-    ".arkszept-btn-danger:hover:not(:disabled){filter:brightness(1.15);}" +
-    ".arkszept-icon-btn{padding:0.2rem 0.5rem;border:calc(1px * var(--window-font-scale, 1)) solid var(--arkszept-border);border-radius:0.25rem;background-color:var(--arkszept-surface-2);color:var(--arkszept-text);cursor:pointer;font-size:calc(12px * var(--window-font-scale, 1));line-height:1.2;min-width:calc(32px * var(--window-font-scale, 1));min-height:calc(32px * var(--window-font-scale, 1));}" +
-    ".arkszept-icon-btn:hover:not(:disabled){filter:brightness(1.15);}" +
-    ".arkszept-icon-btn:disabled{opacity:0.5;cursor:default;}" +
+    // Od etapu 3 geometrie przyciskow pilnuja klasy natywne klienta.
+    ".arkszept-composer .arkszept-send{flex:0 0 auto;}" +
     ".arkszept-pair{display:flex;flex-direction:column;gap:0.3rem;}" +
     ".arkszept-sas{font-family:monospace;font-size:calc(13px * var(--window-font-scale, 1));letter-spacing:0.08em;color:var(--arkszept-accent);font-weight:500;}" +
     ".arkszept-history-wrap{position:relative;flex:1 1 auto;display:flex;flex-direction:column;min-height:0;}" +
@@ -2802,14 +2795,14 @@ const STYLE_CSS =
     ".arkszept-sas-back{display:inline-flex;align-items:center;gap:0.3rem;}" +
     ".arkszept-sasview .arkszept-sas{font-size:calc(22px * var(--window-font-scale, 1));letter-spacing:0.12em;}" +
     // CTA widoku SAS: przyklejone do dolu scrollportu historii (F-6)
-    ".arkszept-sasview .arkszept-btn{position:sticky;bottom:0.4rem;}" +
+    ".arkszept-sasview .arkszept-sas-cta{position:sticky;bottom:0.4rem;}" +
     // baner warunkowy (par. 1 strefa 2): pelna szerokosc; desync = amber
     // F12: baner jedna linia (~34 px zamiast 46.8) - nowrap + ellipsis,
     // pelny tekst w title; CTA 24 px (podloga WCAG 2.2 SC 2.5.8)
     ".arkszept-banner{display:flex;align-items:center;gap:0.5rem;flex-wrap:nowrap;border:calc(1px * var(--window-font-scale, 1)) solid var(--arkszept-border);border-radius:0.25rem;background-color:var(--arkszept-surface-2);padding:0.25rem 0.5rem;font-size:calc(12px * var(--window-font-scale, 1));color:var(--arkszept-text);}" +
     ".arkszept-banner-warn{border-color:var(--arkszept-accent);border-left-width:calc(3px * var(--window-font-scale, 1));}" +
     ".arkszept-banner-text{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}" +
-    ".arkszept-banner .arkszept-btn{min-height:calc(24px * var(--window-font-scale, 1));padding:0.15rem 0.5rem;font-size:calc(12px * var(--window-font-scale, 1));flex:0 0 auto;}" +
+    ".arkszept-banner .arkszept-banner-cta{flex:0 0 auto;}" +
     ".arkszept-banner .arkszept-ic{width:calc(16px * var(--window-font-scale, 1));height:calc(16px * var(--window-font-scale, 1));color:var(--arkszept-accent);flex:0 0 auto;}" +
     // menu trojkropkowe (par. 1): jedyne zrodlo akcji; tlo bg trzyma kontrast
     // danger (na surface-2 bylby <4.5)
@@ -2864,7 +2857,7 @@ const STYLE_CSS =
     ".arkszept-msg-del{margin-left:auto;align-self:center;min-height:0;padding:0.1rem 0.3rem;border:none;border-radius:0.2rem;background:none;color:var(--arkszept-text-dim);font-size:calc(13px * var(--window-font-scale, 1));line-height:1;cursor:pointer;}" +
     ".arkszept-msg-del:hover{color:var(--arkszept-danger);background-color:var(--arkszept-surface-2);}" +
     ".arkszept-msg-confirm{display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap;padding:0.2rem 0;}" +
-    ".arkszept-msg-confirm .arkszept-btn{min-height:calc(28px * var(--window-font-scale, 1));font-size:calc(12px * var(--window-font-scale, 1));}" +
+    
     // dostepnosc (par. 9): fokus klawiatury zawsze widoczny
     ".arkszept-root :focus-visible{outline:calc(2px * var(--window-font-scale, 1)) solid var(--arkszept-accent);outline-offset:calc(1px * var(--window-font-scale, 1));}" +
     // F12: drugi stopien kompresji ponizej 240 px wysokosci roota
@@ -3198,7 +3191,7 @@ function renderSasView(c: Contact): void {
     const view = document.createElement("div");
     view.className = "arkszept-sasview";
 
-    const back = makeButton("arkszept-icon-btn arkszept-sas-back", "", "Wróć do rozmowy");
+    const back = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--icon arkszept-sas-back", "", "Wróć do rozmowy");
     back.innerHTML = swIcon("arrow-back");
     back.setAttribute("aria-label", "Wróć do rozmowy");
     back.addEventListener("click", () => {
@@ -3223,7 +3216,7 @@ function renderSasView(c: Contact): void {
 
     if (!c.machine.verified) {
         const cta = makeButton(
-            "arkszept-btn",
+            "popup-btn popup-btn--control popup-btn--solid arkszept-sas-cta",
             "Potwierdzam zgodność",
             "Potwierdź, że kody zgadzają się u obu stron"
         );
@@ -3256,7 +3249,7 @@ function renderEmptyOnboarding(c: Contact): void {
     text.textContent = "Ta rozmowa nie jest jeszcze szyfrowana";
     view.appendChild(text);
 
-    const cta = makeButton("arkszept-btn arkszept-empty-cta", "Sparuj", pairTooltip(c));
+    const cta = makeButton("popup-btn popup-btn--control popup-btn--solid arkszept-empty-cta", "Sparuj", pairTooltip(c));
     cta.addEventListener("click", () => {
         doPairClick();
     });
@@ -3492,7 +3485,7 @@ function renderHistory(): void {
                 // inline potwierdzenie usuwania w miejscu tresci dymka (F10)
                 const row = document.createElement("div");
                 row.className = "arkszept-msg-confirm";
-                const delLocal = makeButton("arkszept-btn", "Usuń u siebie", "Usuwa wiadomość tylko z Twojej historii");
+                const delLocal = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost popup-btn--danger arkszept-del-local", "Usuń u siebie", "Usuwa wiadomość tylko z Twojej historii");
                 delLocal.addEventListener("click", () => {
                     delConfirmEntry = null;
                     removeEntry(c, e);
@@ -3507,7 +3500,7 @@ function renderHistory(): void {
                 if (e.recipients) {
                     if (c.machine.session.active && c.encryptOut) {
                         const delAll = makeButton(
-                            "arkszept-btn arkszept-btn-danger",
+                            "popup-btn popup-btn--control popup-btn--sm popup-btn--ghost popup-btn--danger arkszept-del-all",
                             "Usuń u wszystkich odbiorców",
                             "Usuwa wiadomość u Ciebie i u wszystkich odbiorców"
                         );
@@ -3519,7 +3512,7 @@ function renderHistory(): void {
                     }
                 } else if (e.sessionFp === fp8Hex(c.machine.fp8) && c.machine.session.active && c.encryptOut) {
                     const delRemote = makeButton(
-                        "arkszept-btn arkszept-btn-danger",
+                        "popup-btn popup-btn--control popup-btn--sm popup-btn--ghost popup-btn--danger arkszept-del-remote",
                         "Usuń u obu stron",
                         "Usuwa wiadomość u Ciebie i u rozmówcy"
                     );
@@ -3529,7 +3522,7 @@ function renderHistory(): void {
                     });
                     row.appendChild(delRemote);
                 }
-                const cancel = makeButton("arkszept-icon-btn", "Anuluj", "Zostaw wiadomość");
+                const cancel = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost", "Anuluj", "Zostaw wiadomość");
                 cancel.addEventListener("click", () => {
                     delConfirmEntry = null;
                     renderHistory();
@@ -3918,7 +3911,7 @@ function renderBanner(): void {
         text.title = text.textContent;
         banner.appendChild(text);
         const cta = makeButton(
-            "arkszept-btn",
+            "popup-btn popup-btn--control popup-btn--sm popup-btn--solid arkszept-banner-cta",
             "Napraw szyfrowanie",
             "Wysyła do rozmówcy sygnał naprawy i kasuje parowanie po Twojej stronie"
         );
@@ -3937,13 +3930,13 @@ function renderBanner(): void {
                 "Oferta parowania od " + c.name + " — zaakceptuj, aby ustalić szyfrowane połączenie.";
             text.title = text.textContent;
             banner.appendChild(text);
-            const cta = makeButton("arkszept-btn", "Akceptuj", "Akceptuj otrzymaną ofertę parowania");
+            const cta = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--solid arkszept-banner-cta", "Akceptuj", "Akceptuj otrzymaną ofertę parowania");
             cta.addEventListener("click", () => {
                 void doAcceptClick();
             });
             banner.appendChild(cta);
             // B6: jawne odrzucenie oferty — rozmowca dostaje PAIR_REJECT
-            const rej = makeButton("arkszept-btn", "Odrzuć", "Odrzucasz ofertę parowania — rozmówca dowie się o odrzuceniu");
+            const rej = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost arkszept-banner-cta", "Odrzuć", "Odrzucasz ofertę parowania — rozmówca dowie się o odrzuceniu");
             rej.addEventListener("click", () => {
                 void doRejectClick();
             });
@@ -3964,7 +3957,7 @@ function renderBanner(): void {
         text.textContent = "Kod bezpieczeństwa do sprawdzenia — porównaj go z rozmówcą poza grą.";
         text.title = text.textContent;
         banner.appendChild(text);
-        const cta = makeButton("arkszept-btn", "Zweryfikuj", "Otwiera widok kodu bezpieczeństwa");
+        const cta = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--solid arkszept-banner-cta", "Zweryfikuj", "Otwiera widok kodu bezpieczeństwa");
         cta.addEventListener("click", () => {
             settingsOpen = false;
             sasViewOpen = true;
@@ -3985,7 +3978,7 @@ function renderBanner(): void {
         text.textContent = "Rozmowa niesparowana";
         text.title = "Ta rozmowa nie jest szyfrowana — sparuj, aby ustalić klucze";
         banner.appendChild(text);
-        const cta = makeButton("arkszept-btn", "Sparuj", pairTooltip(c));
+        const cta = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--solid arkszept-banner-cta", "Sparuj", pairTooltip(c));
         cta.addEventListener("click", () => {
             void doPairClick();
         });
@@ -4179,8 +4172,8 @@ function renderMenu(): void {
         const q = document.createElement("span");
         q.className = "arkszept-menu-q";
         q.textContent = "Na pewno?";
-        const yes = makeButton("arkszept-btn arkszept-btn-danger", "Tak", "Potwierdź akcję");
-        const no = makeButton("arkszept-icon-btn", "Nie", "Anuluj");
+        const yes = makeButton("popup-btn popup-btn--control popup-btn--ghost popup-btn--danger arkszept-wipe-yes", "Tak", "Potwierdź akcję");
+        const no = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost", "Nie", "Anuluj");
         yes.addEventListener("click", () => {
             const action = pendingConfirm;
             pendingConfirm = null;
@@ -4297,7 +4290,7 @@ function renderHelpView(): void {
     const view = document.createElement("div");
     view.className = "arkszept-help";
 
-    const back = makeButton("arkszept-icon-btn arkszept-help-back", "", "Wróć do rozmowy");
+    const back = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--icon arkszept-help-back", "", "Wróć do rozmowy");
     back.innerHTML = swIcon("arrow-back");
     back.setAttribute("aria-label", "Wróć do rozmowy");
     back.addEventListener("click", () => {
@@ -4357,7 +4350,7 @@ function renderTtlView(c: Contact): void {
     // pierwsze presety musza byc widoczne bez scrollowania
     const head = document.createElement("div");
     head.className = "arkszept-ttl-head";
-    const back = makeButton("arkszept-icon-btn arkszept-help-back", "", "Wróć do rozmowy");
+    const back = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--icon arkszept-help-back", "", "Wróć do rozmowy");
     back.innerHTML = swIcon("arrow-back");
     back.setAttribute("aria-label", "Wróć do rozmowy");
     back.addEventListener("click", () => {
@@ -5101,12 +5094,12 @@ function renderPicker(): void {
 
     const auto = document.createElement("div");
     auto.className = "arkszept-pick-auto";
-    const teamBtn = makeButton("arkszept-btn arkszept-pick-team", "Cała drużyna", "Zaznacz sparowane kontakty z aktualnej drużyny");
+    const teamBtn = makeButton("popup-btn popup-btn--control popup-btn--solid arkszept-pick-team", "Cała drużyna", "Zaznacz sparowane kontakty z aktualnej drużyny");
     teamBtn.addEventListener("click", () => {
         const names = apiRef && apiRef.team ? apiRef.team.getMembers() : [];
         mcAutoSelect(names, "Drużyna: brak sparowanych kontaktów do zaznaczenia");
     });
-    const locBtn = makeButton("arkszept-btn arkszept-pick-location", "Wszyscy na lokacji", "Zaznacz sparowane kontakty obecne na lokacji");
+    const locBtn = makeButton("popup-btn popup-btn--control popup-btn--solid arkszept-pick-location", "Wszyscy na lokacji", "Zaznacz sparowane kontakty obecne na lokacji");
     locBtn.addEventListener("click", () => {
         const objs = apiRef && apiRef.objects ? apiRef.objects.getObjectsOnLocation() : [];
         // B1: w Dargothie __category "player" = my sami, a inni gracze bez
@@ -5148,7 +5141,7 @@ function renderSettingsView(): void {
 
     const head = document.createElement("div");
     head.className = "arkszept-settings-head";
-    const back = makeButton("arkszept-icon-btn arkszept-settings-back", "", "Wróć");
+    const back = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--icon arkszept-settings-back", "", "Wróć");
     back.innerHTML = swIcon("arrow-back");
     back.setAttribute("aria-label", "Wróć");
     back.addEventListener("click", () => {
@@ -5201,14 +5194,14 @@ function renderSettingsView(): void {
         ? "Ustawianie — naciśnij kombinację klawiszy (Esc anuluje)…"
         : "Aktualny: " + formatVoiceBind(loadVoiceBind());
     bindRow.appendChild(bindLabel);
-    const setBtn = makeButton("arkszept-btn arkszept-bind-set", "Ustaw bind", "Przechwycenie następnej kombinacji klawiszy");
+    const setBtn = makeButton("popup-btn popup-btn--control popup-btn--solid arkszept-bind-set", "Ustaw bind", "Przechwycenie następnej kombinacji klawiszy");
     setBtn.addEventListener("click", () => {
         bindCapturing = true;
         renderHistory();
     });
     bindRow.appendChild(setBtn);
     if (loadVoiceBind()) {
-        const clearBtn = makeButton("arkszept-btn arkszept-bind-clear", "Wyczyść bind", "Kasuje zapisany bind nagrywania");
+        const clearBtn = makeButton("popup-btn popup-btn--control popup-btn--ghost arkszept-bind-clear", "Wyczyść bind", "Kasuje zapisany bind nagrywania");
         clearBtn.addEventListener("click", () => {
             saveVoiceBind(null);
             setStatus("Bind nagrywania wyczyszczony", "info");
@@ -5394,9 +5387,9 @@ function showInlineGuard(after: () => void): void {
     const text = document.createElement("span");
     text.className = "arkszept-inline-text arkszept-grow arkszept-c-info";
     text.textContent = "Masz niezapisane zmiany.";
-    const save = makeButton("arkszept-icon-btn", "Zapisz");
-    const discard = makeButton("arkszept-icon-btn", "Odrzuć");
-    const back = makeButton("arkszept-icon-btn", "Wróć");
+    const save = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost", "Zapisz");
+    const discard = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost", "Odrzuć");
+    const back = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost", "Wróć");
     save.addEventListener("click", () => {
         // akcje odlozona bierzemy PRZED submit - pomyslny submit robi
         // cancelInline, ktory czysci inlineGuardAction
@@ -5485,8 +5478,8 @@ function buildAddInline(host: HTMLElement): void {
 
     const btns = document.createElement("div");
     btns.className = "arkszept-add-btns";
-    const ok = makeButton("arkszept-icon-btn", "Dodaj");
-    const cancel = makeButton("arkszept-icon-btn", "Anuluj");
+    const ok = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost", "Dodaj");
+    const cancel = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost", "Anuluj");
     btns.appendChild(ok);
     btns.appendChild(cancel);
 
@@ -5571,8 +5564,8 @@ function buildEditInline(host: HTMLElement): void {
 
     const btns = document.createElement("div");
     btns.className = "arkszept-add-btns";
-    const ok = makeButton("arkszept-icon-btn", "Zapisz");
-    const cancel = makeButton("arkszept-icon-btn", "Anuluj");
+    const ok = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost", "Zapisz");
+    const cancel = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost", "Anuluj");
     btns.appendChild(ok);
     btns.appendChild(cancel);
 
@@ -5628,8 +5621,8 @@ function buildConfirmDeleteInline(): void {
     text.className = "arkszept-inline-text arkszept-grow arkszept-c-info";
     text.textContent = "Usunąć kontakt " + activeContactName + "?";
 
-    const ok = makeButton("arkszept-icon-btn", "Usuń");
-    const cancel = makeButton("arkszept-icon-btn", "Anuluj");
+    const ok = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost arkszept-del-contact", "Usuń");
+    const cancel = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost", "Anuluj");
 
     ok.onclick = () => confirmDeleteContact();
     cancel.onclick = () => cancelInline();
@@ -6916,7 +6909,7 @@ function renderVosPreview(): void {
     for (const v of plan.variants) {
         const codecName = v.codecId === 6 ? "Opus" : "Codec2";
         const play = makeButton(
-            "arkszept-btn arkszept-vos-play",
+            "popup-btn popup-btn--control popup-btn--solid arkszept-vos-play",
             plan.variants.length > 1 ? "Odtwórz (" + codecName + ")" : "Odtwórz",
             "Odsłuch zdekodowanej wiadomości — dokładnie to usłyszy odbiorca"
         );
@@ -6985,7 +6978,7 @@ function renderVosPreview(): void {
 
     const row = document.createElement("div");
     row.className = "arkszept-row";
-    const send = makeButton("arkszept-btn arkszept-vos-send", "Wyślij", "Wyślij wiadomość głosową do wskazanych odbiorców");
+    const send = makeButton("popup-btn popup-btn--control popup-btn--solid arkszept-vos-send", "Wyślij", "Wyślij wiadomość głosową do wskazanych odbiorców");
     send.disabled = new TextEncoder().encode(vosPreview.caption).length > 100 || plan.variants.length === 0;
     send.addEventListener("click", () => {
         // fala 4.0.21: busy na czas enkodu per wariant (feedback)
@@ -6996,7 +6989,7 @@ function renderVosPreview(): void {
             send.disabled = false;
         });
     });
-    const cancel = makeButton("arkszept-btn arkszept-vos-cancel", "Anuluj", "Porzuć nagranie");
+    const cancel = makeButton("popup-btn popup-btn--control popup-btn--ghost arkszept-vos-cancel", "Anuluj", "Porzuć nagranie");
     cancel.addEventListener("click", () => cancelVosPreview());
     row.appendChild(send);
     row.appendChild(cancel);
@@ -7730,7 +7723,7 @@ function renderIosPreview(): void {
 
     const row = document.createElement("div");
     row.className = "arkszept-row";
-    const send = makeButton("arkszept-btn arkszept-ios-send", "Wyślij", "Wyślij obraz do rozmówcy");
+    const send = makeButton("popup-btn popup-btn--control popup-btn--solid arkszept-ios-send", "Wyślij", "Wyślij obraz do rozmówcy");
     // fala B4: wysylka mozliwa tylko z GOTOWY (final, nie prowizorka,
     // nie w trakcie przeliczania) — dymek kontraktowy zamiast milczenia
     send.disabled =
@@ -7740,7 +7733,7 @@ function renderIosPreview(): void {
     send.addEventListener("click", () => {
         void sendIosPreview();
     });
-    const cancel = makeButton("arkszept-btn arkszept-ios-cancel", "Anuluj", "Porzuć obraz");
+    const cancel = makeButton("popup-btn popup-btn--control popup-btn--ghost arkszept-ios-cancel", "Anuluj", "Porzuć obraz");
     cancel.addEventListener("click", () => {
         iosSt.clear();
         iosSyncMirror();
@@ -8068,7 +8061,7 @@ function buildComposerTools(): {
 
     // U4b: nagrywanie VoS - klik start/stop; dostepnosc wg caps peera
     // (spec 16.4): renderMicGate liczy stan i tooltip
-    const micBtn = makeButton("arkszept-tool-btn arkszept-tool-mic", "", "Wiadomość głosowa — nagrywanie");
+    const micBtn = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--icon arkszept-tool arkszept-tool-mic", "", "Wiadomość głosowa — nagrywanie");
     micBtn.innerHTML = swIcon("mic") + "<span class=\"arkszept-img-cd\"></span>";
     micBtn.setAttribute("aria-label", "Nagraj wiadomość głosową");
     micBtn.addEventListener("click", () => {
@@ -8078,7 +8071,7 @@ function buildComposerTools(): {
 
     // U5: zalaczanie obrazow IoS - dostepnosc wg caps peera (I5) i
     // cooldownu (I2): renderImgGate liczy stan, tooltip i odliczanie
-    const imgBtn = makeButton("arkszept-tool-btn arkszept-tool-img", "", "Wyślij obraz");
+    const imgBtn = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--icon arkszept-tool arkszept-tool-img", "", "Wyślij obraz");
     imgBtn.innerHTML = swIcon("image") + "<span class=\"arkszept-img-cd\"></span>";
     imgBtn.setAttribute("aria-label", "Wyślij obraz");
     imgBtn.addEventListener("click", () => {
@@ -8086,14 +8079,14 @@ function buildComposerTools(): {
     });
 
     // U4c: glosowka z pliku - ten sam gate caps co nagrywanie (renderMicGate)
-    const fileBtn = makeButton("arkszept-tool-btn arkszept-tool-file", "", "Wiadomość głosowa z pliku");
+    const fileBtn = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--icon arkszept-tool arkszept-tool-file", "", "Wiadomość głosowa z pliku");
     fileBtn.innerHTML = swIcon("file") + "<span class=\"arkszept-img-cd\"></span>";
     fileBtn.setAttribute("aria-label", "Wiadomość głosowa z pliku");
     fileBtn.addEventListener("click", () => {
         void vosPickFile();
     });
 
-    const ttlBtn = makeButton("arkszept-tool-btn arkszept-tool-ttl", "", "Znikające wiadomości — wybierz czas");
+    const ttlBtn = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--icon arkszept-tool arkszept-tool-ttl", "", "Znikające wiadomości — wybierz czas");
     ttlBtn.innerHTML = swIcon("clock");
     ttlBtn.setAttribute("aria-label", "Znikające wiadomości");
     ttlBtn.addEventListener("click", () => {
@@ -8109,7 +8102,7 @@ function buildComposerTools(): {
     });
 
     // U7c: emoji picker - czyste UI (wstawia do pola, nigdy nie wysyla)
-    const emojiBtn = makeButton("arkszept-tool-btn arkszept-tool-emoji", "", "Wstaw emoji");
+    const emojiBtn = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--icon arkszept-tool arkszept-tool-emoji", "", "Wstaw emoji");
     emojiBtn.innerHTML = swIcon("smile");
     emojiBtn.setAttribute("aria-label", "Wstaw emoji");
     emojiBtn.setAttribute("aria-haspopup", "dialog");
@@ -8153,7 +8146,7 @@ function buildContent(): HTMLElement {
     list.setAttribute("aria-label", "Lista kontaktów");
     list.tabIndex = 0;
 
-    const addBtn = makeButton("arkszept-btn arkszept-add-btn", "+ Dodaj kontakt");
+    const addBtn = makeButton("popup-btn popup-btn--control popup-btn--solid arkszept-add-btn", "+ Dodaj kontakt");
     addBtn.addEventListener("click", () => {
         if (!twoPane) {
             singlePaneView = "conversation";
@@ -8163,7 +8156,7 @@ function buildContent(): HTMLElement {
     });
 
     // U2 (UI-v3 pkt 3/8): stopka listy = [+ Dodaj kontakt] + [⚙ Ustawienia]
-    const settingsBtn = makeButton("arkszept-icon-btn arkszept-settings-btn", "", "Ustawienia");
+    const settingsBtn = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--icon arkszept-settings-btn", "", "Ustawienia");
     settingsBtn.innerHTML = swIcon("gear");
     settingsBtn.setAttribute("aria-label", "Ustawienia");
     settingsBtn.addEventListener("click", () => {
@@ -8189,7 +8182,7 @@ function buildContent(): HTMLElement {
     const contactRow = document.createElement("div");
     contactRow.className = "arkszept-row";
 
-    const backBtn = makeButton("arkszept-back arkszept-icon-btn", "", "Wróć do listy rozmów");
+    const backBtn = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--icon arkszept-back", "", "Wróć do listy rozmów");
     backBtn.innerHTML = swIcon("arrow-back");
     backBtn.setAttribute("aria-label", "Wróć do listy rozmów");
     const backBadge = document.createElement("span");
@@ -8333,7 +8326,10 @@ function buildContent(): HTMLElement {
         }
     });
 
-    const sendBtn = makeButton("arkszept-btn", "Wyślij");
+    const sendBtn = makeButton(
+        "popup-btn popup-btn--control popup-btn--solid arkszept-send",
+        "Wyślij"
+    );
 
     const composerRow = document.createElement("div");
     composerRow.className = "arkszept-composer";

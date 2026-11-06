@@ -28,7 +28,7 @@ import {
 } from './audit-helpers';
 
 const ENCRYPT_LABEL = `${POPUP} .arkszept-encrypt`;
-const SEND = `${POPUP} .arkszept-btn:has-text("Wyślij")`;
+const SEND = `${POPUP} .arkszept-send`;
 
 async function sendText(page: Player['page'], text: string): Promise<void> {
     await page.locator(`${POPUP} textarea`).fill(text);
@@ -138,7 +138,7 @@ test.describe.serial('arkszept e2e: interlock encryptOut OFF', () => {
         expect(await popupHistoryText(P.A.page)).toContain('Wysłano ofertę parowania dla Czarek');
         // sprzatanie Czarka
         await clickMenuItem(P.A.page, 'Usuń kontakt');
-        await P.A.page.locator(`${POPUP} .arkszept-inline .arkszept-icon-btn`, {hasText: 'Usuń'}).click();
+        await P.A.page.locator(`${POPUP} .arkszept-inline .arkszept-del-contact`, {hasText: 'Usuń'}).click();
         await openConversation(P.A.page, 'Bartek');
         // wlacz z powrotem Szyfruj: marker wraca na drut
         await P.A.page.locator(`${ENCRYPT_LABEL} input[type=checkbox]`).check();

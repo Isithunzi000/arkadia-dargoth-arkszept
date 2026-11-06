@@ -52,7 +52,7 @@ async function reactionsOf(page: Player['page'], msgText: string): Promise<strin
 
 async function sendText(page: Player['page'], text: string): Promise<void> {
     await page.locator(`${POPUP} textarea`).fill(text);
-    await page.locator(`${POPUP} .arkszept-btn:has-text("Wyślij")`).click();
+    await page.locator(`${POPUP} .arkszept-send`).click();
 }
 
 test.describe.serial('arkszept e2e: reakcje emoji U6c (dwaj gracze)', () => {
@@ -215,7 +215,7 @@ test.describe.serial('arkszept e2e: reakcje emoji U6c (dwaj gracze)', () => {
         // przeplyw jak w arkszept.spec 08)
         await clickMenuItem(P.A.page, 'Wyczyść rozmowę');
         await expect(P.A.page.locator(`${POPUP} .arkszept-menu`)).toContainText('Na pewno?');
-        await P.A.page.locator(`${POPUP} .arkszept-menu .arkszept-btn-danger`).click();
+        await P.A.page.locator(`${POPUP} .arkszept-menu .arkszept-wipe-yes`).click();
         await expect.poll(async () => {
             await pumpAll(P.A, P.B);
             return (await popupHistoryText(P.B.page)).includes('Historia wyczyszczona na żądanie rozmówcy');

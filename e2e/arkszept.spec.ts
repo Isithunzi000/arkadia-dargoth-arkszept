@@ -592,7 +592,7 @@ test.describe('arkszept ArkSzept-v1 UI F3 - dwaj gracze, pelna macierz', () => {
         expect(await popupHistoryText(pageA)).toContain('tajne zlecenie');
 
         await clickMenuItem(pageA, 'Wyczyść rozmowę');
-        await pageA.locator(`${POPUP} .arkszept-menu .arkszept-btn-danger`).click(); // Tak
+        await pageA.locator(`${POPUP} .arkszept-menu .arkszept-wipe-yes`).click(); // Tak
         await pump();
 
         await expect(pageA.locator(`${POPUP} .arkszept-status`)).toContainText('dostarczono do serwera');
@@ -699,7 +699,7 @@ test.describe('arkszept ArkSzept-v1 UI F3 - dwaj gracze, pelna macierz', () => {
         await pageB.locator(`${POPUP} .arkszept-inline button:has-text("Anuluj")`).click();
         await expect(pageB.locator(`${POPUP} .arkszept-contact-row`)).toHaveCount(2);
         await clickMenuItem(pageB, 'Usuń kontakt');
-        await pageB.locator(`${POPUP} .arkszept-inline .arkszept-icon-btn`, {hasText: 'Usuń'}).click();
+        await pageB.locator(`${POPUP} .arkszept-inline .arkszept-del-contact`, {hasText: 'Usuń'}).click();
         await expect(pageB.locator(`${POPUP} .arkszept-contact-row`)).toHaveCount(1);
         // po skasowaniu plugin przelacza na pozostaly kontakt (Adam)
         await expect(pageB.locator(`${POPUP} .arkszept-conv-name`)).toContainText('Adam');
@@ -855,7 +855,7 @@ test.describe('arkszept ArkSzept-v1 UI F3 - dwaj gracze, pelna macierz', () => {
         await openPopup(pageA);
         // 1) stan bez kontaktu: usuwamy ostatni (Bartek) z menu kontaktu
         await clickMenuItem(pageA, 'Usuń kontakt');
-        await pageA.locator(`${POPUP} .arkszept-inline .arkszept-icon-btn`, {hasText: 'Usuń'}).click();
+        await pageA.locator(`${POPUP} .arkszept-inline .arkszept-del-contact`, {hasText: 'Usuń'}).click();
         await expect(pageA.locator(`${POPUP} .arkszept-contact-row`)).toHaveCount(0);
         await expect(pageA.locator(`${POPUP} .arkszept-menu-btn`)).toHaveAttribute('title', 'Pomoc');
         // 2) rozciagniecie okna za prawa krawedz (+140 px -> root ~778 >= 640)

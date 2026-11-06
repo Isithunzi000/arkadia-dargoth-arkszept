@@ -109,7 +109,7 @@ test.describe.serial('arkszept e2e: wyciszenie + playback glosowek', () => {
         // sprzatanie Darka
         await openConversation(P.A.page, 'Darek');
         await clickMenuItem(P.A.page, 'Usuń kontakt');
-        await P.A.page.locator(`${POPUP} .arkszept-inline .arkszept-icon-btn`, {hasText: 'Usuń'}).click();
+        await P.A.page.locator(`${POPUP} .arkszept-inline .arkszept-del-contact`, {hasText: 'Usuń'}).click();
         await gotoList(P.A.page);
     });
 
@@ -214,7 +214,7 @@ test.describe.serial('arkszept e2e: wyciszenie + playback glosowek', () => {
         await sendVoice(P, 2);
         await clickMenuItem(P.A.page, 'Wyczyść rozmowę');
         await expect(P.A.page.locator(`${POPUP} .arkszept-menu`)).toContainText('Na pewno?');
-        await P.A.page.locator(`${POPUP} .arkszept-menu .arkszept-btn-danger`).click();
+        await P.A.page.locator(`${POPUP} .arkszept-menu .arkszept-wipe-yes`).click();
         await expect.poll(async () => {
             await pumpAll(P.A, P.B);
             return (await popupHistoryText(P.B.page)).includes('Historia wyczyszczona na żądanie rozmówcy');

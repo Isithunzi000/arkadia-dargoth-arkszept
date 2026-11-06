@@ -56,7 +56,7 @@ async function sendBtnGeo(page: Page): Promise<{
 }> {
     return await page.evaluate(() => {
         const root = document.querySelector('.arkszept-root');
-        const btn = document.querySelector('.arkszept-root .arkszept-composer button.arkszept-btn');
+        const btn = document.querySelector('.arkszept-root .arkszept-composer .arkszept-send');
         const hist = document.querySelector('.arkszept-root .arkszept-history');
         const status = document.querySelector('.arkszept-root .arkszept-status');
         if (!root || !btn || !hist || !status) {

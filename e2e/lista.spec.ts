@@ -30,7 +30,7 @@ const LIST = `${POPUP} .arkszept-contact-row`;
 
 async function sendText(page: Player['page'], text: string): Promise<void> {
     await page.locator(`${POPUP} textarea`).fill(text);
-    await page.locator(`${POPUP} .arkszept-btn:has-text("Wyślij")`).click();
+    await page.locator(`${POPUP} .arkszept-send`).click();
 }
 
 async function pairWith(P: Record<'A' | 'B' | 'C', Player>, contactAtA: string, peerTag: 'B' | 'C'): Promise<void> {

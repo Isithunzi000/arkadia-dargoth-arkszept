@@ -31,7 +31,7 @@ import {
 import {pushText} from './support/mocks';
 
 const OUTPUT = '#main_text_output_msg_wrapper';
-const SEND = `${POPUP} .arkszept-btn:has-text("Wyślij")`;
+const SEND = `${POPUP} .arkszept-send`;
 
 async function sendText(page: Player['page'], text: string): Promise<void> {
     await page.locator(`${POPUP} textarea`).fill(text);
@@ -201,7 +201,7 @@ test.describe.serial('arkszept e2e: telepatia (dwaj gracze)', () => {
         // przeplyw inline jak w arkszept.spec 13)
         await clickMenuItem(P.A.page, 'Usuń kontakt');
         await expect(P.A.page.locator(POPUP)).toContainText('Usunąć kontakt Czarek?');
-        await P.A.page.locator(`${POPUP} .arkszept-inline .arkszept-icon-btn`, {hasText: 'Usuń'}).click();
+        await P.A.page.locator(`${POPUP} .arkszept-inline .arkszept-del-contact`, {hasText: 'Usuń'}).click();
         await expect(P.A.page.locator(`${POPUP} .arkszept-contact-row`)).toHaveCount(1);
     });
 

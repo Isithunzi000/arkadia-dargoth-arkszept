@@ -550,7 +550,7 @@ test.describe.serial('arkszept e2e: media zaawansowane (E7)', () => {
             return await P.B.page.locator(`${POPUP} .arkszept-img-thumb`).count();
         }, {timeout: 120000}).toBe(thumbs0 + 1);
         await clickMenuItem(P.A.page, 'Wyczyść rozmowę');
-        await P.A.page.locator(`${POPUP} .arkszept-menu .arkszept-btn-danger`).click();
+        await P.A.page.locator(`${POPUP} .arkszept-menu .arkszept-wipe-yes`).click();
         await expect.poll(async () => {
             await pumpAll(P.A, P.B);
             return (await popupHistoryText(P.B.page)).includes('Historia wyczyszczona');

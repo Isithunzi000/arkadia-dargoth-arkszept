@@ -342,16 +342,15 @@ class TestV2UiEmptyState(unittest.TestCase):
 
     def test_touch_targets_32px(self):
         # UI-v2 par. 9: cel dotyku >= 32px na elementach interaktywnych.
-        # F12 (2026-09-18): kontrolki paska i CTA 28 px - podloga WCAG 2.2
-        # SC 2.5.8 to 24 px, a ~8 px z kazdej kontrolki wraca do historii
-        # wiadomosci (budzet pikseli, zatwierdzony plan fali F12);
-        # pozycje menu i icon-btn zostaja na 32 px (menu to lista
-        # dotykowa, tam 32 px ma znaczenie)
-        for sel in ['".arkszept-icon-btn{', '".arkszept-menu-item{']:
+        # Od etapu 3 (PLAN-UI-4.1.0) przyciski rodziny popup-btn maja
+        # geometrie z klas natywnych klienta - tu nie do sprawdzenia
+        # statycznie (waliduje je pelna macierz na zywym kliencie).
+        # Pozycje menu zostaja wlasne do etapu 5: 32 px (lista dotykowa).
+        for sel in ['".arkszept-menu-item{']:
             i = self.ts.index(sel)
             block = self.ts[i:i + 600].split("}")[0]
             self.assertIn("32px", block, f"cel dotyku < 32px: {sel}")
-        for sel in ['".arkszept-btn{', '".arkszept-menu-btn{', '".arkszept-shield{']:
+        for sel in ['".arkszept-menu-btn{', '".arkszept-shield{']:
             i = self.ts.index(sel)
             block = self.ts[i:i + 600].split("}")[0]
             self.assertIn("28px", block, f"kontrolka paska != 28px: {sel}")

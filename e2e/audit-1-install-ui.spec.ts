@@ -200,7 +200,7 @@ test.describe('audyt 1: instalacja i UI', () => {
         audit.check('07: Nie zostawia historie', (await popupHistoryText(P.A.page)).includes('wiadomosc do dymkow'));
         // Tak czysci
         await clickMenuItem(P.A.page, 'Wyczyść rozmowę');
-        await P.A.page.locator(`${POPUP} .arkszept-menu .arkszept-btn-danger`).click();
+        await P.A.page.locator(`${POPUP} .arkszept-menu .arkszept-wipe-yes`).click();
         await P.A.pump();
         audit.check('07: WIPE czysci historie B', !(await popupHistoryText(P.B.page)).includes('wiadomosc do dymkow'));
         audit.check('07: notka WIPE u B', (await popupHistoryText(P.B.page)).includes('Historia wyczyszczona'));
@@ -226,7 +226,7 @@ test.describe('audyt 1: instalacja i UI', () => {
             // sprzatanie: usun dodany kontakt (menu -> potwierdzenie
             // inline), plugin przelacza na pozostaly kontakt (Adam)
             await clickMenuItem(P.B.page, 'Usuń kontakt');
-            await P.B.page.locator(`${POPUP} .arkszept-inline .arkszept-icon-btn`, {hasText: 'Usuń'}).click();
+            await P.B.page.locator(`${POPUP} .arkszept-inline .arkszept-del-contact`, {hasText: 'Usuń'}).click();
             audit.check('09: po sprzataniu 1 kontakt', (await P.B.page.locator(`${POPUP} .arkszept-contact-row`).count()) === 1);
             await openConversation(P.B.page, 'Adam');
         });

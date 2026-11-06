@@ -256,7 +256,7 @@ class TestF8UiFixes(unittest.TestCase):
     def test_f6_sticky_ctas(self):
         # SAS: CTA sticky na spodzie scrollportu historii (kod SAS zostaje
         # czytelny od gory, akcja zawsze pod reka).
-        self.assertIn("position:sticky", self.css(".arkszept-sasview .arkszept-btn"),
+        self.assertIn("position:sticky", self.css(".arkszept-sasview .arkszept-sas-cta"),
                       "F-6: CTA widoku SAS ma byc sticky")
         # Empty state: sticky CTA nakladalo sie na naglowek przy 80 px
         # viewporcie - tam CTA siedzi w naturalnym rytmie (naglowek, CTA),
@@ -613,11 +613,10 @@ class TestF12LayoutBudget(unittest.TestCase):
         # U1: select zastapiony lista kontaktow (UI-v3 pkt 3)
         self.assertIn('".arkszept-contact-list{', self.ts)
 
-    def test_send_button_28px(self):
-        m = re.search(r'"\.arkszept-btn\{[^}]*\}"', self.ts)
-        self.assertIsNotNone(m, "nie znaleziono reguly .arkszept-btn")
-        self.assertIn("min-height:calc(28px * var(--window-font-scale, 1))",
-                      m.group(0))
+    def test_send_button_native(self):
+        # etap 3: wysylka na klasach natywnych (geometria po stronie klienta)
+        self.assertIn('"popup-btn popup-btn--control popup-btn--solid arkszept-send"',
+                      self.ts, "przycisk wysylki bez klas natywnych")
 
     def test_root_budget_tighter(self):
         # ciaśniejszy budzet roota: gap 0.3->0.25 rem, padding 0.6->0.45 rem
@@ -647,12 +646,12 @@ class TestF12LayoutBudget(unittest.TestCase):
         self.assertIn("white-space:nowrap", rule)
         self.assertIn("text-overflow:ellipsis", rule)
 
-    def test_banner_cta_compact(self):
-        # CTA banera 24 px (podloga WCAG 2.2 SC 2.5.8) - nie 28 jak pasek
-        m = re.search(r'"\.arkszept-banner \.arkszept-btn\{[^}]*\}"', self.ts)
-        self.assertIsNotNone(m, "nie znaleziono reguly .arkszept-banner .arkszept-btn")
-        self.assertIn("min-height:calc(24px * var(--window-font-scale, 1))",
-                      m.group(0))
+    def test_banner_cta_native(self):
+        # etap 3: CTA banera na klasach natywnych --sm (geometria klienta);
+        # regula wlasna pilnuje tylko, zeby CTA nie rozciagala banera
+        m = re.search(r'"\.arkszept-banner \.arkszept-banner-cta\{[^}]*\}"', self.ts)
+        self.assertIsNotNone(m, "nie znaleziono reguly .arkszept-banner .arkszept-banner-cta")
+        self.assertIn("flex:0 0 auto", m.group(0))
 
     def test_banner_full_text_in_title(self):
         # ellipsis ucina tekst - pelna tresc musi byc w title (tooltip);
@@ -1092,8 +1091,8 @@ class TestU8dSettingsCosmetics(unittest.TestCase):
         # position:relative - odliczanie cooldownu kotwiczylo sie do rogu
         # calego popupu (nakladalo sie na stopke), nie do przycisku.
         import re as _re
-        m = _re.search(r'"\.arkszept-tool-btn\{([^}]*)\}"', self.ts)
-        self.assertIsNotNone(m, "brak reguly CSS arkszept-tool-btn")
+        m = _re.search(r'"\.arkszept-tool\{([^}]*)\}"', self.ts)
+        self.assertIsNotNone(m, "brak reguly CSS .arkszept-tool")
         self.assertIn("position:relative", m.group(1),
                       "tool-btn bez position:relative - img-cd kotwiczy do popupu")
 

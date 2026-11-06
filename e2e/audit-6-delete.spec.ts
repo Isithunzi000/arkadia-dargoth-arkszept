@@ -73,8 +73,8 @@ test('fala F10: usuwanie wiadomosci', async ({browser}) => {
     // wiec dalej lokatory GLOBALNE na .arkszept-msg-confirm (nie przez hasText dymka)
     const confirm = pageA.locator(`${POPUP} .arkszept-msg-confirm`);
     await expect(confirm).toBeVisible();
-    await expect(confirm.locator('.arkszept-btn', {hasText: 'Usuń u siebie'})).toBeVisible();
-    await expect(confirm.locator('.arkszept-btn', {hasText: 'Usuń u obu stron'})).toBeVisible();
+    await expect(confirm.locator('.arkszept-del-local')).toBeVisible();
+    await expect(confirm.locator('.arkszept-del-remote')).toBeVisible();
     await expect(confirm.locator('button', {hasText: 'Anuluj'})).toBeVisible();
     expect(await popupHistoryText(pageA)).not.toContain('pierwsza do kasowania');
     await shot(pageA, 'f10-01-potwierdzenie');
@@ -85,7 +85,7 @@ test('fala F10: usuwanie wiadomosci', async ({browser}) => {
 
     // --- 02: Usun u siebie — tylko historia A ------------------------------
     await ownBubble.locator('.arkszept-msg-del').click();
-    await pageA.locator(`${POPUP} .arkszept-msg-confirm .arkszept-btn`, {hasText: 'Usuń u siebie'}).click();
+    await pageA.locator(`${POPUP} .arkszept-del-remote`, {hasText: 'Usuń u siebie'}).click();
     await expect(pageA.locator(`${POPUP} .arkszept-msg-confirm`)).toHaveCount(0);
     expect(await popupHistoryText(pageA)).not.toContain('pierwsza do kasowania');
     expect(await popupHistoryText(pageB)).toContain('pierwsza do kasowania');
@@ -100,7 +100,7 @@ test('fala F10: usuwanie wiadomosci', async ({browser}) => {
         .locator('.arkszept-msg-del')
         .click();
     await pageA
-        .locator(`${POPUP} .arkszept-msg-confirm .arkszept-btn`, {hasText: 'Usuń u obu stron'})
+        .locator(`${POPUP} .arkszept-del-remote`, {hasText: 'Usuń u obu stron'})
         .click();
     // Fala D, wariant B: żądanie czeka na echo; dopiero onDelivered zdejmuje
     // inline potwierdzenie i usuwa wpis, nigdy optymistycznie po samym kliku.
@@ -120,7 +120,7 @@ test('fala F10: usuwanie wiadomosci', async ({browser}) => {
 
     // re-pair: nowa epoka sesji, liczniki od zera
     await clickMenuItem(pageA, 'Usuń parowanie');
-    await pageA.locator(`${POPUP} .arkszept-menu .arkszept-btn-danger`).click();
+    await pageA.locator(`${POPUP} .arkszept-menu .arkszept-wipe-yes`).click();
     await pump();
     await pairBoth(pageA, pageB, pumpA, pumpB);
 
@@ -134,8 +134,8 @@ test('fala F10: usuwanie wiadomosci', async ({browser}) => {
         .locator('.arkszept-msg-del')
         .click();
     const confirmOld = pageA.locator(`${POPUP} .arkszept-msg-confirm`);
-    await expect(confirmOld.locator('.arkszept-btn', {hasText: 'Usuń u siebie'})).toBeVisible();
-    await expect(confirmOld.locator('.arkszept-btn', {hasText: 'Usuń u obu stron'})).toHaveCount(0);
+    await expect(confirmOld.locator('.arkszept-del-local')).toBeVisible();
+    await expect(confirmOld.locator('.arkszept-del-remote')).toHaveCount(0);
     await confirmOld.locator('button', {hasText: 'Anuluj'}).click();
 
     // zdalne skasowanie wiadomosci z NOWEJ epoki: licznik koliduje ze stara
@@ -145,7 +145,7 @@ test('fala F10: usuwanie wiadomosci', async ({browser}) => {
         .locator('.arkszept-msg-del')
         .click();
     await pageA
-        .locator(`${POPUP} .arkszept-msg-confirm .arkszept-btn`, {hasText: 'Usuń u obu stron'})
+        .locator(`${POPUP} .arkszept-del-remote`, {hasText: 'Usuń u obu stron'})
         .click();
     await pump();
     const histB4 = await popupHistoryText(pageB);
@@ -173,7 +173,7 @@ test('fala F10: usuwanie wiadomosci', async ({browser}) => {
         .locator('.arkszept-msg-del')
         .click();
     await pageA
-        .locator(`${POPUP} .arkszept-msg-confirm .arkszept-btn`, {hasText: 'Usuń u obu stron'})
+        .locator(`${POPUP} .arkszept-del-remote`, {hasText: 'Usuń u obu stron'})
         .click();
     // ramka DELETE = ostatni szept wyslany przez A (do replayu)
     const framesA = await rawWhispers(pageA);

@@ -25,7 +25,7 @@ import {
     startPlayers,
 } from './audit-helpers';
 
-const SEND = `${POPUP} .arkszept-btn:has-text("Wyślij")`;
+const SEND = `${POPUP} .arkszept-send`;
 const ENCRYPT_LABEL = `${POPUP} .arkszept-encrypt`;
 
 async function sendText(page: Player['page'], text: string): Promise<void> {
@@ -254,7 +254,7 @@ test.describe.serial('arkszept e2e: kompozer, warstwy, TTL, emoji, bind', () => 
             .toContain('Emoji wymagają szyfrowania — sparuj kontakt, aby używać');
         // sprzatanie Czarka
         await clickMenuItem(P.A.page, 'Usuń kontakt');
-        await P.A.page.locator(`${POPUP} .arkszept-inline .arkszept-icon-btn`, {hasText: 'Usuń'}).click();
+        await P.A.page.locator(`${POPUP} .arkszept-inline .arkszept-del-contact`, {hasText: 'Usuń'}).click();
         await openConversation(P.A.page, 'Bartek');
         // sparowany, ale Szyfruj OFF = emoji tez gate'owane (inny tooltip)
         await P.A.page.locator(`${ENCRYPT_LABEL} input[type=checkbox]`).uncheck();

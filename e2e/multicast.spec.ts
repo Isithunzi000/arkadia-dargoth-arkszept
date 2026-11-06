@@ -30,7 +30,7 @@ import {
 } from './audit-helpers';
 import {GMCP_PATHS, pushGmcp, pushText} from './support/mocks';
 
-const SEND = `${POPUP} .arkszept-btn:has-text("Wyślij")`;
+const SEND = `${POPUP} .arkszept-send`;
 const PICKER = `${POPUP} .arkszept-picker`;
 
 async function sendText(page: Player['page'], text: string): Promise<void> {
@@ -117,7 +117,7 @@ test.describe.serial('arkszept e2e: multicast (trzej gracze)', () => {
         // sprzatanie Darka
         await openConversation(P.A.page, 'Darek');
         await clickMenuItem(P.A.page, 'Usuń kontakt');
-        await P.A.page.locator(`${POPUP} .arkszept-inline .arkszept-icon-btn`, {hasText: 'Usuń'}).click();
+        await P.A.page.locator(`${POPUP} .arkszept-inline .arkszept-del-contact`, {hasText: 'Usuń'}).click();
         await openConversation(P.A.page, 'Bartek');
     });
 
@@ -250,7 +250,7 @@ test.describe.serial('arkszept e2e: multicast (trzej gracze)', () => {
         await openConversation(P.C.page, 'Adam');
         await clickMenuItem(P.C.page, 'Usuń parowanie');
         await expect(P.C.page.locator(`${POPUP} .arkszept-menu`)).toContainText('Na pewno?');
-        await P.C.page.locator(`${POPUP} .arkszept-menu .arkszept-btn-danger`).click();
+        await P.C.page.locator(`${POPUP} .arkszept-menu .arkszept-wipe-yes`).click();
         await pumpAll(P.A, P.C); // ramka UNPAIR leci do A
         await sendText(P.A.page, 'tylko dla sparowanych');
         // NAJPIERW pompa (echo nogi ma 5 s realnego czasu - observacja bez
