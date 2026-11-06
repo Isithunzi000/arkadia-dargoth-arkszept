@@ -117,6 +117,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** pierwszy kandydat zwraca `dup`, drugi poprawnie odszyfrowuje; warianty `inactive`, zły tag i brak sesji. Odbiór kończy się jednym skutkiem i zero komend.
 - **Zakończenie:** istniejące testy D4/fallback i nowe permutacje kandydatów przechodzą; brak regresji wydajności przy maksymalnej liczbie kandydatów.
 - **Zależności:** 3.2. K0.
+- **Wykonano 2026-11-06:** `decodeAndDispatch()` zapamiętuje `sawDup`, ale kontynuuje sprawdzanie pozostałych aktywnych kandydatów; poprawne `open` kończy odbiór jednym skutkiem, a same duplikaty po wyczerpaniu listy kończą się cicho bez reprintu i desync. `inactive`, fail-open i brak komend automatycznych pozostają zachowane. Testy primary/fallback, obu kolejności dup/zły tag, braku sesji oraz 64 kandydatów mają lokalny dowód RED→GREEN: przed poprawką 6/12 padało, po niej 12/12 przechodzi. Pełne bramki: 507/507 Node 24, 350 testów Python (2 pominięte), TypeScript 7.0.2 `tsc --noEmit` i dwa identyczne buildy ZIP.
 
 #### 3.7. PAIR_REJECT bez identyfikatora oferty
 
