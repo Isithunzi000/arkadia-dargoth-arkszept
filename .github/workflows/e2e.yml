@@ -1,9 +1,13 @@
 name: E2E
 
 on:
-  # push wylaczony: pelna macierz jest dispatchowana raz, przed wydaniem
-  # (PLAN-UI-4.1.0, ustalenie 2026-11-06). Wlaczyc z powrotem po wydaniu
-  # 4.1.0, jesli wlasciciel zdecyduje o przebiegach pushowych.
+  # push przywrocony tymczasowo: endpoint dispatch zwraca 404 na kluczu
+  # fine-grained (rewerified 2026-11-06; rerun dziala, dispatch nie),
+  # wiec jedyna macierz przed wydaniem 4.1.0 odpala zdarzenie push.
+  # Wylaczyc po wydaniu.
+  push:
+    branches: [main]
+    paths: [index.ts, arkszept_audio*.js, dist/arkszept.zip, e2e/**, playwright.arkszept.config.ts, .github/workflows/e2e.yml]
   workflow_dispatch:
     inputs:
       project:
