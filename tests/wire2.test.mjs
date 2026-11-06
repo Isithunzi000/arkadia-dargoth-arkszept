@@ -473,7 +473,7 @@ test("seal: awaria zapisu PRZERYWA wysylke, licznik nie zuzyty", async () => {
     assert.equal(opened.kind, "ok");
 });
 
-test("seal: odmowa przy przepelnieniu licznika (limit implementacji 2^53)", async () => {
+test("seal: odmowa przy przepelnieniu licznika (limit implementacji 2^32)", async () => {
     const keysA = await deriveSessionKeys2(hex(TV2_PRIVA), hex(TV2_PUBA), hex(TV2_PUBB));
     const s = new Session2({
         kSend: keysA.kSend, kRecv: keysA.kRecv,

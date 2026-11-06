@@ -205,7 +205,13 @@ Licznik jest jawnie w ramce — utrata wiadomości nie rozjeżdża stron
   per klucz (także w oknie grace); po akceptacji zapisuje.
 - Licznik nigdy się nie cofa i nie resetuje, póki żyją klucze.
   Nowe parowanie = nowe klucze = liczniki od zera.
-- Limit: implementacja odmawia wysyłki przy przepełnieniu 2^63.
+- Nadawca może użyć counterów `0..0xffffffff`. Gdy `nextSend` osiągnie
+  `0x100000000`, kolejny `seal` jest odrzucany przed AES, persist i
+  transportem. Limit obowiązuje per kontakt, kierunek i epoka parowania;
+  restart go nie resetuje. Świadome ponowne parowanie tworzy nowe klucze
+  oraz ustawia `nextSend=0` i `lastRecv=-1`. Nie ma automatycznego rekey.
+- DELETE/REACTION zachowują 4-bajtowy counter, który bez zawijania obejmuje
+  cały dozwolony zakres. Format MSG i pozostałych ramek nie zmienia się.
 
 ### 5.5. Inwariant zmiany kluczy (reguła twarda)
 

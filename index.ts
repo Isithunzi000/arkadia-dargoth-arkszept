@@ -2763,7 +2763,7 @@ function makeButton(cls: string, label: string, title?: string): HTMLButtonEleme
 // ---------------------------------------------------------------------------
 const SEAL_REASON_HUMAN: Record<string, string> = {
     "sesja zamknieta": "sesja została zamknięta",
-    "przepelnienie licznika wysylkowego": "przekroczono limit wiadomości sesji — napraw szyfrowanie",
+    "przepelnienie licznika wysylkowego": "Nie wysłano. Osiągnięto limit numerów wiadomości dla tego parowania. Sparuj ponownie, aby kontynuować.",
     "awaria zapisu stanu — wysylka przerwana": "nie udało się zapisać stanu sesji — spróbuj ponownie",
     "brak oferty do akceptacji": "rozmówca nie wysłał oferty parowania",
     "self-pair zakazany": "nie możesz sparować kontaktu z samym sobą",
@@ -2774,6 +2774,11 @@ const SEAL_REASON_HUMAN: Record<string, string> = {
 function humanizeSealReason(reason: string | null | undefined): string {
     if (!reason) return "nieznany błąd";
     return SEAL_REASON_HUMAN[reason] || reason;
+}
+function sealErrorMessage(reason: string | null | undefined): string {
+    const human = humanizeSealReason(reason);
+    if (reason === "przepelnienie licznika wysylkowego") return human;
+    return "Błąd szyfrowania: " + human;
 }
 // 1e: duplikaty komunikatow do stalych
 const MSG_NO_WEBCRYPTO = "Przeglądarka nie obsługuje szyfrowania (WebCrypto)";
@@ -5687,7 +5692,7 @@ async function runWipe(): Promise<void> {
     try {
         const sealed = await c.machine.session.seal(buildWipeHistoryInner());
         if (!sealed.ok) {
-            setStatus("Błąd szyfrowania: " + humanizeSealReason(sealed.reason), "error");
+            setStatus(sealErrorMessage(sealed.reason), "error");
             return;
         }
         const msgId = msgIdOfMsgFrame(sealed.frame);
@@ -5735,7 +5740,7 @@ async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
     try {
         const sealed = await c.machine.session.seal(buildDeleteInner([e.counter]));
         if (!sealed.ok) {
-            setStatus("Błąd szyfrowania: " + humanizeSealReason(sealed.reason), "error");
+            setStatus(sealErrorMessage(sealed.reason), "error");
             return;
         }
         const msgId = msgIdOfMsgFrame(sealed.frame);
@@ -5781,7 +5786,7 @@ async function mcDeleteLeg(host: Contact, entry: HistoryEntry, leg: McLeg, annou
     try {
         const sealed = await rc.machine.session.seal(buildDeleteInner([leg.counter]));
         if (!sealed.ok) {
-            setStatus("Błąd szyfrowania: " + humanizeSealReason(sealed.reason), "error");
+            setStatus(sealErrorMessage(sealed.reason), "error");
             return false;
         }
         const msgId = msgIdOfMsgFrame(sealed.frame);
@@ -5940,7 +5945,7 @@ async function sendText(): Promise<void> {
     }
     if (!characterOperationCurrent(operation)) return;
     if (!sealed.ok) {
-        setStatus("Błąd szyfrowania: " + humanizeSealReason(sealed.reason), "error");
+        setStatus(sealErrorMessage(sealed.reason), "error");
         return;
     }
 
@@ -8016,7 +8021,7 @@ async function sendReaction(c: Contact, e: HistoryEntry, emoji: number): Promise
         return;
     }
     if (!sealed.ok) {
-        setStatus("Błąd szyfrowania: " + humanizeSealReason(sealed.reason), "error");
+        setStatus(sealErrorMessage(sealed.reason), "error");
         return;
     }
     const msgId = msgIdOfMsgFrame(sealed.frame);

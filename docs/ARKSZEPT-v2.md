@@ -214,6 +214,11 @@ dokładnie jak w v1 (pkt 6.7.2).
    `nextSend`, `lastRecv`) — zero migracji danych.
 10. Własność bezpieczeństwa: kompromitacja bieżącego klucza kierunku
     nie odsłania wcześniejszych wiadomości tego kierunku.
+11. Counter nadawczy `0..0xffffffff`; przy `nextSend=0x100000000` kolejny
+    `seal` jest blokowany przed kryptografią i transportem. Limit jest
+    persistowany i dotyczy kontaktu, kierunku oraz epoki parowania. Tylko
+    świadome ponowne parowanie z nowymi kluczami resetuje `nextSend=0` i
+    `lastRecv=-1`. DELETE/REACTION pozostają uint32 bez zawijania.
 4.0.25 (2026-11-03, fala B6 — lustro 1:1 www 1.5.16): IoS — final
 przejmuje podpis z prowizorki (podpis wpisany w trakcie wolnej
 drabinki AVIF nie ginie przy publikacji finalu; RED: e2e image 03

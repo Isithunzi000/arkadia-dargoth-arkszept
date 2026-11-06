@@ -178,6 +178,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** counter `0xfffffffe`, `0xffffffff` i `0x100000000`; DELETE/REACTION dla granicznego countera; próba kolejnego seal po wyczerpaniu zakresu oraz ręczny re-pair. Test sprawdza brak komend po limicie i reset `nextSend=0`/`lastRecv=-1` dopiero w nowej epoce.
 - **Zakończenie:** kod i specyfikacja stosują identyczny limit per kierunek i parowanie; persist zachowuje counter po restarcie, a tylko rekey/retire go resetuje; format drutu i zgodność z portami pozostają niezmienione.
 - **Zależności:** B/C; decyzja przyjęta, bez wersjonowania protokołu. K1.
+- **Wykonano 2026-11-06:** `Session2.seal()` akceptuje counter `0xffffffff`, a przy `nextSend=0x100000000` odmawia przed AES, persist i transportem. Stan po restarcie pozostaje wyczerpany; sama oferta nie resetuje epoki, a dopiero świadomie zakończone ponowne parowanie ustawia `nextSend=0` i `lastRecv=-1`. DELETE/REACTION zachowują uint32. Wszystkie operacje pokazują dokładny komunikat limitu bez dodatkowego prefiksu. Testy granic, restartu, re-pair i braku transportu mają lokalny dowód RED→GREEN.
 
 ### B. Wysyłka, storage i wynik lokalny — 4.1–4.10
 

@@ -1474,6 +1474,9 @@ export async function decryptMsg2(kRecv, counter, ctTag, crypt = defaultCrypt) {
  */
 export const MAX_SKIP = 4096;
 
+/** Ostatni counter, ktory miesci sie w polach DELETE/REACTION (uint32). */
+export const MAX_SEND_COUNTER = 0xffffffff;
+
 /**
  * Ratchet symetryczny (ARKSZEPT-v2 pkt 6.7.1): steps-krotne zastosowanie
  * SHA256 do klucza (k_{n+1} = SHA256(k_n)). Funkcja czysta i bezstanowa —
@@ -1574,7 +1577,10 @@ export class Session2 {
     seal(inner) {
         return this.enqueue(async (epoch) => {
             if (!this.active) return { ok: false, reason: "sesja zamknieta" };
-            if (this.nextSend >= Number.MAX_SAFE_INTEGER) {
+            // DELETE/REACTION adresuja cele uint32. Po zużyciu ostatniego
+            // countera nie wolno zawinac identyfikatora ani wykonac kolejnego
+            // AES. Reset jest mozliwy wylacznie przez swiadome nowe parowanie.
+            if (this.nextSend > MAX_SEND_COUNTER) {
                 return { ok: false, reason: "przepelnienie licznika wysylkowego" };
             }
             const counter = this.nextSend;
