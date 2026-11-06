@@ -8695,7 +8695,7 @@ export async function init(api: PluginApi): Promise<PluginInfo> {
         activeContactName = first.done ? null : first.value;
     }
 
-    popup = (await api.ui.registerPersistentPopup({
+    const registeredPopup = (await api.ui.registerPersistentPopup({
         id: POPUP_ID,
         title: "ArkSzept",
         createContent: async () => buildContent(),
@@ -8706,6 +8706,8 @@ export async function init(api: PluginApi): Promise<PluginInfo> {
         initialWidth: "min(1000px, 85vw)",
         initialHeight: "min(650px, 85vh)",
     })) as PopupHandle;
+    if (!registeredPopup) throw new Error("Nie udało się zarejestrować okna ArkSzept.");
+    popup = registeredPopup;
 
     // v4.0.18: guard footer-toggle — onClose odpala sie tez przy
     // zamknieciu inicjowanym przez klienta (pointerdown poza panelem,
@@ -8715,7 +8717,7 @@ export async function init(api: PluginApi): Promise<PluginInfo> {
     // (PluginApi.closePopup nie sprawdza isOpen), wiec guard uzbrajamy
     // tylko przy faktycznie otwartym oknie — inaczej pierwszy klik
     // w stopke wlasnym pointerdownem zjadalby sam siebie.
-    popup.onClose(() => {
+    registeredPopup.onClose(() => {
         if (!selfCloseInProgress && popup && popup.isOpen) lastClientCloseAt = Date.now();
     });
 
