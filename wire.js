@@ -1287,8 +1287,21 @@ export async function hkdfExpand2(prk, info, length, crypt = defaultCrypt) {
  * @param {object} [crypt] adapter krypto (domyslnie WebCrypto)
  * @returns {Promise<{role: "lo"|"hi", kSend: Uint8Array, kRecv: Uint8Array, fp8: Uint8Array}>}
  */
+const X25519_ALL_ZERO_ERROR = "X25519: all-zero shared secret";
+
+function validateSharedSecret2(shared) {
+    let nonZero = 0;
+    for (const byte of shared) nonZero |= byte;
+    if (nonZero === 0) throw new Error(X25519_ALL_ZERO_ERROR);
+}
+
+function isAllZeroSharedSecretError(err) {
+    return err instanceof Error && err.message === X25519_ALL_ZERO_ERROR;
+}
+
 export async function deriveSessionKeys2(privOwn, pubOwn, pubPeer, crypt = defaultCrypt) {
     const shared = x25519(privOwn, pubPeer);
+    validateSharedSecret2(shared);
     const loFirst = compareBytes(pubOwn, pubPeer) < 0;
     const pubLO = loFirst ? pubOwn : pubPeer;
     const pubHI = loFirst ? pubPeer : pubOwn;
@@ -1733,9 +1746,16 @@ export class ContactMachine2 {
                 }
                 return { ok: false, reason: "pierwszenstwo strony LO — czekaj na akceptacje wlasnej oferty" };
             }
-            // HI akceptuje skrzyzowana oferte pubem z wlasnej oferty
+            // HI akceptuje skrzyzowana oferte pubem z wlasnej oferty.
+            // Dopiero poprawny derive wolno skonsumowac oferte i zmienic sesje.
+            let keys;
+            try {
+                keys = await deriveSessionKeys2(own.priv, own.pub, this.incoming, this.crypt);
+            } catch (err) {
+                if (isAllZeroSharedSecretError(err)) return { ok: false, reason: "invalid-peer-key" };
+                throw err;
+            }
             this.pending.pop();
-            const keys = await deriveSessionKeys2(own.priv, own.pub, this.incoming, this.crypt);
             const frame = buildPairAcceptFrame(own.pub, this.incoming.slice(0, 8), this.caps);
             this.session.rekey(keys.kSend, keys.kRecv);
             this.fp8 = keys.fp8;
@@ -1750,7 +1770,13 @@ export class ContactMachine2 {
         if (bytesEqual(kp.pub, this.incoming)) {
             return { ok: false, reason: "self-pair zakazany" }; // zero ramki
         }
-        const keys = await deriveSessionKeys2(kp.priv, kp.pub, this.incoming, this.crypt);
+        let keys;
+        try {
+            keys = await deriveSessionKeys2(kp.priv, kp.pub, this.incoming, this.crypt);
+        } catch (err) {
+            if (isAllZeroSharedSecretError(err)) return { ok: false, reason: "invalid-peer-key" };
+            throw err;
+        }
         const frame = buildPairAcceptFrame(kp.pub, this.incoming.slice(0, 8), this.caps);
         this.session.rekey(keys.kSend, keys.kRecv); // w P: re-pair; w N: swieza sesja
         this.fp8 = keys.fp8;
@@ -1766,16 +1792,22 @@ export class ContactMachine2 {
      * Nieznane echo -> ignoruj. Self-pair (pub == pub oferty) -> ignoruj.
      * @param {Uint8Array} pub
      * @param {Uint8Array} echo 8 bajtow
-     * @returns {Promise<{kind: "paired"|"repaired"|"ignored"}>}
+     * @returns {Promise<{kind: "paired"|"repaired"|"ignored"|"invalid", reason?: string}>}
      */
     async rxAccept(pub, echo, caps = 0) {
         const idx = this.pending.findIndex((o) => bytesEqual(o.pub.slice(0, 8), echo));
         if (idx < 0) return { kind: "ignored" };
         const offer = this.pending[idx];
         if (bytesEqual(offer.pub, pub)) return { kind: "ignored" }; // self-pair
+        let keys;
+        try {
+            keys = await deriveSessionKeys2(offer.priv, offer.pub, pub, this.crypt);
+        } catch (err) {
+            if (isAllZeroSharedSecretError(err)) return { kind: "invalid", reason: "invalid-peer-key" };
+            throw err;
+        }
         this.pending.splice(idx, 1);
         this.peerCaps = caps; // v3: mozliwosci peera z ramki akceptacji
-        const keys = await deriveSessionKeys2(offer.priv, offer.pub, pub, this.crypt);
         const wasRepaired = this.state === "sparowany";
         this.session.rekey(keys.kSend, keys.kRecv);
         this.fp8 = keys.fp8;

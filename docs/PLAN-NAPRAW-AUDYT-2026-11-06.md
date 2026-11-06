@@ -145,6 +145,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** znany przypadek all-zero, poprawny wektor kontrolny oraz błąd podczas świadomej akceptacji. Brak nowej sesji i brak komendy automatycznej.
 - **Zakończenie:** nowe wektory i wszystkie dotychczasowe testy kryptografii przechodzą; obie ścieżki accept/offer są sprawdzone w kodzie.
 - **Zależności:** A/B, CSPRNG z 3.9. K0.
+- **Wykonano 2026-11-06:** `deriveSessionKeys2` odrzuca all-zero przed HKDF. Zwykła i skrzyżowana akceptacja oraz `rxAccept` zachowują ofertę, caps, klucze i liczniki po błędzie; UI dodaje lokalną notę bez ramki i komunikatu sukcesu. Testy `wire-x25519.test.mjs` i `test_x25519_guard.py` mają lokalny dowód RED→GREEN.
 
 #### 3.11. Walidacja snapshotów
 

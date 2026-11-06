@@ -1394,6 +1394,18 @@ async function handleControlFrame2(
     if (frame.type === "accept" && frame.pub && frame.echo) {
         const r = await c.machine.rxAccept(frame.pub, frame.echo, frame.caps);
         if (r.kind === "ignored") return;
+        if (r.kind === "invalid") {
+            const text = "Nieprawidłowy klucz publiczny rozmówcy — parowanie i dotychczasowa sesja pozostały bez zmian.";
+            appendHistory(c, {
+                ts: Date.now(),
+                dir: "info",
+                kind: "error",
+                text,
+            });
+            if (isActiveContact(c)) setStatus(text, "error");
+            refreshPairUi(c);
+            return;
+        }
         // B5: widocznosc w oknie gry (strona nadawcy oferty)
         printGame(c.name + " przyjmuje zaproszenie do tajemniczej rozmowy");
         c.desync = false; // nowa sesja = synchronizacja odbudowana
@@ -2819,6 +2831,7 @@ const SEAL_REASON_HUMAN: Record<string, string> = {
     "awaria zapisu stanu — wysylka przerwana": "nie udało się zapisać stanu sesji — spróbuj ponownie",
     "brak oferty do akceptacji": "rozmówca nie wysłał oferty parowania",
     "self-pair zakazany": "nie możesz sparować kontaktu z samym sobą",
+    "invalid-peer-key": "nieprawidłowy klucz publiczny rozmówcy",
     "pierwszenstwo strony LO — czekaj na akceptacje wlasnej oferty":
         "jednocześnie wysłaliście oferty parowania — poczekaj chwilę i spróbuj ponownie",
 };
