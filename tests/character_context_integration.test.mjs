@@ -1,0 +1,370 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+// Lokalny model kontekstu pozwala uruchomic rzeczywista funkcje sendFrameLines
+// rowniez na bazie, na ktorej modul kontekstu jeszcze nie istnieje.
+function createCharacterContext(storage, key) {
+  let current = null;
+  let generation = 0;
+  function read() {
+    try {
+      const value = storage.getItem(key);
+      return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
+    } catch { return null; }
+  }
+  function refresh() {
+    const name = read();
+    if (current && current.name === name) return { changed: false, previous: current, current };
+    const previous = current;
+    generation += 1;
+    current = name === null ? null : Object.freeze({ name, prefix: name + ":", generation });
+    return { changed: true, previous, current };
+  }
+  refresh();
+  return {
+    capture: () => current,
+    refresh,
+    isCurrent(token) { return !!token && token === current && read() === token.name; },
+  };
+}
+
+const source = readFileSync(process.env.ARKSZEPT_INDEX || new URL("../index.ts", import.meta.url), "utf8");
+const OPTS = { timeout: 20000 };
+
+function functionSource(name) {
+  const asyncAt = source.indexOf(`async function ${name}(`);
+  const syncAt = source.indexOf(`function ${name}(`);
+  const start = asyncAt >= 0 ? asyncAt : syncAt;
+  assert.ok(start >= 0, `brak funkcji ${name}`);
+  const end = source.indexOf("\n}\n", start);
+  assert.ok(end > start, `brak konca funkcji ${name}`);
+  return source.slice(start, end + 3);
+}
+
+function deferred() {
+  let resolve;
+  const promise = new Promise((res) => { resolve = res; });
+  return { promise, resolve };
+}
+
+function transportHarness(lines) {
+  const values = new Map([["currentCharacter", "PostacA"]]);
+  const characterContext = createCharacterContext({
+    getItem: (key) => values.has(key) ? values.get(key) : null,
+  }, "currentCharacter");
+  const contact = { name: "KontaktTest", characterGeneration: 1, dative: "kontaktowi", genitive: "kontakta", bearer: "szept" };
+  const contacts = new Map([[contact.name, contact]]);
+  const commands = [];
+  let firstGate = null;
+  const apiRef = {
+    command: {
+      async send(command) {
+        commands.push(command);
+        if (firstGate && commands.length === 1) await firstGate.promise;
+      },
+    },
+  };
+  const captureCharacterOperation = (c = null) => {
+    const context = characterContext.capture();
+    if (!context || (c && (contacts.get(c.name) !== c || c.characterGeneration !== context.generation))) return null;
+    return { context, contact: c };
+  };
+  const sendConsciousCommand = async (operation, command) => {
+    characterContext.refresh();
+    if (!operation || !characterContext.isCurrent(operation.context)) return false;
+    if (operation.contact && (contacts.get(operation.contact.name) !== operation.contact || operation.contact.characterGeneration !== operation.context.generation)) return false;
+    await apiRef.command.send(command, false);
+    return true;
+  };
+  const fn = functionSource("sendFrameLines")
+    .replace(`async function sendFrameLines(
+    c: Contact,
+    frame: Uint8Array,
+    msgId: string,
+    forceBearer?: Bearer
+): Promise<{ ok: boolean; reason?: string }> {`, "async function sendFrameLines(c, frame, msgId, forceBearer) {")
+    .replace("    let lines: string[];", "    let lines;");
+  const factory = new Function("deps", `
+    const {
+      apiRef, captureCharacterOperation, sendConsciousCommand,
+    } = deps;
+    const bearerOf = (c) => c.bearer;
+    const armorPayload = () => ${JSON.stringify(lines)};
+    const bearerCommandFor = (_bearer, _c, line) => "szepnij test " + line;
+    const TELEPATHY_MAX_LINES = 2;
+    ${fn}
+    return sendFrameLines;
+  `);
+  return {
+    sendFrameLines: factory({ apiRef, captureCharacterOperation, sendConsciousCommand }),
+    contact,
+    commands,
+    values,
+    characterContext,
+    holdFirst() { firstGate = deferred(); return firstGate; },
+  };
+}
+
+function contactsStorageHarness() {
+  const values = new Map([["currentCharacter", "PostacA"]]);
+  const characterContext = createCharacterContext({
+    getItem: (key) => values.has(key) ? values.get(key) : null,
+  }, "currentCharacter");
+  const writes = [];
+  let gate = null;
+  const checkedStorage = {
+    async set(key, value) {
+      writes.push({ key, value });
+      if (gate) await gate.promise;
+      return true;
+    },
+  };
+  const captureCharacterContext = () => characterContext.capture();
+  const characterContextIsCurrent = (token) => characterContext.isCurrent(token);
+  // Na starej bazie funkcja bez argumentu czyta storage dynamicznie. Nowa
+  // przekazuje token, wiec ten sam adapter obu wersji zachowuje ich kontrakt.
+  const contactsKey = (token) => {
+    if (token) return token.prefix + "arkszept.contacts";
+    return values.get("currentCharacter") + ":arkszept.contacts";
+  };
+  const fn = functionSource("saveContacts")
+    .replace("async function saveContacts(source: Map<string, Contact> = contacts): Promise<boolean> {", "async function saveContacts(source) {");
+  const factory = new Function("deps", `
+    const { checkedStorage, contactsKey, captureCharacterContext, characterContextIsCurrent } = deps;
+    ${fn}
+    return saveContacts;
+  `);
+  return {
+    saveContacts: factory({ checkedStorage, contactsKey, captureCharacterContext, characterContextIsCurrent }),
+    values,
+    writes,
+    characterContext,
+    holdWrite() { gate = deferred(); return gate; },
+  };
+}
+
+test("zmiana postaci przed transportem blokuje pierwsza komende", OPTS, async () => {
+  const h = transportHarness(["fragment"]);
+  h.values.set("currentCharacter", "PostacB");
+  h.characterContext.refresh();
+  const result = await h.sendFrameLines(h.contact, new Uint8Array(), "AAA");
+  assert.equal(result.ok, false);
+  assert.deepEqual(h.commands, []);
+});
+
+test("zmiana postaci miedzy fragmentami zatrzymuje stara kontynuacje", OPTS, async () => {
+  const h = transportHarness(["jeden", "dwa", "trzy"]);
+  const gate = h.holdFirst();
+  const pending = h.sendFrameLines(h.contact, new Uint8Array(), "AAA");
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(h.commands.length, 1);
+  h.values.set("currentCharacter", "PostacB");
+  h.characterContext.refresh();
+  gate.resolve();
+  const result = await pending;
+  assert.equal(result.ok, false);
+  assert.equal(h.commands.length, 1, "drugi i trzeci fragment nie moga wyjsc po zmianie");
+});
+
+test("kontakty A nie zapisuja sie w przestrzeni B", OPTS, async () => {
+  const h = contactsStorageHarness();
+  const contactsA = new Map([["KontaktTest", {
+    name: "KontaktTest", characterGeneration: 1, genitive: "kontakta", dative: "kontaktowi", voiceMuted: false,
+  }]]);
+  h.values.set("currentCharacter", "PostacB");
+  const saved = await h.saveContacts(contactsA);
+  assert.equal(saved, false);
+  assert.deepEqual(h.writes, [], "stara lista nie moze trafic pod klucz nowej postaci");
+});
+
+test("opozniony zapis kontaktow po zmianie nie konczy sie sukcesem", OPTS, async () => {
+  const h = contactsStorageHarness();
+  const contactsA = new Map([["KontaktTest", {
+    name: "KontaktTest", characterGeneration: 1, genitive: "kontakta", dative: "kontaktowi", voiceMuted: false,
+  }]]);
+  const gate = h.holdWrite();
+  const pending = h.saveContacts(contactsA);
+  await Promise.resolve();
+  h.values.set("currentCharacter", "PostacB");
+  h.characterContext.refresh();
+  gate.resolve();
+  assert.equal(await pending, false);
+  assert.equal(h.writes.length, 1);
+  assert.equal(h.writes[0].key, "PostacA:arkszept.contacts", "opozniony backend nie zmienia wybranego namespace");
+});
+
+test("prefiks postaci nie jest wyliczany ponownie przy zapisie", OPTS, () => {
+  const prefix = functionSource("charPrefix");
+  assert.doesNotMatch(prefix, /localStorage\.getItem/, "charPrefix ma uzywac zamknietego kontekstu");
+  for (const name of ["saveContacts", "persistContactMachine", "saveTtlSec", "saveIosGray", "saveVoicePtt"]) {
+    const body = functionSource(name);
+    assert.match(body, /captureCharacter/, `${name}: brak migawki kontekstu`);
+    assert.match(body, /characterContext|CharacterOperation|characterOperation/, `${name}: brak walidacji kontekstu`);
+  }
+});
+
+test("wszystkie komendy przechodza przez swiadomy transport kontekstu", OPTS, () => {
+  const direct = [...source.matchAll(/apiRef\.command\.send/g)];
+  assert.equal(direct.length, 1, "dozwolony jest tylko jeden niski poziom wysylki");
+  const transport = functionSource("sendConsciousCommand");
+  assert.match(transport, /characterOperationCurrent/);
+  assert.match(transport, /syncCharacterContext/);
+  assert.match(transport, /apiRef\.command\.send/);
+});
+
+test("zmiana postaci korzysta ze wspolnego sprzatania zasobow", OPTS, () => {
+  const cleanup = functionSource("resetCharacterRuntime");
+  for (const fragment of [
+    "reassembly.clear()", "pendingSends.clear()", "controlEcho.clear()",
+    "noticedEchoes.clear()", "vosAbort()", "iosAbort()", "vosQueue.length = 0",
+    "clearTimeout(iosCooldownTimer)", "clearTimeout(vosCooldownTimer)", "revokeImageUrl",
+  ]) assert.ok(cleanup.includes(fragment), `sprzatanie nie zawiera: ${fragment}`);
+  assert.doesNotMatch(cleanup, /command\.send/);
+  const switching = functionSource("syncCharacterContext");
+  assert.match(switching, /resetCharacterRuntime/);
+  assert.match(switching, /loadContacts/);
+});
+
+test("zmiane postaci wykrywaja zdarzenia i cykliczna kontrola", OPTS, () => {
+  assert.match(source, /window\.addEventListener\("storage", onCharacterStorage\)/);
+  assert.match(source, /api\.events\.on\("gmcp\.char\.info", onCharacterGmcp\)/);
+  assert.match(source, /window\.removeEventListener\("storage", onCharacterStorage\)/);
+  assert.match(source, /apiRef\.events\.off\("gmcp\.char\.info", onCharacterGmcp\)/);
+  assert.match(functionSource("sweepExpired"), /syncCharacterContext/);
+});
+
+test("stare deszyfrowanie i media nie publikuja wyniku po zmianie postaci", OPTS, () => {
+  for (const name of ["decodeAndDispatch", "vosProcessAudioFile", "sendVosPreview", "iosProcessBytes", "sendIosPreview"]) {
+    const body = functionSource(name);
+    assert.match(body, /captureCharacterOperation/, `${name}: brak migawki operacji`);
+    assert.match(body, /characterOperationCurrent/, `${name}: brak kontroli po await`);
+  }
+});
+
+
+function optionalFunctionSource(name, fallback) {
+  return source.includes(`function ${name}(`) ? functionSource(name) : fallback;
+}
+
+function fileInputHarness() {
+  const values = new Map([["currentCharacter", "PostacA"]]);
+  const characterContext = createCharacterContext({
+    getItem: (key) => values.has(key) ? values.get(key) : null,
+  }, "currentCharacter");
+  const captureCharacterOperation = () => {
+    const context = characterContext.capture();
+    return context ? { context, contact: null } : null;
+  };
+  const characterOperationCurrent = (operation) =>
+    !!operation && characterContext.isCurrent(operation.context);
+  const processed = [];
+  const iosProcessBytes = async (bytes) => { processed.push({ kind: "image", bytes }); };
+  const vosProcessAudioFile = async (bytes, name) => { processed.push({ kind: "audio", bytes, name }); };
+
+  const readFile = optionalFunctionSource("readFileForCharacter", `
+async function readFileForCharacter(file) {
+  return new Uint8Array(await file.arrayBuffer());
+}
+`).replace(
+    "async function readFileForCharacter(file: Blob): Promise<Uint8Array | null> {",
+    "async function readFileForCharacter(file) {"
+  );
+  const iosFile = optionalFunctionSource("iosProcessPickedFile", `
+async function iosProcessPickedFile(file) {
+  const bytes = await readFileForCharacter(file);
+  await iosProcessBytes(bytes);
+}
+`).replace(
+    "async function iosProcessPickedFile(file: File): Promise<void> {",
+    "async function iosProcessPickedFile(file) {"
+  );
+  const vosFile = optionalFunctionSource("vosProcessPickedFile", `
+async function vosProcessPickedFile(file) {
+  const bytes = await readFileForCharacter(file);
+  await vosProcessAudioFile(bytes, file.name);
+}
+`).replace(
+    "async function vosProcessPickedFile(file: File): Promise<void> {",
+    "async function vosProcessPickedFile(file) {"
+  );
+  const iosPicked = functionSource("iosOnFilePicked").replace(
+    "async function iosOnFilePicked(inp: HTMLInputElement): Promise<void> {",
+    "async function iosOnFilePicked(inp) {"
+  );
+
+  const audioMarker = '    audioInput.addEventListener("change", () => {';
+  const audioStart = source.indexOf(audioMarker);
+  assert.ok(audioStart >= 0, "brak rzeczywistego wejscia pliku audio");
+  const bodyStart = audioStart + audioMarker.length;
+  const audioEnd = source.indexOf("\n    });", bodyStart);
+  assert.ok(audioEnd > bodyStart, "brak konca obslugi pliku audio");
+  const audioBody = source.slice(bodyStart, audioEnd);
+
+  const factory = new Function("deps", `
+    const {
+      captureCharacterOperation, characterOperationCurrent,
+      iosProcessBytes, vosProcessAudioFile,
+    } = deps;
+    ${readFile}
+    ${iosFile}
+    ${vosFile}
+    ${iosPicked}
+    const audioInput = { files: [] };
+    const audioChange = () => {${audioBody}
+    };
+    return { iosOnFilePicked, audioInput, audioChange };
+  `);
+  const api = factory({
+    captureCharacterOperation, characterOperationCurrent,
+    iosProcessBytes, vosProcessAudioFile,
+  });
+  return {
+    values,
+    characterContext,
+    processed,
+    pickImage(file) { return api.iosOnFilePicked({ files: [file] }); },
+    pickAudio(file) {
+      api.audioInput.files = [file];
+      api.audioChange();
+    },
+  };
+}
+
+async function assertFileReadIsInvalidated(kind) {
+  const h = fileInputHarness();
+  const gate = deferred();
+  const file = {
+    name: kind === "audio" ? "probka.ogg" : "obraz.png",
+    arrayBuffer() { return gate.promise; },
+  };
+  const pending = kind === "audio" ? Promise.resolve(h.pickAudio(file)) : h.pickImage(file);
+  await Promise.resolve();
+  h.values.set("currentCharacter", "PostacB");
+  h.characterContext.refresh();
+  gate.resolve(new Uint8Array([1, 2, 3]).buffer);
+  await pending;
+  await new Promise((resolve) => setImmediate(resolve));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(h.processed, [], `${kind}: plik wybrany na A nie moze wejsc do przetwarzania na B`);
+}
+
+test("obraz wybrany przed zmiana postaci nie jest przetwarzany po niej", OPTS, async () => {
+  await assertFileReadIsInvalidated("image");
+});
+
+test("audio wybrane przed zmiana postaci nie jest przetwarzane po niej", OPTS, async () => {
+  await assertFileReadIsInvalidated("audio");
+});
+
+test("wklejanie obrazu i audio korzysta z kontrolowanego odczytu pliku", OPTS, () => {
+  const pasteStart = source.indexOf('textarea.addEventListener("paste", (ev) => {');
+  assert.ok(pasteStart >= 0);
+  const pasteEnd = source.indexOf("\n    });", pasteStart);
+  assert.ok(pasteEnd > pasteStart);
+  const paste = source.slice(pasteStart, pasteEnd);
+  assert.match(paste, /iosProcessPickedFile\(f\)/);
+  assert.match(paste, /vosProcessPickedFile\(f\)/);
+  assert.doesNotMatch(paste, /arrayBuffer\(/);
+});

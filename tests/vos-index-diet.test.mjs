@@ -146,6 +146,8 @@ function compileFile(targets, vos) {
         // fala 4.0.21: vosProcessAudioFile wywoluje paintYield (oddech UI
         // przy enkodzie) — w izolowanym slicu dajemy no-op
         paintYield: () => Promise.resolve(),
+        captureCharacterOperation: () => ({}),
+        characterOperationCurrent: () => true,
     };
     const factory = new Function("deps", `
     const {
@@ -155,6 +157,7 @@ function compileFile(targets, vos) {
       VOICE_HARD_STOP_MS, VOICE_HARD_STOP_SOLO_MS,
       trimSilence, cutVoiceCap, dietFromWebm,
       renderPicker, renderHistory, iosAbort, paintYield,
+      captureCharacterOperation, characterOperationCurrent,
     } = deps;
     let vosPreview = null;
     let vosRecording = null;

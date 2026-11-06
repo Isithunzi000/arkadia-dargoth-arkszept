@@ -127,6 +127,9 @@ function compileHarness(vos) {
     const onRootKeydown = () => undefined;
     const onVoiceBindKeyup = () => undefined;
     const onWindowBlur = () => undefined;
+    const onCharacterStorage = () => undefined;
+    const onCharacterGmcp = () => undefined;
+    const resetCharacterRuntime = () => undefined;
     ${dietPlan}
     ${start}
     ${abort}

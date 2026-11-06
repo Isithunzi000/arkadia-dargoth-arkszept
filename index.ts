@@ -71,6 +71,7 @@ import { demuxOpusWebM, muxOpusWebM, packOpusDiet, unpackOpusDiet } from "./webm
 import { createWebVosAdapter } from "./arkszept_audio.js";
 import { EMOJI_SECTIONS } from "./emoji.js";
 import { createLocalStorageAdapter } from "./storage.js";
+import { createCharacterContext } from "./character_context.js";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -213,6 +214,9 @@ type McLeg = { name: string; status: SendStatus; reason?: string; plain?: boolea
 
 type Contact = {
     name: string;
+    // Generacja wlasciciela: stary obiekt o tej samej nazwie nie staje sie
+    // ponownie aktywny po powrocie do wczesniejszej postaci.
+    characterGeneration: number;
     // dopelniacz ("kogo?"): komenda telepatii "pomysl do X" + indeks
     // odwrotny odbioru telepatii zdalnej; "" = brak (gating dopilnuje)
     genitive: string;
@@ -618,6 +622,12 @@ let listSearch = "";
 let rootResizeObserver: ResizeObserver | null = null;
 
 const contacts = new Map<string, Contact>();
+const characterContext = createCharacterContext(localStorage, LS_CURRENT_CHAR_KEY);
+type CharacterContextToken = NonNullable<ReturnType<typeof characterContext.capture>>;
+type CharacterOperation = {
+    context: CharacterContextToken;
+    contact: Contact | null;
+};
 // skladanie fragmentow - czysta maszyna stanu z wire.js; onComplete dopiety nizej
 // (deklaracje funkcji sa hoistowane, wywolanie i tak jest async)
 const reassembly = new Reassembler({
@@ -902,17 +912,39 @@ function b64ToBytes(s: string): Uint8Array | null {
     }
 }
 
-function charPrefix(): string {
-    try {
-        const c = localStorage.getItem(LS_CURRENT_CHAR_KEY);
-        return c ? c + ":" : "";
-    } catch {
-        return "";
-    }
+function captureCharacterContext(): CharacterContextToken | null {
+    return characterContext.capture();
 }
 
-function machineStorageKey(contactName: string): string {
-    return charPrefix() + LS_MACHINE_KEY_BASE + "." + contactName.toLowerCase();
+function characterContextIsCurrent(context: CharacterContextToken | null): boolean {
+    return characterContext.isCurrent(context);
+}
+
+function captureCharacterOperation(contact: Contact | null = null): CharacterOperation | null {
+    const context = captureCharacterContext();
+    if (!context) return null;
+    if (contact && (contacts.get(contact.name) !== contact || contact.characterGeneration !== context.generation)) return null;
+    return { context: context, contact: contact };
+}
+
+function characterOperationCurrent(operation: CharacterOperation | null): boolean {
+    if (!operation || !characterContextIsCurrent(operation.context)) return false;
+    return operation.contact === null ||
+        (contacts.get(operation.contact.name) === operation.contact &&
+            operation.contact.characterGeneration === operation.context.generation);
+}
+
+function charPrefix(context: CharacterContextToken | null = captureCharacterContext()): string {
+    const prefix = characterContext.storageKey(context, "");
+    if (prefix === null) throw new Error("Brak aktywnej postaci");
+    return prefix;
+}
+
+function machineStorageKey(
+    contactName: string,
+    context: CharacterContextToken | null = captureCharacterContext()
+): string {
+    return charPrefix(context) + LS_MACHINE_KEY_BASE + "." + contactName.toLowerCase();
 }
 
 // Znikajace wiadomosci (fala F9): przelacznik per kontakt, domyslnie
@@ -928,8 +960,11 @@ const TTL_LABELS: Record<number, string> = {
     3600: "1 godzina",
 };
 
-function ttlKey(contactName: string): string {
-    return charPrefix() + LS_MACHINE_KEY_BASE + "." + contactName.toLowerCase() + ".disappearing";
+function ttlKey(
+    contactName: string,
+    context: CharacterContextToken | null = captureCharacterContext()
+): string {
+    return charPrefix(context) + LS_MACHINE_KEY_BASE + "." + contactName.toLowerCase() + ".disappearing";
 }
 
 function loadTtlSec(contactName: string): number | null {
@@ -944,8 +979,11 @@ function loadTtlSec(contactName: string): number | null {
 }
 
 async function saveTtlSec(contactName: string, sec: number | null): Promise<boolean> {
-    if (sec === null) return checkedStorage.remove(ttlKey(contactName));
-    return checkedStorage.set(ttlKey(contactName), String(sec));
+    const context = captureCharacterContext();
+    if (!context || !characterContextIsCurrent(context)) return false;
+    const key = ttlKey(contactName, context);
+    const saved = sec === null ? await checkedStorage.remove(key) : await checkedStorage.set(key, String(sec));
+    return saved && characterContextIsCurrent(context);
 }
 
 // Odcisk epoki sesji w hex (straznik usuwania F10): wpisy z poprzedniego
@@ -973,10 +1011,13 @@ type MachineSnapshotArg = {
 };
 
 function persistContactMachine(c: Contact): (snapshot: MachineSnapshotArg) => boolean {
+    const context = captureCharacterContext();
     return (snapshot) => {
         try {
+            if (!characterContextIsCurrent(context) || contacts.get(c.name) !== c ||
+                c.characterGeneration !== context.generation) return false;
             if (!checkedStorage.setSync(
-                machineStorageKey(c.name),
+                machineStorageKey(c.name, context),
                 JSON.stringify({
                     version: MACHINE_SNAPSHOT_VERSION,
                     state: snapshot.state,
@@ -1021,7 +1062,9 @@ function loadMachineSnapshot(name: string): MachineSnapshotArg | null | undefine
 }
 
 function deleteMachineSnapshot(name: string): boolean {
-    return checkedStorage.removeSync(machineStorageKey(name));
+    const context = captureCharacterContext();
+    if (!context || !characterContextIsCurrent(context)) return false;
+    return checkedStorage.removeSync(machineStorageKey(name, context));
 }
 
 // ---------------------------------------------------------------------------
@@ -1065,13 +1108,27 @@ function gateForms(c: Contact, bearer: Bearer, what: string): boolean {
     return false;
 }
 
+async function sendConsciousCommand(operation: CharacterOperation | null, command: string): Promise<boolean> {
+    if (!characterOperationCurrent(operation)) return false;
+    syncCharacterContext();
+    if (!apiRef || !characterOperationCurrent(operation)) return false;
+    try {
+        await apiRef.command.send(command, false);
+        return characterOperationCurrent(operation);
+    } catch (err) {
+        console.error("arkszept send error:", err);
+        return false;
+    }
+}
+
 async function sendFrameLines(
     c: Contact,
     frame: Uint8Array,
     msgId: string,
     forceBearer?: Bearer
 ): Promise<{ ok: boolean; reason?: string }> {
-    if (!apiRef) return { ok: false, reason: "Błąd wysyłki" };
+    const operation = captureCharacterOperation(c);
+    if (!apiRef || !operation) return { ok: false, reason: "Błąd wysyłki" };
     // forceBearer: parowanie idzie zawsze szeptem (osoba na lokacji),
     // niezaleznie od nosnika ustawionego na kontakcie
     const bearer = forceBearer || bearerOf(c);
@@ -1086,13 +1143,9 @@ async function sendFrameLines(
     if (bearer === "telepatia" && lines.length > TELEPATHY_MAX_LINES) {
         return { ok: false, reason: "Za długie na telepatię — skróć albo przełącz nośnik na szept" };
     }
-    try {
-        for (const line of lines) {
-            await apiRef.command.send(bearerCommandFor(bearer, c, line), false);
-        }
-    } catch (err) {
-        console.error("arkszept send error:", err);
-        return { ok: false, reason: "Błąd wysyłki" };
+    for (const line of lines) {
+        const sent = await sendConsciousCommand(operation, bearerCommandFor(bearer, c, line));
+        if (!sent) return { ok: false, reason: "Błąd wysyłki" };
     }
     return { ok: true };
 }
@@ -1435,6 +1488,9 @@ function reportDesync(c: Contact | null): void {
 }
 
 async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void> {
+    syncCharacterContext();
+    const operation = captureCharacterOperation();
+    if (!operation) return;
     let bytes: Uint8Array;
     try {
         bytes = base32Decode(b32);
@@ -1471,6 +1527,7 @@ async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void>
     let desyncContact: Contact | null = null;
     if (primary) {
         const r = await primary.machine.session.open(bytes);
+        if (!characterOperationCurrent(operation)) return;
         if (r.kind === "ok") {
             dispatchInner(primary, r.inner, sender, r.counter, bearer, recs.length);
             return;
@@ -1485,6 +1542,7 @@ async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void>
         if (c === primary) continue;
         if (!c.machine.session.active && !c.machine.session.grace) continue;
         const r = await c.machine.session.open(bytes);
+        if (!characterOperationCurrent(operation)) return;
         if (r.kind === "ok") {
             dispatchInner(c, r.inner, sender !== "" ? sender : c.name, r.counter, bearer, recs.length);
             return;
@@ -1497,6 +1555,7 @@ async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void>
     }
     // zaden klucz nie pasowal: fail-open - linie wracaja na ekran, zeby
     // szept nie przepadl bez sladu; przy sparowanym kontakcie notka desync
+    if (!characterOperationCurrent(operation)) return;
     reprintLines(recs);
     if (desync) reportDesync(desyncContact);
 }
@@ -1826,18 +1885,15 @@ function handleEcho(line: AnsiAwareBuffer, matches: RegExpMatchArray, bearer: Be
 // Persistence (lista kontaktow: nazwa + dopelniacz + celownik + nosnik)
 // ---------------------------------------------------------------------------
 
-function contactsKey(): string {
-    try {
-        const c = localStorage.getItem(LS_CURRENT_CHAR_KEY);
-        return c ? c + ":" + LS_CONTACTS_KEY_BASE : LS_CONTACTS_KEY_BASE;
-    } catch {
-        return LS_CONTACTS_KEY_BASE;
-    }
+function contactsKey(context: CharacterContextToken | null = captureCharacterContext()): string {
+    return charPrefix(context) + LS_CONTACTS_KEY_BASE;
 }
 
 function newContact(name: string, genitive: string, dative: string, bearer: Bearer = "szept"): Contact {
+    const owner = captureCharacterContext();
     const c: Contact = {
         name: name,
+        characterGeneration: owner ? owner.generation : -1,
         genitive: genitive,
         dative: dative,
         bearer: bearer,
@@ -1912,14 +1968,20 @@ function loadContacts(): void {
 }
 
 async function saveContacts(source: Map<string, Contact> = contacts): Promise<boolean> {
+    const context = captureCharacterContext();
+    if (!context || !characterContextIsCurrent(context)) return false;
     // W3a: bearer celowo pomijany (nosnik sesyjny, nie persistuje)
+    for (const c of source.values()) {
+        if (c.characterGeneration !== context.generation) return false;
+    }
     const list = Array.from(source.values()).map((c) => ({
         name: c.name,
         genitive: c.genitive,
         dative: c.dative,
         voiceMuted: c.voiceMuted === true ? true : undefined,
     }));
-    return checkedStorage.set(contactsKey(), JSON.stringify(list));
+    const saved = await checkedStorage.set(contactsKey(context), JSON.stringify(list));
+    return saved && characterContextIsCurrent(context);
 }
 
 function loadEnterSends(): boolean {
@@ -2283,11 +2345,17 @@ function loadIosGray(): boolean {
 }
 
 async function saveIosGray(v: boolean): Promise<boolean> {
-    return checkedStorage.set(charPrefix() + LS_IOS_GRAY_KEY, v ? "1" : "0");
+    const context = captureCharacterContext();
+    if (!context || !characterContextIsCurrent(context)) return false;
+    const saved = await checkedStorage.set(charPrefix(context) + LS_IOS_GRAY_KEY, v ? "1" : "0");
+    return saved && characterContextIsCurrent(context);
 }
 
 async function saveVoicePtt(v: boolean): Promise<boolean> {
-    return checkedStorage.set(charPrefix() + LS_VOICE_PTT_KEY, v ? "1" : "0");
+    const context = captureCharacterContext();
+    if (!context || !characterContextIsCurrent(context)) return false;
+    const saved = await checkedStorage.set(charPrefix(context) + LS_VOICE_PTT_KEY, v ? "1" : "0");
+    return saved && characterContextIsCurrent(context);
 }
 
 async function saveVoiceAutoplay(v: boolean): Promise<boolean> {
@@ -2978,10 +3046,13 @@ function renderContactList(): void {
                 ev.stopPropagation();
                 void (async () => {
                     const nextMuted = !c.voiceMuted;
+                    const operation = captureCharacterOperation(c);
+                    if (!operation) return;
                     const candidate = new Map(contacts);
                     candidate.set(c.name, { ...c, voiceMuted: nextMuted });
                     mt.disabled = true;
                     const saved = await saveContacts(candidate);
+                    if (!characterOperationCurrent(operation)) return;
                     if (!saved) {
                         mt.disabled = false;
                         setStatus("Nie zapisano ustawienia wyciszenia dla " + c.name, "error");
@@ -3554,6 +3625,7 @@ function revealTimed(contact: Contact, e: HistoryEntry): void {
 // licznik nieprzeczytanych clampowany po kazdym usunieciu. Cykliczny
 // przerender aktywnego kontaktu, gdy na ekranie tyka odliczanie.
 function sweepExpired(): void {
+    if (syncCharacterContext()) return;
     const now = Date.now();
     let activeTouched = false;
     let activeTicks = false;
@@ -5564,10 +5636,13 @@ async function confirmAddContact(rawName: string, rawGenitive: string, rawDative
         setStatus("Kontakt już jest na liście — przełączono na niego", "info");
         return;
     }
+    const operation = captureCharacterOperation();
+    if (!operation) return;
     const contact = newContact(normName, genitive.toLowerCase(), dative.toLowerCase());
     const candidate = new Map(contacts);
     candidate.set(normName, contact);
     const saved = await saveContacts(candidate);
+    if (!characterOperationCurrent(operation)) return;
     if (!saved) {
         const text = "Nie zapisano kontaktu " + normName + ". Spróbuj ponownie.";
         errEl.textContent = text;
@@ -5592,9 +5667,12 @@ async function confirmEditContact(c: Contact, rawGenitive: string, rawDative: st
     if (!ok) return;
     const nextGenitive = genitive.toLowerCase();
     const nextDative = dative.toLowerCase();
+    const operation = captureCharacterOperation(c);
+    if (!operation) return;
     const candidate = new Map(contacts);
     candidate.set(c.name, { ...c, genitive: nextGenitive, dative: nextDative });
     const saved = await saveContacts(candidate);
+    if (!characterOperationCurrent(operation)) return;
     if (!saved) {
         const text = "Nie zapisano form kontaktu dla " + c.name + ". Spróbuj ponownie.";
         errEl.textContent = text;
@@ -5618,15 +5696,20 @@ async function confirmDeleteContact(): Promise<void> {
         cancelInline();
         return;
     }
+    const contact = contacts.get(name) as Contact;
+    const operation = captureCharacterOperation(contact);
+    if (!operation) return;
     const candidate = new Map(contacts);
     candidate.delete(name);
     const saved = await saveContacts(candidate);
+    if (!characterOperationCurrent(operation)) return;
     if (!saved) {
         setStatus("Nie zapisano usunięcia kontaktu " + name + ". Kontakt pozostał bez zmian.", "error");
         return;
     }
     if (!deleteMachineSnapshot(name)) {
         const restored = await saveContacts(contacts);
+        if (!characterOperationCurrent(operation)) return;
         setStatus(
             restored
                 ? "Nie zapisano usunięcia danych szyfrowania dla " + name + ". Kontakt pozostał na liście."
@@ -5872,11 +5955,10 @@ async function sendText(): Promise<void> {
     if (!c.encryptOut) {
         // checkbox OFF: jawna wiadomosc przez gre (bez tunelu, bez markera);
         // parowanie nie jest wymagane, statusu dostarczenia nie sledzimy
-        try {
-            await apiRef.command.send(bearerCommandFor(bearer, c, m), false);
-        } catch (err) {
-            console.error("arkszept plain send error:", err);
-            setStatus("Błąd wysyłki", "error");
+        const plainOperation = captureCharacterOperation(c);
+        const plainSent = await sendConsciousCommand(plainOperation, bearerCommandFor(bearer, c, m));
+        if (!plainSent || !characterOperationCurrent(plainOperation)) {
+            if (characterOperationCurrent(plainOperation)) setStatus("Błąd wysyłki", "error");
             return;
         }
         const plainEntry: HistoryEntry = { ts: Date.now(), dir: "out", text: m, plain: true, bearer: bearer };
@@ -5916,14 +5998,18 @@ async function sendText(): Promise<void> {
         inner.set(body, 1);
     }
 
+    const operation = captureCharacterOperation(c);
+    if (!operation) return;
     let sealed: { ok: true; frame: Uint8Array } | { ok: false; reason: string };
     try {
         sealed = await c.machine.session.seal(inner);
     } catch (err) {
+        if (!characterOperationCurrent(operation)) return;
         console.error("arkszept seal error:", err);
         setStatus("Błąd szyfrowania", "error");
         return;
     }
+    if (!characterOperationCurrent(operation)) return;
     if (!sealed.ok) {
         setStatus("Błąd szyfrowania: " + humanizeSealReason(sealed.reason), "error");
         return;
@@ -5931,6 +6017,7 @@ async function sendText(): Promise<void> {
 
     const msgId = msgIdOfMsgFrame(sealed.frame);
     const result = await sendFrameLines(c, sealed.frame, msgId);
+    if (!characterOperationCurrent(operation)) return;
     if (!result.ok) {
         setStatus("Nie wysłano: " + humanizeSealReason(result.reason), "error");
         return;
@@ -6033,7 +6120,8 @@ function sendMulticastLeg(
 ): Promise<void> {
     return new Promise((resolve) => {
         void (async () => {
-            if (!apiRef) {
+            const operation = captureCharacterOperation(rc);
+            if (!apiRef || !operation) {
                 resolve();
                 return;
             }
@@ -6041,6 +6129,7 @@ function sendMulticastLeg(
             try {
                 sealed = await rc.machine.session.seal(inner);
             } catch (err) {
+                if (!characterOperationCurrent(operation)) { resolve(); return; }
                 console.error("arkszept multicast seal error:", err);
                 leg.status = "failed";
                 leg.reason = "błąd szyfrowania";
@@ -6048,6 +6137,7 @@ function sendMulticastLeg(
                 resolve();
                 return;
             }
+            if (!characterOperationCurrent(operation)) { resolve(); return; }
             if (!sealed.ok) {
                 leg.status = "failed";
                 leg.reason = sealed.reason ? humanizeSealReason(sealed.reason) : "błąd szyfrowania";
@@ -6076,6 +6166,7 @@ function sendMulticastLeg(
             }
             const msgId = msgIdOfMsgFrame(sealed.frame);
             const result = await sendFrameLines(rc, sealed.frame, msgId, forceBearer);
+            if (!characterOperationCurrent(operation)) { resolve(); return; }
             if (!result.ok) {
                 leg.status = "failed";
                 leg.reason = result.reason ? humanizeSealReason(result.reason) : "błąd wysyłki";
@@ -6162,12 +6253,13 @@ async function sendMulticast(host: Contact, m: string): Promise<void> {
         const leg = legs[i];
         if (!rc.encryptOut) {
             // noga jawna: encryptOut odbiorcy OFF - jak 1:1, bez sledzenia
-            try {
-                await apiRef.command.send(bearerCommandFor("szept", rc, m), false);
+            const plainOperation = captureCharacterOperation(rc);
+            const plainSent = await sendConsciousCommand(plainOperation, bearerCommandFor("szept", rc, m));
+            if (!characterOperationCurrent(plainOperation)) return;
+            if (plainSent) {
                 leg.status = "delivered";
                 leg.plain = true;
-            } catch (err) {
-                console.error("arkszept multicast plain send error:", err);
+            } else {
                 leg.status = "failed";
                 leg.reason = "błąd wysyłki";
             }
@@ -6554,6 +6646,8 @@ async function sendVosPreview(): Promise<void> {
     if (!apiRef || !ui || !vosPreview) return;
     const host = activeContact();
     if (!host) return;
+    const operation = captureCharacterOperation(host);
+    if (!operation) return;
     const plan = vosPreviewPlan();
     if (plan.targets.length === 0) {
         // multicast tekstowy uzywa tego samego stringa (rt multicast.spec 06)
@@ -6584,19 +6678,23 @@ async function sendVosPreview(): Promise<void> {
     const bitsByCodec = new Map<number, Uint8Array>();
     try {
         await paintYield(); // busy przycisku zdąży się namalować przed enkodem
+        if (!characterOperationCurrent(operation)) return;
         for (const v of plan.variants) {
             if (v.codecId === 6) {
                 if (vosPreview.diet) bitsByCodec.set(6, vosPreview.diet);
             } else {
                 bitsByCodec.set(v.codecId, await vos.encodeCodec2(vosPreviewPcm8k(), v.codecId));
+                if (!characterOperationCurrent(operation)) return;
             }
         }
     } catch (err) {
+        if (!characterOperationCurrent(operation)) return;
         console.error("arkszept vos encode error:", err);
         setStatus("Błąd przetwarzania nagrania", "error");
         return;
     }
 
+    if (!characterOperationCurrent(operation)) return;
     // jeden dymek w aktywnej rozmowie; nogi szeregowo (jak U3)
     const legsAll: { rc: Contact; leg: McLeg; codecId: number }[] = [];
     for (const v of plan.variants) {
@@ -6671,15 +6769,18 @@ async function sendVosPreview(): Promise<void> {
             continue;
         }
         await sendMulticastLeg(host, rc, entry, leg, inner, legsAll.length === 1 ? undefined : "szept");
+        if (!characterOperationCurrent(operation)) return;
         if (leg.status === "failed") failed.push({ name: leg.name, reason: leg.reason || "niedoręczono" });
         // V6: cooldown globalny 120 s — start PO pierwszej udanej nodze
         if (leg.status !== "failed" && !vosCdStarted) {
             vosCdStarted = true;
             const cooldownSaved = await vosCooldownStart(vosSrc);
+            if (!characterOperationCurrent(operation)) return;
             if (!cooldownSaved) vosCooldownSaveFailed = true;
             renderMicGate();
         }
     }
+    if (!characterOperationCurrent(operation)) return;
     if (entry.recipients) mcAggregate(entry);
     else entry.status = legsAll[0].leg.status;
     const parts: string[] = [];
@@ -6723,10 +6824,26 @@ function paintYield(): Promise<void> {
     return new Promise<void>((res) => window.setTimeout(res, 0));
 }
 
+async function readFileForCharacter(file: Blob): Promise<Uint8Array | null> {
+    const operation = captureCharacterOperation();
+    if (!operation) return null;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (!characterOperationCurrent(operation)) return null;
+    return bytes;
+}
+
+async function vosProcessPickedFile(file: File): Promise<void> {
+    const bytes = await readFileForCharacter(file);
+    if (!bytes) return;
+    await vosProcessAudioFile(bytes, file.name);
+}
+
 async function vosProcessAudioFile(bytes: Uint8Array, name: string): Promise<void> {
     if (!apiRef || !ui || vosPreview || vosRecording) return;
     const c = activeContact();
     if (!c) return;
+    const operation = captureCharacterOperation(c);
+    if (!operation) return;
     if (!c.encryptOut) {
         setStatus("Wiadomości głosowe wymagają szyfrowania — włącz „Szyfruj szepty”", "error");
         return;
@@ -6735,18 +6852,21 @@ async function vosProcessAudioFile(bytes: Uint8Array, name: string): Promise<voi
     vosProcessingFile = true;
     renderHistory();
     await paintYield(); // placeholder musi zdążyć się namalować przed dekodem
+    if (!characterOperationCurrent(operation)) return;
     // fala 4.0.19: dekoder zwraca PCM w oryginalnej probkowaniu — pelne
     // pasmo dla toru Opus; resample 8 k (FIR) dopiero na sciezce Codec2
     let decoded: { pcm: Int16Array; sampleRate: number };
     try {
         decoded = await vos.decodeAudioFile(bytes);
     } catch (err) {
+        if (!characterOperationCurrent(operation)) return;
         console.error("arkszept vos file decode error:", err);
         vosProcessingFile = false;
         renderHistory();
         setStatus("Format nieobsługiwany — nie da się zdekodować pliku audio", "error");
         return;
     }
+    if (!characterOperationCurrent(operation)) return;
     const trimmed = trimSilence(decoded.pcm, decoded.sampleRate);
     if (trimmed.durationMs < 1) {
         vosProcessingFile = false;
@@ -6776,10 +6896,12 @@ async function vosProcessAudioFile(bytes: Uint8Array, name: string): Promise<voi
         try {
             webm = await vos.encodeOpusWebm(capped.pcm, decoded.sampleRate, dietPlan.bitrateBps);
         } catch (err) {
+            if (!characterOperationCurrent(operation)) return;
             console.error("arkszept vos file opus error:", err);
             webm = null; // drabinka spadnie na Codec2
         }
     }
+    if (!characterOperationCurrent(operation)) return;
     vosProcessingFile = false;
     vosPreview = {
         pcm: capped.pcm,
@@ -7329,6 +7451,8 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
     if (!apiRef || !ui) return;
     const c = activeContact();
     if (!c) return;
+    const operation = captureCharacterOperation(c);
+    if (!operation) return;
     if (!c.encryptOut) {
         // U7a: interlock (defense w glebokosci ponad disabled kontrolki)
         setStatus("Obrazy wymagają szyfrowania — włącz „Szyfruj szepty”", "error");
@@ -7341,10 +7465,12 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
     iosSyncMirror();
     renderHistory();
     await paintYield(); // placeholder musi zdążyć się namalować przed dekodem
+    if (!characterOperationCurrent(operation)) return;
     let decoded: IosDecoded;
     try {
         decoded = await ios.decodeImage(bytes);
     } catch (err) {
+        if (!characterOperationCurrent(operation)) return;
         console.error("arkszept ios decode error:", err);
         iosSt.fail(gen);
         iosSyncMirror();
@@ -7352,6 +7478,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         setStatus("Format nieobsługiwany — nie da się zdekodować obrazu", "error");
         return;
     }
+    if (!characterOperationCurrent(operation)) return;
     // I5: format na drucie wg caps bit2 peera (1 -> AVIF, 0 -> WebP)
     const format = (c.machine.peerCaps & 4) !== 0 ? IMAGE_FORMAT_AVIF : IMAGE_FORMAT_WEBP;
     // A3 (1a): skala szarosci wg persistu per postac; drabinka .gray/.color
@@ -7365,6 +7492,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
     if (format === IMAGE_FORMAT_AVIF) {
         try {
             const quick = await ios.encodeImage(decoded, 480, 30, IMAGE_FORMAT_WEBP, gray);
+            if (!characterOperationCurrent(operation)) return;
             const qScale = Math.min(1, 480 / Math.max(decoded.width, decoded.height));
             iosSt.publishProvisional(gen, {
                 decoded,
@@ -7401,8 +7529,10 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         for (const [maxDim, quality] of presets) {
             // oddech między rungami: stan widoczny, wątek nie zamrożony
             await paintYield();
+            if (!characterOperationCurrent(operation)) return;
             const t0 = Date.now();
             const encoded = await ios.encodeImage(decoded, maxDim, quality, format, gray);
+            if (!characterOperationCurrent(operation)) return;
             const dt = Date.now() - t0;
             speed.avg = (speed.avg * speed.n + dt) / (speed.n + 1);
             speed.n += 1;
@@ -7413,6 +7543,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
             }
         }
     } catch (err) {
+        if (!characterOperationCurrent(operation)) return;
         console.error("arkszept ios encode error:", err);
         iosSt.fail(gen);
         iosSyncMirror();
@@ -7427,6 +7558,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         setStatus("Obraz jest za duży — nie mieści się w limicie nawet po kompresji", "error");
         return;
     }
+    if (!characterOperationCurrent(operation)) return;
     const scale = Math.min(1, chosen.maxDim / Math.max(decoded.width, decoded.height));
     // fala B6 (lustro www 1.5.16): final przejmuje podpis z prowizorki —
     // na wolnej drabince AVIF uzytkownik wpisuje podpis na prowizorce,
@@ -7465,11 +7597,16 @@ async function iosPickFile(): Promise<void> {
     inp.click();
 }
 
+async function iosProcessPickedFile(file: File): Promise<void> {
+    const bytes = await readFileForCharacter(file);
+    if (!bytes) return;
+    await iosProcessBytes(bytes);
+}
+
 async function iosOnFilePicked(inp: HTMLInputElement): Promise<void> {
     const f = inp.files && inp.files[0];
     if (!f) return;
-    const bytes = new Uint8Array(await f.arrayBuffer());
-    await iosProcessBytes(bytes);
+    await iosProcessPickedFile(f);
 }
 
 // ETA: ~0.65 s na linie (pomiar ToS); podglad pokazuje "N linii, ~X s"
@@ -7693,6 +7830,8 @@ async function sendIosPreview(): Promise<void> {
     if (!apiRef || !ui || !iosPreview) return;
     const c = activeContact();
     if (!c) return;
+    const operation = captureCharacterOperation(c);
+    if (!operation) return;
     // 7K-B1: prowizorka WebP (natychmiastowy rung-0) NIE jest do wyslania
     // — wysylka dopiero po finalnej drabince (UI blokuje, ale guard
     // logiczny musi byc twardy, bo okno miedzy prowizorka a finalem
@@ -7764,8 +7903,10 @@ async function sendIosPreview(): Promise<void> {
     // IoS 1-do-1: jedna noga, szeptem (telepatia zakazana - v1.4)
     const leg: McLeg = { name: c.name, status: "pending" };
     await sendMulticastLeg(c, c, entry, leg, inner, bearerOf(c) === "telepatia" ? undefined : "szept");
+    if (!characterOperationCurrent(operation)) return;
     entry.status = leg.status;
-    const cooldownSaved = leg.status === "failed" ? true : await iosCooldownStart(); // 1f: dopiero za pierwszym pomyslnym fragmentem (F-7)
+    const cooldownSaved = leg.status === "failed" ? true : await iosCooldownStart();
+    if (!characterOperationCurrent(operation)) return; // 1f: dopiero za pierwszym pomyslnym fragmentem (F-7)
     if (leg.status === "failed") {
         setStatus("Niedoręczono do " + c.name + " (" + humanizeSealReason(leg.reason) + ")", "error");
     } else if (!cooldownSaved) {
@@ -7798,6 +7939,72 @@ function iosCloseOverlay(restoreFocus = true): void {
         returnFocus.focus();
     }
 }
+function resetCharacterRuntime(): void {
+    reassembly.clear();
+    for (const p of pendingSends.values()) {
+        window.clearTimeout(p.timer);
+        try { p.onDone?.(); } catch { /* ignore */ }
+    }
+    pendingSends.clear();
+    controlEcho.clear();
+    noticedEchoes.clear();
+    if (iosCooldownTimer !== null) {
+        window.clearTimeout(iosCooldownTimer);
+        iosCooldownTimer = null;
+    }
+    if (vosCooldownTimer !== null) {
+        window.clearTimeout(vosCooldownTimer);
+        vosCooldownTimer = null;
+    }
+    vosAbort();
+    iosAbort();
+    vosQueue.length = 0;
+    vosPlaying = false;
+    resetTransientOverlays();
+    for (const c of contacts.values()) {
+        for (const e of c.history) revokeImageUrl(e);
+    }
+    contacts.clear();
+    activeContactName = null;
+    inlineMode = null;
+    inlineDirty = false;
+    inlineSubmit = null;
+    inlineGuardAction = null;
+    lastSentAt = -1e15;
+    lastSentRef = null;
+    pairCtrlSendFailed = false;
+    busy = false;
+    mcMode = "current";
+    mcPicked = new Set<string>();
+    mcAutoNote = null;
+    listSearch = "";
+    if (ui) {
+        ui.textarea.value = "";
+        ui.search.value = "";
+    }
+}
+
+function syncCharacterContext(): boolean {
+    const change = characterContext.refresh();
+    if (!change.changed) return false;
+    resetCharacterRuntime();
+    loadContacts();
+    if (contacts.size > 0) {
+        const first = contacts.keys().next();
+        activeContactName = first.done ? null : first.value;
+    }
+    if (ui) renderAll();
+    return true;
+}
+
+function onCharacterStorage(event: StorageEvent): void {
+    if (event.key === null || event.key === LS_CURRENT_CHAR_KEY) syncCharacterContext();
+}
+
+function onCharacterGmcp(): void {
+    syncCharacterContext();
+}
+
 // Reopen/destroy zamyka wylacznie transienty. Szkic formularza, historia,
 // kontakty, parowanie i trwale ustawienia nie sa danymi tej funkcji.
 function resetTransientOverlays(): void {
@@ -8240,9 +8447,7 @@ function buildContent(): HTMLElement {
     audioInput.className = "arkszept-audio-input arkszept-hidden";
     audioInput.addEventListener("change", () => {
         const f = audioInput.files && audioInput.files[0];
-        if (f) {
-            void f.arrayBuffer().then((b) => vosProcessAudioFile(new Uint8Array(b), f.name));
-        }
+        if (f) void vosProcessPickedFile(f);
     });
     textarea.addEventListener("paste", (ev) => {
         const items = (ev as ClipboardEvent).clipboardData?.items;
@@ -8252,7 +8457,7 @@ function buildContent(): HTMLElement {
                 const f = it.getAsFile();
                 if (f) {
                     ev.preventDefault();
-                    void f.arrayBuffer().then((b) => iosProcessBytes(new Uint8Array(b)));
+                    void iosProcessPickedFile(f);
                 }
                 return;
             }
@@ -8261,7 +8466,7 @@ function buildContent(): HTMLElement {
                 const f = it.getAsFile();
                 if (f) {
                     ev.preventDefault();
-                    void f.arrayBuffer().then((b) => vosProcessAudioFile(new Uint8Array(b), f.name));
+                    void vosProcessPickedFile(f);
                 }
                 return;
             }
@@ -8645,8 +8850,11 @@ export async function init(api: PluginApi): Promise<PluginInfo> {
     apiRef = api;
     enterSends = loadEnterSends();
 
-    loadContacts();
-    if (activeContactName === null && contacts.size > 0) {
+    if (!syncCharacterContext()) {
+        resetCharacterRuntime();
+        loadContacts();
+    }
+    if (contacts.size > 0) {
         const first = contacts.keys().next();
         activeContactName = first.done ? null : first.value;
     }
@@ -8743,6 +8951,9 @@ export async function init(api: PluginApi): Promise<PluginInfo> {
         TAG
     );
 
+    window.addEventListener("storage", onCharacterStorage);
+    api.events.on("gmcp.char.info", onCharacterGmcp);
+
     // W9 (audyt): init bez destroy (bug klienta) nie moze dokleic sweepa —
     // ta sama klasa wycieku co F-4a; listenery deduplikuje addEventListener
     if (sweepTimerId !== null) {
@@ -8778,7 +8989,13 @@ export async function destroy(): Promise<void> {
         } catch {
             // ignore
         }
+        try {
+            apiRef.events.off("gmcp.char.info", onCharacterGmcp);
+        } catch {
+            // ignore
+        }
     }
+    window.removeEventListener("storage", onCharacterStorage);
 
     if (menuHandle) {
         try {
@@ -8820,6 +9037,7 @@ export async function destroy(): Promise<void> {
     selfCloseInProgress = false;
 
     removeStyle();
+    resetCharacterRuntime();
 
     try {
         reassembly.clear();

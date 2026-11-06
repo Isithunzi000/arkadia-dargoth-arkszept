@@ -172,6 +172,9 @@ test("UI1 destroy resetuje caly stan transient i widokow", async () => {
       pendingConfirm = null; reactPickerFor = null; delConfirmEntry = null;
       inlineGuardAction = null; iosOverlayUrl = null;
     };
+    const onCharacterStorage = () => undefined;
+    const onCharacterGmcp = () => undefined;
+    const resetCharacterRuntime = () => undefined;
     ${fn}
     return { destroy, state: () => ({
       ui, activeContactName, inlineMode, inlineDirty, inlineGuardAction,

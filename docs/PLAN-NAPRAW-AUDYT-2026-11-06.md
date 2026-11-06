@@ -254,6 +254,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** zmiana postaci podczas seal, multipart, przetwarzania VoS/IoS i pending storage; identyczne nazwy kontaktów na dwóch postaciach; powrót do pierwszej postaci.
 - **Zakończenie:** dane i komendy są rozdzielone, stare timery/URL-e/tracki usunięte, testy zmiany postaci i wszystkie testy kluczy storage przechodzą.
 - **Zależności:** A; wspólny lifecycle z 7.1. K0.
+- **Wykonano 2026-11-06:** dodano `character_context.js` z niezmiennym tokenem i monotoniczną generacją; kontakty mają właściciela, klucze storage są zamrażane dla operacji, a A→B→A oraz identyczne nazwy kontaktów nie reanimują starej kontynuacji. Wszystkie komendy przechodzą przez wspólny transport z kontrolą przed każdą linią; zmiana postaci czyści sesje, szkice, korelacje, timery, media i URL-e. Odczyt wybranego lub wklejonego pliku przechwytuje kontekst przed `arrayBuffer()`, a trwały brak postaci nie powoduje powtarzalnych resetów. Testy modułu i integracji mają lokalny dowód RED→GREEN; pełne bramki: 347 testy Python (2 pominięte), 469/469 Node 24, TypeScript 7.0.2 `tsc --noEmit` i dwa identyczne buildy ZIP.
 
 ### C. VoS — plik, mikrofon, kodeki i zasoby — 5.1–5.8
 

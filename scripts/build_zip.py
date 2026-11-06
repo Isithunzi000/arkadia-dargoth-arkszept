@@ -27,6 +27,7 @@ FILES = [
     "arkszept_audio_worklet.js",
     "arkszept_codec2.js",
     "arkszept_opus.js",
+    "character_context.js",
     "emoji.js",
     "index.ts",
     "ios.js",
