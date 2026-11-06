@@ -79,7 +79,7 @@ test("nogi multicastu rejestruja odbiorce przed transportem szyfrowanym i jawnym
 
 test("timeout echa jedynie sprzata korelacje, a sukces nie zalezy od odpowiedzi", OPTS, () => {
     const body = functionSource("sendText");
-    const result = body.indexOf('entry.status = "wyslano"');
+    const result = body.indexOf("entry.status = result.status");
     const transport = body.indexOf("await sendFrameLines(c, sealed.frame");
     assert.ok(result > transport, "wynik lokalny powstaje po transporcie, nie po echu");
     const timer = body.indexOf("const timer = window.setTimeout");
@@ -173,7 +173,7 @@ test("opozniony transport ma pending przed await, a bez echa konczy sie sukcesem
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(h.pendingSends.size, 1);
     assert.equal(h.contact.history[0].status, "pending");
-    release({ ok: true });
+    release({ ok: true, status: "wyslano", sentLines: 1, totalLines: 1 });
     await pendingRun;
     assert.equal(h.contact.history[0].status, "wyslano");
     assert.equal(h.pendingSends.size, 1, "brak echa nie jest bledem");
@@ -188,7 +188,7 @@ test("natychmiastowe echo znajduje rekord i nie psuje pozniejszego wyniku", OPTS
         assert.ok(pending, "echo przyszlo przed rejestracja");
         h.pendingSends.delete("KontaktA:AAA");
         h.timers.clear();
-        return { ok: true };
+        return { ok: true, status: "wyslano", sentLines: 1, totalLines: 1 };
     });
     await h.run();
     assert.equal(h.operations.length, 1);
@@ -199,7 +199,7 @@ test("natychmiastowe echo znajduje rekord i nie psuje pozniejszego wyniku", OPTS
 test("blad pierwszej komendy sprzata pending i nie zostawia sukcesu", OPTS, async () => {
     const h = sendTextHarness(async () => {
         assert.equal(h.pendingSends.size, 1);
-        return { ok: false, reason: "Błąd wysyłki" };
+        return { ok: false, status: "nie-wyslano", sentLines: 0, totalLines: 1, reason: "Błąd wysyłki" };
     });
     await h.run();
     assert.equal(h.pendingSends.size, 0);
@@ -213,7 +213,7 @@ test("rozpoznany blad operacji nie jest nadpisany pozniejszym await", OPTS, asyn
         h.operations[0].failed = true;
         h.operations[0].entry.status = "nie-wyslano";
         h.pendingSends.clear();
-        return { ok: true };
+        return { ok: true, status: "wyslano", sentLines: 1, totalLines: 1 };
     });
     await h.run();
     assert.equal(h.operations[0].failed, true);

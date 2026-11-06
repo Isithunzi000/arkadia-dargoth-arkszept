@@ -209,6 +209,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** błąd linii 1, środkowej i ostatniej; błąd serwera po części; brak błędu. Oczekiwane odpowiednio nie-wysłano/wysłano-częściowo/wysłano i dokładnie jedna próba każdej zaplanowanej linii.
 - **Zakończenie:** wspólne testy transportu i wszystkie typy wiadomości wieloliniowych przechodzą; UI nie pokazuje pełnego sukcesu po częściowej awarii.
 - **Zależności:** 4.1; stosowane przez VoS/IoS/multicast. K0.
+- **Wykonano 2026-11-06:** wspólny transport zwraca `FrameSendResult` ze statusem zero/część/całość oraz liczbami `sentLines` i `totalLines`. Każda zaplanowana linia ma najwyżej jedną próbę, a pierwszy błąd zatrzymuje kolejne komendy bez automatycznego ponawiania. Tekst, multicast, VoS i IoS zachowują częściowy wynik i pokazują jego zakres; TTL oraz czyszczenie szkicu tekstu występują wyłącznie po pełnym sukcesie. Cooldown VoS i IoS rozpoczyna się po pierwszym skutecznym fragmencie, również przy późniejszej częściowej awarii. Dowód RED na bazie obejmuje brak pól wyniku, błędne statusy konsumentów, przedwczesny TTL i czyszczenie szkicu; po implementacji testy multipart 8/8 oraz kontraktu czasowego tekstu 6/6 są zielone, a pełny zestaw Node 24 ma 555/555.
 
 #### 4.4. Multicast bez izolacji
 

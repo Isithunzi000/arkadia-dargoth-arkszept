@@ -78,12 +78,7 @@ function transportHarness(lines) {
     return true;
   };
   const fn = functionSource("sendFrameLines")
-    .replace(`async function sendFrameLines(
-    c: Contact,
-    frame: Uint8Array,
-    msgId: string,
-    forceBearer?: Bearer
-): Promise<{ ok: boolean; reason?: string }> {`, "async function sendFrameLines(c, frame, msgId, forceBearer) {")
+    .replace(/^async function sendFrameLines\([\s\S]*?\n\): Promise<[\s\S]*?> \{/, "async function sendFrameLines(c, frame, msgId, forceBearer) {")
     .replace("    let lines: string[];", "    let lines;");
   const factory = new Function("deps", `
     const {

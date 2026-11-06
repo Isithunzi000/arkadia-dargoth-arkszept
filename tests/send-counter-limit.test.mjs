@@ -238,7 +238,7 @@ test("UI pokazuje dokladny komunikat limitu i nie uruchamia transportu", OPTS, a
     HISTORY_CAP: 100,
     pushCapped: (history, entry) => history.push(entry),
     noteSent: () => ({}),
-    sendFrameLines: async () => { transports += 1; return { ok: true }; },
+    sendFrameLines: async () => { transports += 1; return { ok: true, status: "wyslano", sentLines: 1, totalLines: 1 }; },
     pendingKey: (name, id) => name + ":" + id,
     pendingSends: new Map(),
     window: { setTimeout: () => 1 },

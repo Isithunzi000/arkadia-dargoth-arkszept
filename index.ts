@@ -1023,14 +1023,24 @@ async function sendConsciousCommand(operation: CharacterOperation | null, comman
     }
 }
 
+type FrameSendResult = {
+    ok: boolean;
+    status: Exclude<SendStatus, "pending">;
+    sentLines: number;
+    totalLines: number;
+    reason?: string;
+};
+
 async function sendFrameLines(
     c: Contact,
     frame: Uint8Array,
     msgId: string,
     forceBearer?: Bearer
-): Promise<{ ok: boolean; reason?: string }> {
+): Promise<FrameSendResult> {
     const operation = captureCharacterOperation(c);
-    if (!apiRef || !operation) return { ok: false, reason: "Błąd wysyłki" };
+    if (!apiRef || !operation) {
+        return { ok: false, status: "nie-wyslano", sentLines: 0, totalLines: 0, reason: "Błąd wysyłki" };
+    }
     // forceBearer: parowanie idzie zawsze szeptem (osoba na lokacji),
     // niezaleznie od nosnika ustawionego na kontakcie
     const bearer = forceBearer || bearerOf(c);
@@ -1038,18 +1048,38 @@ async function sendFrameLines(
     try {
         lines = armorPayload(frame, msgId);
     } catch {
-        return { ok: false, reason: "Wiadomość za długa" };
+        return { ok: false, status: "nie-wyslano", sentLines: 0, totalLines: 0, reason: "Wiadomość za długa" };
+    }
+    const totalLines = lines.length;
+    if (totalLines === 0) {
+        return { ok: false, status: "nie-wyslano", sentLines: 0, totalLines: 0, reason: "Brak linii do wysłania" };
     }
     // telepatia: cap TELEPATHY_MAX_LINES linii na przekaz; odrzut przed
     // drutem (zero ramek wyslanych), uzytkownik skraca albo zmienia nosnik
-    if (bearer === "telepatia" && lines.length > TELEPATHY_MAX_LINES) {
-        return { ok: false, reason: "Za długie na telepatię — skróć albo przełącz nośnik na szept" };
+    if (bearer === "telepatia" && totalLines > TELEPATHY_MAX_LINES) {
+        return {
+            ok: false,
+            status: "nie-wyslano",
+            sentLines: 0,
+            totalLines: totalLines,
+            reason: "Za długie na telepatię — skróć albo przełącz nośnik na szept",
+        };
     }
+    let sentLines = 0;
     for (const line of lines) {
         const sent = await sendConsciousCommand(operation, bearerCommandFor(bearer, c, line));
-        if (!sent) return { ok: false, reason: "Błąd wysyłki" };
+        if (!sent) {
+            return {
+                ok: false,
+                status: sentLines > 0 ? "wyslano-czesciowo" : "nie-wyslano",
+                sentLines: sentLines,
+                totalLines: totalLines,
+                reason: "Błąd wysyłki (linia " + (sentLines + 1) + "/" + totalLines + ")",
+            };
+        }
+        sentLines += 1;
     }
-    return { ok: true };
+    return { ok: true, status: "wyslano", sentLines: sentLines, totalLines: totalLines };
 }
 
 // msgId ramki MSG = dolne 15 bitow licznika (pkt. 3); ramka wlasna, wiec
@@ -6113,17 +6143,24 @@ async function sendText(): Promise<void> {
             discardPending();
             return;
         }
+        entry.status = result.status;
         if (!result.ok) {
             discardPending();
-            entry.status = "nie-wyslano";
-            setStatus("Nie wysłano: " + humanizeSealReason(result.reason), "error");
+            if (result.status === "wyslano-czesciowo") {
+                setStatus(
+                    "Wysłano częściowo: " + result.sentLines + " z " + result.totalLines +
+                        " linii. Pozostałych nie ponowiono; szkic zachowano.",
+                    "error"
+                );
+            } else {
+                setStatus("Nie wysłano: " + humanizeSealReason(result.reason), "error");
+            }
             if (isWindowOpen() && ui && activeContactName === c.name) renderHistory();
             return;
         }
 
         // Sukces jest lokalnym wynikiem świadomego transportu. Echo służy tylko
         // do korelacji notki, a jego brak nigdy nie cofa tego wyniku.
-        entry.status = "wyslano";
         if (ttlSec !== null) entry.expiresAt = Date.now() + ttlSec * 1000;
 
         c.unseenCount = 0;
@@ -6254,15 +6291,18 @@ function sendMulticastLeg(
                 resolve();
                 return;
             }
+            leg.status = result.status;
             if (!result.ok) {
                 discardPending();
-                leg.status = "nie-wyslano";
-                leg.reason = result.reason ? humanizeSealReason(result.reason) : "błąd wysyłki";
+                leg.reason = result.status === "wyslano-czesciowo"
+                    ? "wysłano częściowo: " + result.sentLines + " z " + result.totalLines + " linii"
+                    : result.reason
+                      ? humanizeSealReason(result.reason)
+                      : "błąd wysyłki";
                 mcAggregate(entry);
                 resolve();
                 return;
             }
-            leg.status = "wyslano";
             delete leg.reason;
             mcAggregate(entry);
             if (isWindowOpen() && ui && activeContactName === host.name) renderHistory();
@@ -6305,7 +6345,6 @@ async function sendMulticast(host: Contact, m: string, draft: DraftOperation): P
     if (ttlSec !== null) {
         entry.ttlSec = ttlSec;
         entry.revealed = true;
-        entry.expiresAt = Date.now() + ttlSec * 1000;
     }
     pushCapped(host.history, entry, HISTORY_CAP);
     host.unseenCount = 0;
@@ -6316,8 +6355,6 @@ async function sendMulticast(host: Contact, m: string, draft: DraftOperation): P
         renderNewBelow();
         renderContactList();
     }
-    clearDraftIfCurrent(draft);
-
     const failed: { name: string; reason: string }[] = [];
     for (let i = 0; i < targets.length; i++) {
         const rc = targets[i];
@@ -6348,14 +6385,23 @@ async function sendMulticast(host: Contact, m: string, draft: DraftOperation): P
             continue;
         }
         await sendMulticastLeg(host, rc, entry, leg, mcTextInner(m, ttlSec), "szept");
-        if (leg.status === "nie-wyslano") failed.push({ name: leg.name, reason: leg.reason || "nie wysłano" });
+        if (leg.status !== "wyslano") failed.push({ name: leg.name, reason: leg.reason || "nie wysłano" });
     }
     mcAggregate(entry);
+    if (entry.status === "wyslano") {
+        if (ttlSec !== null) entry.expiresAt = Date.now() + ttlSec * 1000;
+        clearDraftIfCurrent(draft);
+    } else {
+        delete entry.expiresAt;
+    }
     const parts: string[] = [];
     if (skipped.length)
         parts.push("Pominięto: " + skipped.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
-    if (failed.length)
-        parts.push("Nie wysłano do " + failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
+    if (failed.length) {
+        const hasPartial = legs.some((leg) => leg.status === "wyslano-czesciowo");
+        parts.push((hasPartial ? "Niepełny wynik: " : "Nie wysłano do ") +
+            failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
+    }
     setStatus(parts.join(" · "), parts.length ? "error" : "info");
     if (isWindowOpen() && ui && activeContactName === host.name) renderHistory();
 }
@@ -6843,7 +6889,7 @@ async function sendVosPreview(): Promise<void> {
         }
         await sendMulticastLeg(host, rc, entry, leg, inner, legsAll.length === 1 ? undefined : "szept");
         if (!characterOperationCurrent(operation)) return;
-        if (leg.status === "nie-wyslano") failed.push({ name: leg.name, reason: leg.reason || "nie wysłano" });
+        if (leg.status !== "wyslano") failed.push({ name: leg.name, reason: leg.reason || "nie wysłano" });
         // V6: cooldown globalny 120 s — start PO pierwszej udanej nodze
         if (leg.status !== "nie-wyslano" && !vosCdStarted) {
             vosCdStarted = true;
@@ -6859,8 +6905,11 @@ async function sendVosPreview(): Promise<void> {
     const parts: string[] = [];
     if (plan.skipped.length)
         parts.push("Pominięto: " + plan.skipped.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
-    if (failed.length)
-        parts.push("Nie wysłano do " + failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
+    if (failed.length) {
+        const hasPartial = legsAll.some((item) => item.leg.status === "wyslano-czesciowo");
+        parts.push((hasPartial ? "Niepełny wynik: " : "Nie wysłano do ") +
+            failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
+    }
     if (vosCooldownSaveFailed)
         parts.push("Nie zapisano blokady czasowej wiadomości głosowej — przed kolejną wysyłką odczekaj 120 sekund");
     setStatus(parts.join(" · "), parts.length ? "error" : "info");
@@ -7956,7 +8005,6 @@ async function sendIosPreview(): Promise<void> {
     if (ttlSec !== null) {
         entry.ttlSec = ttlSec;
         entry.revealed = true;
-        entry.expiresAt = Date.now() + ttlSec * 1000;
     }
     // F-4c: ewiccja przez HISTORY_CAP zwalnia blob URL wpisu
     pushCapped(c.history, entry, HISTORY_CAP, revokeImageUrl);
@@ -7979,13 +8027,23 @@ async function sendIosPreview(): Promise<void> {
     await sendMulticastLeg(c, c, entry, leg, inner, bearerOf(c) === "telepatia" ? undefined : "szept");
     if (!characterOperationCurrent(operation)) return;
     entry.status = leg.status;
-    const cooldownSaved = leg.status === "nie-wyslano" ? true : await iosCooldownStart();
-    if (!characterOperationCurrent(operation)) return; // 1f: dopiero za pierwszym pomyslnym fragmentem (F-7)
-    if (leg.status === "nie-wyslano") {
-        setStatus("Nie wysłano do " + c.name + " (" + humanizeSealReason(leg.reason) + ")", "error");
-    } else if (!cooldownSaved) {
-        setStatus("Nie zapisano blokady czasowej obrazu — przed kolejną wysyłką odczekaj 120 sekund", "error");
+    if (leg.status === "wyslano") {
+        if (ttlSec !== null) entry.expiresAt = Date.now() + ttlSec * 1000;
+    } else {
+        delete entry.expiresAt;
     }
+    const cooldownSaved = leg.status !== "nie-wyslano" ? await iosCooldownStart() : true;
+    if (!characterOperationCurrent(operation)) return; // 1f: dopiero za pierwszym pomyslnym fragmentem (F-7)
+    const parts: string[] = [];
+    if (leg.status === "nie-wyslano") {
+        parts.push("Nie wysłano do " + c.name + " (" + humanizeSealReason(leg.reason) + ")");
+    } else if (leg.status === "wyslano-czesciowo") {
+        parts.push("Niepełny wynik: " + c.name + " (" + humanizeSealReason(leg.reason) + ")");
+    }
+    if (!cooldownSaved) {
+        parts.push("Nie zapisano blokady czasowej obrazu — przed kolejną wysyłką odczekaj 120 sekund");
+    }
+    if (parts.length) setStatus(parts.join(" · "), "error");
     if (isWindowOpen() && ui && activeContactName === c.name) renderHistory();
     renderImgGate(); // cooldown odswiezony od razu po starcie wysylki
 }

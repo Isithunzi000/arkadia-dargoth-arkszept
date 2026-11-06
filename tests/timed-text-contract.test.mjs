@@ -65,8 +65,9 @@ test("parser ma zgodne granice i nie przyjmuje recznie zawinietych wartosci", OP
   assert.deepEqual(parse(plain), { kind: "text", text: "x" });
 });
 
-function senderHarness() {
+function senderHarness(transportResult = { ok: true, status: "wyslano", sentLines: 3, totalLines: 3 }) {
   let now = 100000;
+  let clearCount = 0;
   const entryBox = [];
   const contact = {
     name: "KontaktA",
@@ -91,7 +92,7 @@ function senderHarness() {
     captureDraftOperation: (contactName) => ({ contactName, value: "test", version: 1 }),
     claimDraft: () => true,
     releaseDraft: () => {},
-    clearDraftIfCurrent: () => true,
+    clearDraftIfCurrent: () => { clearCount += 1; return true; },
     ui: { textarea: { value: "czasowa" } },
     activeContactName: "KontaktA",
     contacts: new Map([["KontaktA", contact]]),
@@ -112,11 +113,11 @@ function senderHarness() {
     sendFrameLines: async () => {
       now = 500000;
       assert.equal(entryBox[0].expiresAt, undefined, "TTL nie moze startowac przed transportem");
-      return { ok: true };
+      return transportResult;
     },
     pendingKey: (name, id) => name + ":" + id,
     pendingSends: new Map(),
-    window: { setTimeout: () => 1 },
+    window: { setTimeout: () => 1, clearTimeout: () => {} },
     isWindowOpen: () => false,
     setStatus: (...args) => statuses.push(args),
     humanizeSealReason: String,
@@ -146,7 +147,7 @@ function senderHarness() {
   return {
     async run() {
       await factory(deps, { now: () => now })();
-      return { entry: entryBox[0], statuses };
+      return { entry: entryBox[0], statuses, clearCount };
     },
   };
 }
@@ -156,6 +157,24 @@ test("TTL nadawcy liczy sie od chwili wyslania", OPTS, async () => {
   assert.equal(r.entry.ts, 100000);
   assert.equal(r.entry.status, "wyslano");
   assert.equal(r.entry.expiresAt, 500000 + 120000);
+  assert.equal(r.clearCount, 1);
+});
+
+test("czesciowa awaria nie startuje TTL i zachowuje szkic", OPTS, async () => {
+  const r = await senderHarness({
+    ok: false,
+    status: "wyslano-czesciowo",
+    sentLines: 1,
+    totalLines: 3,
+    reason: "Błąd wysyłki (linia 2/3)",
+  }).run();
+  assert.equal(r.entry.status, "wyslano-czesciowo");
+  assert.equal(r.entry.expiresAt, undefined);
+  assert.equal(r.clearCount, 0);
+  assert.deepEqual(r.statuses.at(-1), [
+    "Wysłano częściowo: 1 z 3 linii. Pozostałych nie ponowiono; szkic zachowano.",
+    "error",
+  ]);
 });
 
 function receiverHarness(entry) {

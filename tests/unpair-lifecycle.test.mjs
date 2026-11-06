@@ -99,7 +99,16 @@ function loadUnpairUi(contact, sendResult, commands) {
             transports += 1;
             const count = sendResult.ok ? sendResult.lines : sendResult.sentLines;
             commands.push(...Array.from({ length: count }, (_, i) => "komenda-" + i));
-            return sendResult.ok ? { ok: true } : { ok: false, reason: "Błąd wysyłki" };
+            const totalLines = sendResult.lines ?? sendResult.sentLines;
+            return sendResult.ok
+                ? { ok: true, status: "wyslano", sentLines: totalLines, totalLines }
+                : {
+                    ok: false,
+                    status: sendResult.sentLines > 0 ? "wyslano-czesciowo" : "nie-wyslano",
+                    sentLines: sendResult.sentLines,
+                    totalLines,
+                    reason: "Błąd wysyłki",
+                };
         },
         controlEcho: { discard: () => {} },
         ctlKey: (value) => value,

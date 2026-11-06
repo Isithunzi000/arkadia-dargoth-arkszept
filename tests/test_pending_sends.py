@@ -105,8 +105,9 @@ class TestLocalSendResult(unittest.TestCase):
 
     def test_text_jest_wyslany_po_transporcie(self):
         body = fn_body("sendText")
-        self.assertIn('entry.status = "wyslano"', body)
-        self.assertLess(body.index("if (!result.ok)"), body.index('entry.status = "wyslano"'))
+        self.assertIn("entry.status = result.status", body)
+        self.assertLess(body.index("await sendFrameLines"), body.index("entry.status = result.status"))
+        self.assertLess(body.index("if (!result.ok)"), body.index("entry.expiresAt"))
         timer_start = body.index("const timer = window.setTimeout")
         timer_body = body[timer_start:timer_start + 260]
         self.assertIn("pendingSends.delete(pKey)", timer_body)
@@ -122,7 +123,7 @@ class TestLocalSendResult(unittest.TestCase):
         for status in ('"wyslano"', '"wyslano-czesciowo"', '"nie-wyslano"'):
             self.assertIn(status, aggregate)
         leg = fn_body("sendMulticastLeg")
-        self.assertIn('leg.status = "wyslano"', leg)
+        self.assertIn("leg.status = result.status", leg)
         self.assertNotIn("onDone", leg)
 
 
