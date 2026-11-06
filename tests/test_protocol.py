@@ -112,10 +112,12 @@ class TestV2EngineCut(unittest.TestCase):
         "Napraw szyfrowanie", "Zweryfikuj", "desync",
         "REASSEMBLY_MAX_BUFFERS_PER_CONTACT = 32",
         "maxBuffersPerBucket: REASSEMBLY_MAX_BUFFERS_PER_CONTACT",
-        # kontrakt silnika: clickUnpair/clickResetNotify zwracaja {frame},
-        # adapter MUSI destrukturyzowac (inaczej na drut leci zbrojony
-        # obiekt JS zamiast ramki - zlapane dwuinstancyjnie w repo testy)
-        "const { frame } = await c.machine.clickUnpair()",
+        # UNPAIR najpierw zwraca sprawdzany wynik przygotowania, a ramka
+        # trafia na drut dopiero po ok; lokalne kasowanie jest osobne.
+        "const prepared = await c.machine.clickUnpair()",
+        "if (!prepared.ok)",
+        "const frame = prepared.frame",
+        "c.machine.removePairingLocally()",
         "const { frame } = c.machine.clickResetNotify()",
     ]
     V1_BANNED_TS = [

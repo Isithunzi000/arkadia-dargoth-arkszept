@@ -3929,7 +3929,7 @@ function renderPairZone(): void {
 // ---------------------------------------------------------------------------
 
 let menuOpen = false;
-let pendingConfirm: null | "wipe" | "unpair" = null;
+let pendingConfirm: null | "wipe" | "unpair" | "unpair-local" = null;
 let helpOpen = false;
 let ttlMenuOpen = false;
 let delConfirmEntry: HistoryEntry | null = null;
@@ -4076,7 +4076,8 @@ function renderMenu(): void {
             menuOpen = false;
             renderMenu();
             if (action === "wipe") void runWipe();
-            else void doUnpairClick();
+            else if (action === "unpair") void doUnpairClick();
+            else doUnpairLocalClick();
         });
         no.addEventListener("click", () => {
             pendingConfirm = null;
@@ -4161,8 +4162,14 @@ function renderMenu(): void {
             sep.className = "arkszept-menu-sep";
             menu.appendChild(sep);
             menu.appendChild(
-                menuItem("Usuń parowanie", "Kasuje klucze szyfrowania po obu stronach", "arkszept-menu-danger", () => {
+                menuItem("Usuń parowanie", "Wysyła UNPAIR i kasuje klucze dopiero po pomyślnej wysyłce", "arkszept-menu-danger", () => {
                     pendingConfirm = "unpair";
+                    renderMenu();
+                })
+            );
+            menu.appendChild(
+                menuItem("Usuń parowanie lokalnie", "Kasuje klucze wyłącznie u Ciebie — bez wysyłania komendy", "arkszept-menu-danger", () => {
+                    pendingConfirm = "unpair-local";
                     renderMenu();
                 })
             );
@@ -4471,24 +4478,29 @@ async function doUnpairClick(): Promise<void> {
     if (!gateForms(c, bearerOf(c), "usunięcie parowania")) return;
     setBusy(true);
     try {
-        // ramka UNPAIR szyfrowana PRZED skasowaniem kluczy - inwariant 5.5
-        // wymuszony przez silnik (clickUnpair: seal, dopiero potem teardown)
-        const { frame } = await c.machine.clickUnpair();
-        if (frame) {
-            const msgId = msgIdOfMsgFrame(frame);
-            const controlOperationId = registerControlEcho(c, frame, msgId, { kind: "unpair", contactName: c.name });
-            lastSentAt = Date.now();
-            const sentRef: SendOperationRef = { contactName: c.name, ctrl: "unpair", msgId: msgId, controlOperationId: controlOperationId };
-            lastSentRef = sentRef;
-            const r = await sendFrameLines(c, frame, msgId);
-            if (sentRef.failed) return;
-            if (!r.ok) {
-                controlEcho.discard(ctlKey(msgId), controlOperationId);
-                setStatus("Nie wysłano: " + humanizeSealReason(r.reason), "error");
-                renderPairZone();
-                return;
-            }
+        // Seal i persist poprzedzaja transport. Klucze zostaja aktywne przy
+        // kazdym bledzie; kasuje je dopiero swiadomie wyslana operacja.
+        const prepared = await c.machine.clickUnpair();
+        if (!prepared.ok) {
+            setStatus("Nie wysłano: " + humanizeSealReason(prepared.reason), "error");
+            renderPairZone();
+            return;
         }
+        const frame = prepared.frame;
+        const msgId = msgIdOfMsgFrame(frame);
+        const controlOperationId = registerControlEcho(c, frame, msgId, { kind: "unpair", contactName: c.name });
+        lastSentAt = Date.now();
+        const sentRef: SendOperationRef = { contactName: c.name, ctrl: "unpair", msgId: msgId, controlOperationId: controlOperationId };
+        lastSentRef = sentRef;
+        const r = await sendFrameLines(c, frame, msgId);
+        if (sentRef.failed) return;
+        if (!r.ok) {
+            controlEcho.discard(ctlKey(msgId), controlOperationId);
+            setStatus("Nie wysłano: " + humanizeSealReason(r.reason), "error");
+            renderPairZone();
+            return;
+        }
+        c.machine.removePairingLocally();
         appendHistory(c, {
             ts: Date.now(),
             dir: "info",
@@ -4502,6 +4514,22 @@ async function doUnpairClick(): Promise<void> {
     } finally {
         setBusy(false);
     }
+}
+
+function doUnpairLocalClick(): void {
+    const c = activeContact();
+    if (!c) return;
+    c.machine.removePairingLocally();
+    appendHistory(c, {
+        ts: Date.now(),
+        dir: "info",
+        kind: "info",
+        text: "Parowanie usunięte lokalnie — nie wysłano żadnej komendy",
+    });
+    setStatus("Parowanie usunięte lokalnie — nie wysłano żadnej komendy", "info");
+    c.desync = false;
+    sasViewOpen = false;
+    renderPairZone();
 }
 
 async function doResetNotifyClick(): Promise<void> {

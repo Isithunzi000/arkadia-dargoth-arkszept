@@ -135,6 +135,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** seal=false, persist=false, transport=0/1/N linii i powtórny klik. Po sukcesie nie czeka się na echo ani odpowiedź. Lokalne usunięcie ma licznik komend zero.
 - **Zakończenie:** stare testy UNPAIR dostosowane do poprawnej kolejności; nowe przypadki błędów przechodzą; kod nie zawiera bezwarunkowego teardown po nieudanym seal.
 - **Zależności:** 3.1, A i C. K0.
+- **Wykonano 2026-11-06:** `clickUnpair()` jedynie przygotowuje ramkę i zwraca sprawdzany wynik; błąd seal/persist zachowuje stan, klucz i counter. UI rejestruje operację przed transportem i wywołuje `removePairingLocally()` dopiero po sukcesie, bez oczekiwania na echo. Osobna pozycja „Usuń parowanie lokalnie” wykonuje teardown bez ramki i komend. Testy błędów, transportu 0/1/N linii, powtórnego kliku i skrzyżowanych UNPAIR-i mają lokalny dowód RED→GREEN.
 
 #### 3.9. `EntropyPool2`
 

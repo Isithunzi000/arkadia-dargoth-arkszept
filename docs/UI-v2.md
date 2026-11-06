@@ -24,9 +24,9 @@ Założenia nadrzędne: spójność z konwencjami nowoczesnych komunikatorów (M
 
 - **Menu ⋮** (jedno źródło prawdy o akcjach, wg stanu):
   - niesparowany: Sparuj · Pomoc
-  - sparowany: Sparuj (re-pair) · Zweryfikuj · Wyczyść rozmowę · Usuń parowanie (czerwone, na dole) · Pomoc
-  - desync: Napraw szyfrowanie · Usuń parowanie · Pomoc
-- **Akcje destrukcyjne** (Wyczyść rozmowę / Usuń parowanie): tylko w ⋮, potwierdzenie inline („Na pewno? [Tak][Nie]"), pozycja na dole menu.
+  - sparowany: Sparuj (re-pair) · Zweryfikuj · Wyczyść rozmowę · Usuń parowanie · Usuń parowanie lokalnie (czerwone, na dole) · Pomoc
+  - desync: Napraw szyfrowanie · Usuń parowanie · Usuń parowanie lokalnie · Pomoc
+- **Akcje destrukcyjne** (Wyczyść rozmowę / Usuń parowanie / Usuń parowanie lokalnie): tylko w ⋮, potwierdzenie inline („Na pewno? [Tak][Nie]"), pozycja na dole menu. Zdalne usunięcie wysyła UNPAIR; lokalne nie wysyła żadnej komendy.
 - **Banner desync**: pełna szerokość, amber, przycisk „Napraw szyfrowanie" (v1: „Reset").
 
 ## 2. Przycisk „Sparuj"

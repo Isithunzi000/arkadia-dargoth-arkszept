@@ -132,12 +132,15 @@ Ramki wewnętrzne (plaintext wewnątrz MSG, pierwszy bajt):
 Uwagi projektowe:
 
 - WIPE_HISTORY i UNPAIR są wewnątrz MSG — uwierzytelnione kluczem
-  sesji, niesfałszowalne bez klucza. Zero-ACK jak v1: status
-  „dostarczone do serwera" bierze się z echa serwera (EchoTracker v1),
-  nie z odpowiedzi rozmówcy.
+  sesji, niesfałszowalne bez klucza. Nie ma ACK ani statusu dostarczenia
+  do rozmówcy; wynik oznacza świadomie wysłaną operację bez rozpoznanego
+  błędu serwera, a echo służy wyłącznie technicznej korelacji.
 - UNPAIR nie rusza historii — do czyszczenia historii służy
-  WIPE_HISTORY. Kolejność nadawcy UNPAIR: szyfruje → wysyła →
-  **potem** kasuje lokalne klucze (z oknem grace, pkt. 5.6).
+  WIPE_HISTORY. Kolejność nadawcy: poprawne seal i persist → rejestr
+  operacji → świadoma wysyłka → **dopiero** lokalne kasowanie kluczy
+  (z oknem grace, pkt. 5.6). Błąd seal, persist lub transportu zachowuje
+  aktywną sesję. Osobne „Usuń parowanie lokalnie” kasuje stan bez ramki,
+  komendy i oczekiwania na echo.
 - RESET_NOTIFY jest jawny, bo wysyła się go właśnie wtedy, gdy kluczy
   NIE MA. Fałszywy RESET_NOTIFY może wymusić ponowne parowanie
   (griefing), ale nie złamie poufności — akceptowalne, udokumentowane.
