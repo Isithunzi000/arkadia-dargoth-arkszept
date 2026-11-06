@@ -638,7 +638,10 @@ class TestF12LayoutBudget(unittest.TestCase):
         m = re.search(r'"\.arkszept-banner\{[^}]*\}"', self.ts)
         self.assertIsNotNone(m, "nie znaleziono reguly .arkszept-banner")
         self.assertIn("flex-wrap:nowrap", m.group(0))
-        self.assertIn("padding:0.25rem 0.5rem", m.group(0))
+        # padding pionowy 0.15 rem: CTA banera to klasa natywna klienta
+        # (28 px zamiast dawnych 24 px), wiec odzysk pikseli idzie z
+        # paddingu - budzet bannerH < 36 px z audytu 7 zachowany
+        self.assertIn("padding:0.15rem 0.5rem", m.group(0))
         m = re.search(r'"\.arkszept-banner-text\{[^}]*\}"', self.ts)
         self.assertIsNotNone(m, "nie znaleziono reguly .arkszept-banner-text")
         rule = m.group(0)

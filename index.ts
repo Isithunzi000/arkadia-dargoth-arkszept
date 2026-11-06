@@ -2790,7 +2790,7 @@ const STYLE_CSS =
     // baner warunkowy (par. 1 strefa 2): pelna szerokosc; desync = amber
     // F12: baner jedna linia (~34 px zamiast 46.8) - nowrap + ellipsis,
     // pelny tekst w title; CTA 24 px (podloga WCAG 2.2 SC 2.5.8)
-    ".arkszept-banner{display:flex;align-items:center;gap:0.5rem;flex-wrap:nowrap;border:calc(1px * var(--window-font-scale, 1)) solid var(--arkszept-border);border-radius:0.25rem;background-color:var(--arkszept-surface-2);padding:0.25rem 0.5rem;font-size:calc(12px * var(--window-font-scale, 1));color:var(--arkszept-text);}" +
+    ".arkszept-banner{display:flex;align-items:center;gap:0.5rem;flex-wrap:nowrap;border:calc(1px * var(--window-font-scale, 1)) solid var(--arkszept-border);border-radius:0.25rem;background-color:var(--arkszept-surface-2);padding:0.15rem 0.5rem;font-size:calc(12px * var(--window-font-scale, 1));color:var(--arkszept-text);}" +
     ".arkszept-banner-warn{border-color:var(--arkszept-accent);border-left-width:calc(3px * var(--window-font-scale, 1));}" +
     ".arkszept-banner-text{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}" +
     ".arkszept-banner .arkszept-banner-cta{flex:0 0 auto;}" +

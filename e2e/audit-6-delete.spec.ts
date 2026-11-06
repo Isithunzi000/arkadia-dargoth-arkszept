@@ -85,7 +85,7 @@ test('fala F10: usuwanie wiadomosci', async ({browser}) => {
 
     // --- 02: Usun u siebie — tylko historia A ------------------------------
     await ownBubble.locator('.arkszept-msg-del').click();
-    await pageA.locator(`${POPUP} .arkszept-del-remote`, {hasText: 'Usuń u siebie'}).click();
+    await pageA.locator(`${POPUP} .arkszept-del-local`, {hasText: 'Usuń u siebie'}).click();
     await expect(pageA.locator(`${POPUP} .arkszept-msg-confirm`)).toHaveCount(0);
     expect(await popupHistoryText(pageA)).not.toContain('pierwsza do kasowania');
     expect(await popupHistoryText(pageB)).toContain('pierwsza do kasowania');
