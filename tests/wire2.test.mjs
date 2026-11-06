@@ -717,23 +717,28 @@ test("szczescie: A oferuje -> B akceptuje -> A domyka; sesje gadaja, fp8 zgodny"
     assert.equal(sasFromFp8(B.m.fp8), "4270 3385 4051 5262");
 });
 
-test("ponowny klik Sparuj = nowa oferta; akceptacja STARSZEJ domyka sie po echu", async () => {
+test("ponowny klik Sparuj wymaga anulowania; nowa oferta domyka sie po echu", async () => {
     const KP_A2 = keypairFromLabel("arkszept v2 test scalar A2");
     const A = makeMachine(makeGen([KP_A, KP_A2]));
     const B = makeMachine(makeGen([KP_B]));
 
     const offer1 = A.m.clickPair();
     const pub1 = parseFrame2(offer1.frame).pub;
-    B.m.rxOffer(pub1); // B widzi pierwsza oferte...
-    A.m.clickPair();   // ...ale A klika jeszcze raz (nowa oferta)
-    assert.equal(A.m.pendingCount, 2, "oba privy buforowane");
+    B.m.rxOffer(pub1);
+    const blocked = A.m.clickPair();
+    assert.equal(blocked.ok, false, "druga oferta nie zastepuje pierwszej");
+    assert.equal(A.m.pendingCount, 1);
+    assert.equal(A.m.cancelPairOffer().ok, true);
+    const offer2 = A.m.clickPair();
+    assert.equal(offer2.ok, true);
+    const pub2 = parseFrame2(offer2.frame).pub;
+    B.m.rxOffer(pub2);
 
-    const acc = await B.m.clickAccept(); // B akceptuje pierwsza (starsza)
+    const acc = await B.m.clickAccept();
     const pa = parseFrame2(acc.frame);
-    assert.equal(hexs(pa.echo), hexs(pub1.slice(0, 8)));
+    assert.equal(hexs(pa.echo), hexs(pub2.slice(0, 8)));
     const done = await A.m.rxAccept(pa.pub, pa.echo);
-    assert.equal(done.kind, "paired", "echo dopasowalo starsza oferte do wlasciwego privu");
-    // klucze policzone z privu PIERWSZEJ oferty — sesje musza grac
+    assert.equal(done.kind, "paired", "echo dopasowuje jedyna oczekujaca oferte");
     const f = (await A.m.session.seal(textInner("x"))).frame;
     assert.equal((await B.m.session.open(f)).kind, "ok");
 });
@@ -803,21 +808,18 @@ test("self-pair zakazany: silnik odmawia, zero ramki", async () => {
     assert.equal(r.kind, "ignored");
 });
 
-test("bufor oczekujacych ofert <=8: najstarsze wypadaja, ich echo nie dziala", async () => {
-    const kps = [];
-    for (let i = 0; i < 10; i++) kps.push(keypairFromLabel("offer-" + i));
-    const A = makeMachine(makeGen(kps));
-    const echoes = [];
-    for (let i = 0; i < 10; i++) {
-        echoes.push(parseFrame2(A.m.clickPair().frame).pub.slice(0, 8));
-    }
-    assert.equal(A.m.pendingCount, 8);
-    const r0 = await A.m.rxAccept(KP_B.pub, echoes[0]);
-    assert.equal(r0.kind, "ignored", "najstarsza oferta wypadla z bufora");
-    const r1 = await A.m.rxAccept(KP_B.pub, echoes[1]);
-    assert.equal(r1.kind, "ignored", "druga tez wypadla");
-    const r2 = await A.m.rxAccept(KP_B.pub, echoes[2]);
-    assert.equal(r2.kind, "paired", "trzecia najstarsza zyjaca — domyka");
+test("bufor oczekujacych ofert ma cap 1; echo obcej oferty nie dziala", async () => {
+    const A = makeMachine(makeGen([KP_A]));
+    A.m.clickPair();
+    const ownEcho = A.m.pending[0].pub.slice(0, 8);
+    const foreignEcho = KP_B.pub.slice(0, 8);
+    const rejected = A.m.clickPair();
+    assert.equal(rejected.ok, false);
+    assert.equal(A.m.pendingCount, 1);
+    const unknown = await A.m.rxAccept(KP_B.pub, foreignEcho);
+    assert.equal(unknown.kind, "ignored", "obce echo nie rusza jedynej oferty");
+    const accepted = await A.m.rxAccept(KP_B.pub, ownEcho);
+    assert.equal(accepted.kind, "paired", "wlasciwe echo domyka jedyna oferte");
 });
 
 test("re-pair w P: stara sesja dziala do PA, potem rekey; flaga kasowana; liczniki od 0", async () => {

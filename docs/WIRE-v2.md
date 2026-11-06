@@ -250,16 +250,18 @@ przeciwnego** może dotrzeć po naszym przełączeniu kluczy. Dlatego:
 
 Brak trzeciej ramki, brak ACK. Reguły oczekujących ofert (twarde):
 
-- **Oferty nie da się anulować.** Żyje, dopóki nie zostanie
-  zaakceptowana albo stan kontaktu nie umrze (UNPAIR/RESET_NOTIFY).
-  Powód: akceptujący wiąże się w chwili wysłania PAIR_ACCEPT; lokalne
-  „anuluj" u oferującego dawałoby desync.
-- **Ponowny klik „Sparuj" = nowa oferta** (nowy keypair); peer widzi
-  zawsze najświeższą (TCP porządkuje). Oferujący trzyma privy
-  oczekujących ofert w buforze (≤8, persistowanym), więc akceptacja
-  starszej oferty też domyka się poprawnie dzięki echu.
-- **PAIR_ACCEPT z nieznanym echem → ignoruj** (stara, dla odświeżonej
-  oferty, sfałszowana poza echem publicznym).
+- **Najwyżej jedna własna oczekująca oferta na kontakt.** Kolejny klik
+  „Sparuj" jest odrzucany przed keygen, persist i transportem. Nowa oferta
+  wymaga świadomego, lokalnego anulowania poprzedniej; anulowanie nie wysyła
+  komendy. Awaria persist przy tworzeniu lub anulowaniu przywraca stan.
+- **PAIR_ACCEPT z nieznanym echem → ignoruj** (stara, anulowana lub
+  sfałszowana poza echem publicznym oferta). Spóźniona akceptacja anulowanej
+  oferty nie tworzy sesji i nie uruchamia automatycznej naprawy; kolejne
+  parowanie jest świadome.
+- **PAIR_REJECT dotyczy jedynej oczekującej oferty.** Format ramki pozostaje
+  bez identyfikatora oferty, ale nie ma heurystyki wyboru spośród wielu
+  ofert. Duplikat reject jest ignorowany, a skrzyżowana oferta przychodząca
+  pozostaje do świadomej decyzji.
 - **Skrzyżowane oferty rozstrzyga pierwszeństwo strony LO**: przy
   wiszącej własnej ofercie przychodzącą (skrzyżowaną) ofertę wolno
   zaakceptować wyłącznie stronie HI; strona LO czeka na akceptację
@@ -361,8 +363,8 @@ ani timingów. Wystarczające z zapasem.
 Brak kluczy instalacji — w spoczynku leży wyłącznie materiał aktywnych
 sesji i oczekujących ofert. Per kontakt: pub rozmówcy, ctx, klucze
 kierunkowe (albo shared + wyprowadzanie na starcie), send_counter,
-recv_counter, stan, flaga zweryfikowania, **oczekujące oferty
-(pub, priv, ≤8)**. Per instalacja: stan puli entropii (licznik
+recv_counter, stan, flaga zweryfikowania, **najwyżej jedna oczekująca
+oferta (pub, priv)**. Per instalacja: stan puli entropii (licznik
 zdarzeń i poborów).
 
 Zasady (twarde):

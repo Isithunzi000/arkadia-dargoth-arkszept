@@ -659,9 +659,10 @@ class TestF12LayoutBudget(unittest.TestCase):
 
     def test_banner_full_text_in_title(self):
         # ellipsis ucina tekst - pelna tresc musi byc w title (tooltip);
-        # wszystkie 4 galezie renderBanner (desync/oferta/skrzyzowane/SAS)
+        # wszystkie 5 galezi renderBanner (desync/oferta/skrzyzowane/
+        # wlasna oczekujaca oferta/SAS)
         count = self.ts.count("text.title = text.textContent;")
-        self.assertEqual(count, 4, f"text.title = text.textContent x{count}, oczekiwano 4")
+        self.assertEqual(count, 5, f"text.title = text.textContent x{count}, oczekiwano 5")
 
     def test_compact_mode_css(self):
         # drugi stopien kompresji ponizej 240 px wysokosci roota

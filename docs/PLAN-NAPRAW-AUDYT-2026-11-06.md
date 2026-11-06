@@ -126,6 +126,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** druga próba wysłania oferty przy aktywnej pierwszej, świadome anulowanie i nowa oferta, reject jedynej oferty, skrzyżowane oferty oraz duplikat reject. Na starej bazie kolejka przyjmuje wiele ofert; po zmianie druga oferta nie może wyjść bez anulowania pierwszej.
 - **Zakończenie:** silnik, UI i specyfikacja wymuszają jedną oczekującą ofertę; istniejące testy N/O/P zaktualizowane do tej reguły przechodzą; format ramki i zgodność drutu pozostają niezmienione.
 - **Zależności:** B/C; decyzja przyjęta, bez wersjonowania protokołu. K1.
+- **Wykonano 2026-11-06:** `clickPair()` zwraca sprawdzany wynik i odrzuca drugą ofertę przed keygen, persist i transportem. Tworzenie oraz świadome lokalne anulowanie oferty są atomowe względem persist; anulowanie nie wysyła komendy i jest dostępne w banerze. Snapshot z wieloma ofertami jest odrzucany, PAIR_REJECT dotyczy jedynej oferty, a duplikat i obce echo pozostają ignorowane. Testy nowej reguły, skrzyżowania i awarii mają lokalny dowód RED→GREEN.
 
 #### 3.8. Teardown mimo nieudanego UNPAIR seal
 

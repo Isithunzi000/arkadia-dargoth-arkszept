@@ -2766,6 +2766,8 @@ const SEAL_REASON_HUMAN: Record<string, string> = {
     "przepelnienie licznika wysylkowego": "Nie wysłano. Osiągnięto limit numerów wiadomości dla tego parowania. Sparuj ponownie, aby kontynuować.",
     "awaria zapisu stanu — wysylka przerwana": "nie udało się zapisać stanu sesji — spróbuj ponownie",
     "brak oferty do akceptacji": "rozmówca nie wysłał oferty parowania",
+    "istnieje oczekujaca oferta parowania": "najpierw anuluj poprzednią ofertę parowania",
+    "brak oczekujacej oferty parowania": "nie ma oczekującej oferty parowania",
     "self-pair zakazany": "nie możesz sparować kontaktu z samym sobą",
     "invalid-peer-key": "nieprawidłowy klucz publiczny rozmówcy",
     "pierwszenstwo strony LO — czekaj na akceptacje wlasnej oferty":
@@ -3829,6 +3831,24 @@ function renderBanner(): void {
         return;
     }
 
+    if (m.pendingCount > 0) {
+        banner.className = "arkszept-banner";
+        text.textContent = m.state === "sparowany"
+            ? "Wysłana oferta ponownego parowania oczekuje na decyzję rozmówcy."
+            : "Wysłana oferta parowania oczekuje na decyzję rozmówcy.";
+        text.title = text.textContent;
+        banner.appendChild(text);
+        const cancel = makeButton(
+            "popup-btn popup-btn--control popup-btn--sm popup-btn--ghost arkszept-banner-cta",
+            "Anuluj ofertę",
+            "Anuluje wyłącznie lokalną oczekującą ofertę — bez wysyłania komendy"
+        );
+        cancel.addEventListener("click", doCancelPairOfferClick);
+        banner.appendChild(cancel);
+        ui.bannerHost.appendChild(banner);
+        return;
+    }
+
     if (m.state === "sparowany" && m.session.active && !m.verified && c.encryptOut) {
         banner.className = "arkszept-banner";
         text.textContent = "Kod bezpieczeństwa do sprawdzenia — porównaj go z rozmówcą poza grą.";
@@ -4297,7 +4317,13 @@ async function doPairClick(): Promise<void> {
     try {
         let frame: Uint8Array;
         try {
-            frame = c.machine.clickPair().frame;
+            const offer = c.machine.clickPair();
+            if (!offer.ok) {
+                setStatus("Nie wysłano: " + humanizeSealReason(offer.reason), "error");
+                renderPairZone();
+                return;
+            }
+            frame = offer.frame;
         } catch (err) {
             console.error("arkszept keygen error:", err);
             setStatus(MSG_KEYGEN_FAIL, "error");
@@ -4330,6 +4356,18 @@ async function doPairClick(): Promise<void> {
     } finally {
         setBusy(false);
     }
+}
+
+function doCancelPairOfferClick(): void {
+    const c = activeContact();
+    if (!c) return;
+    const result = c.machine.cancelPairOffer();
+    if (!result.ok) {
+        setStatus(humanizeSealReason(result.reason), "error");
+        return;
+    }
+    setStatus("Anulowano własną ofertę parowania — nie wysłano żadnej komendy", "info");
+    refreshPairUi(c);
 }
 
 async function doAcceptClick(): Promise<void> {

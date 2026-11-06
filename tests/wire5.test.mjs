@@ -50,15 +50,16 @@ test("clickPairFailed: jedna oferta w kolejce → oczekuje → niesparowany", ()
     assert.ok(persist.calls.length >= 2, "persist() po kliku i po rollbacku");
 });
 
-test("clickPairFailed: dwie oferty → zdejmuje tylko ostatnia, zostaje oczekuje", () => {
+test("clickPairFailed: druga oferta jest zablokowana, rollback czysci jedyna", () => {
     const { m } = makeMachine(makeGen([KP_A, KP_A]));
     m.clickPair();
-    m.clickPair();
-    assert.equal(m.pending.length, 2);
+    const second = m.clickPair();
+    assert.equal(second.ok, false);
+    assert.equal(m.pending.length, 1);
     assert.equal(m.state, "oczekuje");
     m.clickPairFailed();
-    assert.equal(m.pending.length, 1, "pozostaje pierwsza oferta");
-    assert.equal(m.state, "oczekuje", "stan nadal oczekuje — jest jeszcze jedna oferta");
+    assert.equal(m.pending.length, 0, "rollback usuwa jedyna oczekujaca oferte");
+    assert.equal(m.state, "niesparowany");
 });
 
 test("clickPairFailed: sparowany → stan nietkniety", async () => {
