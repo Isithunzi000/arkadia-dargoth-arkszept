@@ -106,6 +106,14 @@ Po przekazaniu UNPAIR nie czeka się na odpowiedź. Odebrany UNPAIR usuwa lokaln
 
 „Napraw szyfrowanie” wysyła RESET_NOTIFY wyłącznie po kliknięciu. Błąd odbioru pokazuje jedynie lokalny komunikat i propozycję działania.
 
+### 5.3. Oczekujące oferty i limit licznika — decyzje z 2026-11-06
+
+1. Na jeden kontakt wolno mieć najwyżej jedną własną oczekującą ofertę parowania. Wysłanie kolejnej wymaga świadomego anulowania poprzedniej. PAIR_REJECT pozostaje bez identyfikatora oferty, ponieważ odnosi się zawsze do jedynej oczekującej oferty. Nie ma automatycznego anulowania ani ponowienia.
+2. Limit licznika dotyczy jednej epoki kluczy, kontaktu i kierunku wysyłki, a nie jednego zalogowania. Każda strona ma własny `nextSend`; multipart zużywa jeden counter na zaszyfrowaną operację MSG, a nie jeden na linię.
+3. DELETE/REACTION zachowują 4-bajtowy counter. Dozwolone są wartości `0..0xffffffff`. Gdy po operacji `nextSend` osiągnie `0x100000000`, kolejny seal w tej epoce musi zostać zablokowany przed szyfrowaniem i transportem.
+4. Po wyczerpaniu zakresu gracz musi świadomie sparować kontakt ponownie. Rekey tworzy nowe klucze oraz ustawia `nextSend = 0` i `lastRecv = -1`. Plugin nigdy nie wykonuje tego automatycznie i nie zawija countera.
+5. Zwykłe ponowne zalogowanie, przeładowanie klienta lub odtworzenie UI nie resetuje licznika. `nextSend` i `lastRecv` są zapisywane w snapshotcie i odczytywane z persist. Reset następuje przy rekey albo usunięciu stanu parowania.
+
 ## 6. TTL i znikające wiadomości
 
 1. U nadawcy czas wygaśnięcia liczy się od chwili uznania świadomej wysyłki za pomyślną: `wygasaNadawca = wyslanoAt + TTL`.

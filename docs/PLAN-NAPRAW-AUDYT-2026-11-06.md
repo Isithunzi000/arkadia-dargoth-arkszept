@@ -50,14 +50,14 @@ Timery, listenery, workery, AudioContext, MediaRecorder, tracki, Blob URL, bufor
 | Kolejność | Pakiet | Zakres | Powód |
 |---|---|---|---|
 | 1 | A | 3.9, 3.10, 3.11, 4.9, 4.10 | bezpieczny persist, CSPRNG i poprawna przestrzeń postaci są warunkiem pozostałych zmian |
-| 2 | B | 3.1–3.6, 3.12; decyzja 3.13 | atomowość sesji, epoki, deszyfracja i poprawny TTL przed nowym transportem |
-| 3 | C | 3.8, 4.1–4.8, 6.8; decyzja 3.7 | wspólny wynik operacji, szkice, multicast, WIPE/DELETE/REACTION/UNPAIR |
+| 2 | B | 3.1–3.6, 3.12–3.13 | atomowość sesji, epoki, deszyfracja i poprawny TTL przed nowym transportem |
+| 3 | C | 3.7–3.8, 4.1–4.8, 6.8 | wspólny wynik operacji, szkice, multicast, WIPE/DELETE/REACTION/UNPAIR |
 | 4 | D | 6.1–6.7, 7.1, 7.2 | klawiatura, fokus, dostępność i pełny lifecycle |
 | 5 | E | 5.1–5.8 | wersjonowanie VoS, rzeczywiste limity, zasoby audio |
 | 6 | F | 5.9–5.18 | poprawny budżet IoS, generacje, workery, pamięć i URL-e |
 | 7 | G | 7.3, 7.4 i korekty norm | dokumentacja zgodna z końcowym kodem i kontraktem transportu |
 
-Pakiety E i F można wykonywać po C niezależnie od D, ale nie wolno przenosić wspólnych zmian transportu do osobnych, rozbieżnych implementacji mediów. Decyzje 3.7 i 3.13 należy podjąć przed kodowaniem odpowiednich pozycji; nie blokują pozostałych pakietów.
+Pakiety E i F można wykonywać po C niezależnie od D, ale nie wolno przenosić wspólnych zmian transportu do osobnych, rozbieżnych implementacji mediów. Decyzje 3.7 i 3.13 przyjęto 2026-11-06: jedna oczekująca oferta parowania oraz twardy limit uint32 bez zmiany formatu drutu.
 
 ## 5. Macierz pokrycia 53/53
 
@@ -116,10 +116,10 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 #### 3.7. PAIR_REJECT bez identyfikatora oferty
 
 - **Dowód:** ramka 0x05 nie niesie identyfikatora oferty; aktualna reguła wybiera najnowszą oczekującą ofertę, co jest heurystyką przy wielu ofertach.
-- **Zmiana:** decyzja protokołu przed implementacją. Rekomendowana jest jawna wersja ramki z identyfikatorem oferty i zdefiniowaną obsługą starszych klientów. Alternatywą jest świadomie udokumentowane ograniczenie bez zmiany drutu. Nie wolno zmienić payloadu 0x05 w zwykłej poprawce.
-- **Regresja:** po wyborze zmiany — dwie oferty, reject starszej i najnowszej, skrzyżowane oferty, duplikat i nieznany identyfikator; stary parser nie może odrzucić niewłaściwej oferty. Przy decyzji o ograniczeniu test ma potwierdzać obecną regułę i dokument musi ją nazwać.
-- **Zakończenie:** decyzja, specyfikacja, wektory zgodności i testy są zgodne; brak automatycznego reject/ponowienia.
-- **Zależności:** osobna decyzja właściciela; wersjonowanie protokołu, jeśli zmiana formatu. K1/D.
+- **Zmiana:** decyzja przyjęta 2026-11-06: format 0x05 pozostaje bez zmian. Na kontakt jest dozwolona najwyżej jedna własna oczekująca oferta parowania. Kolejna wymaga świadomego anulowania poprzedniej; PAIR_REJECT dotyczy wtedy zawsze jedynej oczekującej oferty. Bez automatycznego anulowania lub ponowienia.
+- **Regresja:** druga próba wysłania oferty przy aktywnej pierwszej, świadome anulowanie i nowa oferta, reject jedynej oferty, skrzyżowane oferty oraz duplikat reject. Na starej bazie kolejka przyjmuje wiele ofert; po zmianie druga oferta nie może wyjść bez anulowania pierwszej.
+- **Zakończenie:** silnik, UI i specyfikacja wymuszają jedną oczekującą ofertę; istniejące testy N/O/P zaktualizowane do tej reguły przechodzą; format ramki i zgodność drutu pozostają niezmienione.
+- **Zależności:** B/C; decyzja przyjęta, bez wersjonowania protokołu. K1.
 
 #### 3.8. Teardown mimo nieudanego UNPAIR seal
 
@@ -164,10 +164,10 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 #### 3.13. Uint32 DELETE/REACTION przy większym counterze
 
 - **Dowód:** MSG używa 64-bitowego countera, a DELETE/REACTION zapisują 4 bajty; dla countera powyżej uint32 identyfikator celu się zawija.
-- **Zmiana:** osobna decyzja protokołu. Rekomendowane jest spójne 8-bajtowe pole w nowej wersji drutu z jawną cesurą i wektorami. Dopuszczalna alternatywa bez zmiany formatu to twardy limit i świadome ponowne parowanie przed przekroczeniem zakresu, nigdy ciche zawinięcie ani automatyczny rekey.
-- **Regresja:** counter `0xffffffff`, `0x100000000` i większy; wiele celów DELETE; REACTION na starszej/nowej sesji. Test wykrywa zawinięcie i potwierdza wybraną zgodność lub odrzut przed wysyłką.
-- **Zakończenie:** specyfikacja, kod i wektory opisują identyczny zakres; brak automatycznej operacji naprawczej; zgodność z portami została rozstrzygnięta.
-- **Zależności:** decyzja właściciela przed implementacją; powiązane z B/C. K1/D.
+- **Zmiana:** decyzja przyjęta 2026-11-06: DELETE/REACTION zachowują 4-bajtowe pole. Wartości countera `0..0xffffffff` są dozwolone; gdy `nextSend` po operacji osiągnie `0x100000000`, kolejny seal w tej epoce jest blokowany przed szyfrowaniem i transportem. Gracz musi świadomie wykonać ponowne parowanie, które tworzy nowe klucze i resetuje liczniki. Bez automatycznego rekey i bez zawijania.
+- **Regresja:** counter `0xfffffffe`, `0xffffffff` i `0x100000000`; DELETE/REACTION dla granicznego countera; próba kolejnego seal po wyczerpaniu zakresu oraz ręczny re-pair. Test sprawdza brak komend po limicie i reset `nextSend=0`/`lastRecv=-1` dopiero w nowej epoce.
+- **Zakończenie:** kod i specyfikacja stosują identyczny limit per kierunek i parowanie; persist zachowuje counter po restarcie, a tylko rekey/retire go resetuje; format drutu i zgodność z portami pozostają niezmienione.
+- **Zależności:** B/C; decyzja przyjęta, bez wersjonowania protokołu. K1.
 
 ### B. Wysyłka, storage i wynik lokalny — 4.1–4.10
 
@@ -511,7 +511,7 @@ Korekty wykonuje się w pakiecie G po ustabilizowaniu kodu, ale znaczenie transp
 - poprawić opis multicastu i telepatii: brak echa nie jest błędem, a wynik nie mówi o dostępności odbiorcy;
 - ujednolicić TTL, WIPE, DELETE, REACTION i UNPAIR z kontraktem;
 - usunąć sprzeczny opis Codec2 700C zgodnie z 7.3;
-- po decyzjach 3.7/3.13 zaktualizować format i zgodność albo jawnie opisać przyjęte ograniczenie.
+- opisać przyjęte reguły 3.7/3.13 bez zmiany formatu: jedna oczekująca oferta oraz twardy limit countera ze świadomym ponownym parowaniem.
 
 ### `docs/WIRE-v2.md`
 
@@ -519,7 +519,7 @@ Korekty wykonuje się w pakiecie G po ustabilizowaniu kodu, ale znaczenie transp
 - poprawić §3.1: kolizja reassembly jest możliwa między epokami po rekey/reset; klucz wewnętrzny bufora zawiera epokę;
 - opisać korelację echa jako techniczną i nieobowiązkową dla sukcesu;
 - dopisać brak odpowiedzi na błędy, TTL i wygaśnięcie;
-- zsynchronizować ewentualne decyzje PAIR_REJECT i szerokości liczników.
+- opisać jedną oczekującą ofertę PAIR_REJECT i twardy limit liczników DELETE/REACTION bez zmiany pól drutu.
 
 ### `docs/UI-v3.md`
 
@@ -538,7 +538,7 @@ Korekty wykonuje się w pakiecie G po ustabilizowaniu kodu, ale znaczenie transp
 
 ### Dokumenty portów
 
-`docs/PORT.md` i `docs/PARITY-v1.json` nie mogą przenosić statusów delivered/read ani auto-send do innych klientów. Jeśli 3.7 albo 3.13 zmieni drut, przed wydaniem trzeba jawnie oznaczyć wymagane dostosowanie i poziom zgodności portów; nie wolno deklarować parytetu bez testów.
+`docs/PORT.md` i `docs/PARITY-v1.json` nie mogą przenosić statusów delivered/read ani auto-send do innych klientów. Decyzje 3.7 i 3.13 nie zmieniają drutu. Reguły jednej oferty i limitu countera należy uwzględnić w specyfikacji wspólnej; przed deklaracją parytetu portów trzeba sprawdzić ich zachowanie testami.
 
 ## 7. Plan testów końcowych
 
@@ -587,7 +587,7 @@ Nie wolno kompensować niestabilnego testu nieskończonymi ponowieniami. Przyczy
 
 Plan jest zakończony dopiero, gdy jednocześnie:
 
-1. wszystkie 53 pozycje mają wykonany zakres albo — wyłącznie dla 3.7/3.13 — jawnie podjętą decyzję wraz z kompletną specyfikacją i testem przyjętego ograniczenia;
+1. wszystkie 53 pozycje mają wykonany zakres zgodnie z przyjętymi decyzjami;
 2. każda poprawka ma lokalny dowód regresji na starej bazie i przechodzący test po poprawce;
 3. pełne unittest, node:test i `tsc --noEmit` przechodzą na końcowym HEAD;
 4. paczka jest świeża, deterministyczna i zgodna ze źródłami;
@@ -617,11 +617,9 @@ Plan jest zakończony dopiero, gdy jednocześnie:
 | Lifecycle i dokumentacja | 7.1, 7.2, 7.3, 7.4 | 4 | zaplanowano |
 | **Razem** | **wszystkie ustalenia audytu** | **53** | **100% zakresu ma plan** |
 
-## 11. Decyzje wymagane przed konkretnymi implementacjami
+## 11. Decyzje przyjęte 2026-11-06
 
-Pozostałe decyzje projektowe są ujęte w rekomendacjach macierzy. Nie blokują rozpoczęcia pakietów A–F poza bezpośrednio zależnymi fragmentami.
+1. **3.7 PAIR_REJECT:** bez zmiany formatu ramki. Na kontakt istnieje najwyżej jedna własna oczekująca oferta parowania; kolejna wymaga świadomego anulowania poprzedniej. Dzięki temu odrzucenie jest jednoznaczne.
+2. **3.13 DELETE/REACTION:** bez zmiany szerokości pól. Countery `0..0xffffffff` są dozwolone, a kolejny seal po wyczerpaniu zakresu jest blokowany. Nowe parowanie jest świadome i resetuje liczniki nowej epoki; nie ma automatycznego rekey ani zawijania.
 
-1. **3.7 PAIR_REJECT:** nowa wersja ramki z identyfikatorem oferty albo udokumentowane ograniczenie obecnego formatu. Rekomendacja: wersjonowany identyfikator, jeśli planowana jest zmiana drutu; w przeciwnym razie nie zmieniać payloadu po cichu.
-2. **3.13 DELETE/REACTION:** 8-bajtowe liczniki w nowej wersji albo twardy limit obecnego formatu. Rekomendacja: spójne 8 bajtów przy najbliższej świadomej cesurze; do tego czasu żadnego zawijania i żadnego automatycznego rekey.
-
-Brak decyzji w tych dwóch punktach nie może być interpretowany jako zgoda na zmianę protokołu.
+Obie decyzje zachowują format drutu. Nie ma otwartych decyzji protokołu blokujących implementację planu. Zwykłe ponowne zalogowanie lub przeładowanie klienta nie resetuje countera, ponieważ stan sesji jest odczytywany z persist; reset następuje przy nowych kluczach albo usunięciu stanu parowania.
