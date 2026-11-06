@@ -72,6 +72,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** zablokowany adapter crypto pozwala uruchomić dwa seal na tym samym snapshocie. Test wymaga różnych counterów i kluczy, zgodności z kolejnością zakończeń oraz braku wysyłki po awarii persist. Na starej bazie oba wywołania dostają ten sam counter.
 - **Zakończenie:** istniejący `wire-ratchet.test.mjs` pozostaje zielony; nowy test współbieżności, sekwencyjne wektory i pełny zestaw Node przechodzą. Ręcznie sprawdzić wszystkie wywołania seal.
 - **Zależności:** A (persist), przed C i mediami. Krytyczność K0.
+- **Wykonano 2026-11-06:** `Session2.seal()` korzysta z kolejki per sesja obejmującej szyfrowanie, ratchet i persist. Dwa równoległe wywołania otrzymują kolejne countery i klucze, awaria persist przywraca stan, a zmiana epoki unieważnia kontynuację przed transportem. Kontrolowany test współbieżności ma lokalny dowód RED→GREEN.
 
 #### 3.2. Wyścigi `Session2.open()`
 
@@ -80,6 +81,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** dwa open z kontrolowaną kolejnością zakończeń, open równoległy z rekey/teardown oraz duplikat. Oczekiwany jest deterministyczny stan i jeden skutek wiadomości.
 - **Zakończenie:** obecne testy ratcheta i fallbacków pozostają zielone; nowe testy równoległości przechodzą; odbiór nadal wykonuje zero komend.
 - **Zależności:** 3.1, przed 3.3/3.4/3.6. K0.
+- **Wykonano 2026-11-06:** `Session2.open()` używa tej samej kolejki co seal i accept, sprawdza epokę oraz obiekt grace po awaitach i zatwierdza klucz/counter dopiero po autoryzacji. Duplikat ma jeden skutek, stara kontynuacja zwraca `inactive`, a adapter kończy wtedy odbiór bez fallbacku i noty desynchronizacji. Testy kolejności, duplikatu, rekey i adaptera mają lokalny dowód RED→GREEN.
 
 #### 3.3. `clickAccept()` / `rxAccept()`
 
@@ -88,6 +90,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** dwa kliki Akceptuj, accept z równoległą nową ofertą/reject/unpair i odwrócona kolejność zakończeń crypto/storage. Dokładnie jedna świadoma akceptacja może wysłać ramkę; automatyczna odpowiedź na odbiór pozostaje zakazana.
 - **Zakończenie:** istniejące testy N/O/P i `wire-reject.test.mjs` zielone; nowe scenariusze równoległości i braku podwójnej komendy przechodzą.
 - **Zależności:** 3.1/3.2; świadoma akcja z C. K0.
+- **Wykonano 2026-11-06:** `clickAccept()` i `rxAccept()` współdzielą kolejkę sesji, przechwytują ofertę i epokę, a przed commitem ponownie sprawdzają tożsamość oferty, stan i obecność w `pending`. Podwójny klik daje jedną akceptację, stara oferta nie wygrywa z nową, accept po reject jest ignorowany, a seal czeka za akceptacją. Testy tych wyścigów mają lokalny dowód RED→GREEN; pełne bramki: 347 testy Python (2 pominięte), 478/478 Node 24 i TypeScript 7.0.2 `tsc --noEmit`.
 
 #### 3.4. Reassembly bez epoki
 

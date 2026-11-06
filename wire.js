@@ -1474,6 +1474,19 @@ export class Session2 {
         this.graceMs = opts.graceMs ?? GRACE_MS;
         /** @type {{kRecv: Uint8Array, lastRecv: number, timerId: any, token: object} | null} */
         this.grace = null;
+        this.operationQueue = Promise.resolve();
+        this.epoch = 0;
+    }
+
+    /** Jedna kolejka dla seal/open/accept; epoka uniewaznia stare kontynuacje. */
+    enqueue(operation) {
+        const run = this.operationQueue.then(() => operation(this.epoch));
+        this.operationQueue = run.then(() => undefined, () => undefined);
+        return run;
+    }
+
+    epochCurrent(epoch) {
+        return this.epoch === epoch;
     }
 
     get active() {
@@ -1502,22 +1515,31 @@ export class Session2 {
      * @param {Uint8Array} inner ramka wewnetrzna
      * @returns {Promise<{ok: true, frame: Uint8Array} | {ok: false, reason: string}>}
      */
-    async seal(inner) {
-        if (!this.active) return { ok: false, reason: "sesja zamknieta" };
-        if (this.nextSend >= Number.MAX_SAFE_INTEGER) {
-            return { ok: false, reason: "przepelnienie licznika wysylkowego" };
-        }
-        const counter = this.nextSend;
-        const kSend = this.kSend;
-        const ctTag = await encryptMsg2(kSend, counter, inner, this.crypt);
-        this.kSend = await this.crypt.sha256(kSend);
-        this.nextSend = counter + 1;
-        if (!this.persist()) {
-            this.kSend = kSend; // nic nie wyslano — klucz i licznik wolne
-            this.nextSend = counter;
-            return { ok: false, reason: "awaria zapisu stanu — wysylka przerwana" };
-        }
-        return { ok: true, frame: buildMsgFrame(counter, ctTag) };
+    seal(inner) {
+        return this.enqueue(async (epoch) => {
+            if (!this.active) return { ok: false, reason: "sesja zamknieta" };
+            if (this.nextSend >= Number.MAX_SAFE_INTEGER) {
+                return { ok: false, reason: "przepelnienie licznika wysylkowego" };
+            }
+            const counter = this.nextSend;
+            const kSend = this.kSend;
+            const ctTag = await encryptMsg2(kSend, counter, inner, this.crypt);
+            if (!this.epochCurrent(epoch)) {
+                return { ok: false, reason: "operacja uniewazniona przez zmiane sesji" };
+            }
+            const nextKey = await this.crypt.sha256(kSend);
+            if (!this.epochCurrent(epoch)) {
+                return { ok: false, reason: "operacja uniewazniona przez zmiane sesji" };
+            }
+            this.kSend = nextKey;
+            this.nextSend = counter + 1;
+            if (!this.persist()) {
+                this.kSend = kSend; // nic nie wyslano — klucz i licznik wolne
+                this.nextSend = counter;
+                return { ok: false, reason: "awaria zapisu stanu — wysylka przerwana" };
+            }
+            return { ok: true, frame: buildMsgFrame(counter, ctTag) };
+        });
     }
 
     /**
@@ -1532,40 +1554,47 @@ export class Session2 {
      * wind forward RAM-only, bez zapisu.
      * @param {Uint8Array} frameBytes
      * @returns {Promise<{kind: "ok", inner: Uint8Array, counter: number, via?: "grace"}
-     *   | {kind: "dup"} | {kind: "badtag"} | {kind: "badframe"}>}
+     *   | {kind: "dup"} | {kind: "badtag"} | {kind: "badframe"} | {kind: "inactive"}>}
      */
-    async open(frameBytes) {
-        const frame = parseFrame2(frameBytes);
-        if (!frame) return { kind: "badframe" };
-        if (frame.type !== "msg") return { kind: "badframe" };
+    open(frameBytes) {
+        return this.enqueue(async (epoch) => {
+            const frame = parseFrame2(frameBytes);
+            if (!frame) return { kind: "badframe" };
+            if (frame.type !== "msg") return { kind: "badframe" };
 
-        if (this.kRecv) {
-            if (frame.counter <= this.lastRecv) return { kind: "dup" };
-            const steps = frame.counter - Math.max(this.lastRecv, 0);
-            if (steps > MAX_SKIP) return { kind: "badtag" };
-            const candidate = await ratchetForward(this.kRecv, steps, this.crypt);
-            const pt = await decryptMsg2(candidate, frame.counter, frame.ctTag, this.crypt);
-            if (pt !== null) {
-                this.kRecv = candidate;
-                this.lastRecv = frame.counter;
-                this.persist(); // stan po akceptacji (pkt. 11)
-                return { kind: "ok", inner: pt, counter: frame.counter };
+            if (this.kRecv) {
+                if (frame.counter <= this.lastRecv) return { kind: "dup" };
+                const steps = frame.counter - Math.max(this.lastRecv, 0);
+                if (steps > MAX_SKIP) return { kind: "badtag" };
+                const candidate = await ratchetForward(this.kRecv, steps, this.crypt);
+                if (!this.epochCurrent(epoch)) return { kind: "inactive" };
+                const pt = await decryptMsg2(candidate, frame.counter, frame.ctTag, this.crypt);
+                if (!this.epochCurrent(epoch)) return { kind: "inactive" };
+                if (pt !== null) {
+                    this.kRecv = candidate;
+                    this.lastRecv = frame.counter;
+                    this.persist(); // stan po akceptacji (pkt. 11)
+                    return { kind: "ok", inner: pt, counter: frame.counter };
+                }
             }
-        }
-        if (this.grace) {
-            if (frame.counter <= this.grace.lastRecv) return { kind: "dup" };
-            const steps = frame.counter - Math.max(this.grace.lastRecv, 0);
-            if (steps > MAX_SKIP) return { kind: "badtag" };
-            const candidate = await ratchetForward(this.grace.kRecv, steps, this.crypt);
-            const pt = await decryptMsg2(candidate, frame.counter, frame.ctTag, this.crypt);
-            if (pt !== null) {
-                // grace RAM-only: wind forward koncowki lancucha, bez zapisu
-                this.grace.kRecv = candidate;
-                this.grace.lastRecv = frame.counter;
-                return { kind: "ok", inner: pt, counter: frame.counter, via: "grace" };
+            const grace = this.grace;
+            if (grace) {
+                if (frame.counter <= grace.lastRecv) return { kind: "dup" };
+                const steps = frame.counter - Math.max(grace.lastRecv, 0);
+                if (steps > MAX_SKIP) return { kind: "badtag" };
+                const candidate = await ratchetForward(grace.kRecv, steps, this.crypt);
+                if (!this.epochCurrent(epoch) || this.grace !== grace) return { kind: "inactive" };
+                const pt = await decryptMsg2(candidate, frame.counter, frame.ctTag, this.crypt);
+                if (!this.epochCurrent(epoch) || this.grace !== grace) return { kind: "inactive" };
+                if (pt !== null) {
+                    // grace RAM-only: wind forward koncowki lancucha, bez zapisu
+                    grace.kRecv = candidate;
+                    grace.lastRecv = frame.counter;
+                    return { kind: "ok", inner: pt, counter: frame.counter, via: "grace" };
+                }
             }
-        }
-        return { kind: "badtag" };
+            return { kind: "badtag" };
+        });
     }
 
     /** Przenies biezacy klucz odbiorczy do grace (glebokosc 1, timer). */
@@ -1590,6 +1619,7 @@ export class Session2 {
      * @param {Uint8Array} kRecv
      */
     rekey(kSend, kRecv) {
+        this.epoch += 1;
         this.demoteRecvToGrace();
         this.kSend = kSend;
         this.kRecv = kRecv;
@@ -1604,6 +1634,7 @@ export class Session2 {
      * niemozliwa — inwariant 5.5: ramke UNPAIR buduje sie PRZED retireKeys.
      */
     retireKeys() {
+        this.epoch += 1;
         this.demoteRecvToGrace();
         this.kSend = null;
         this.kRecv = null;
@@ -1863,56 +1894,66 @@ export class ContactMachine2 {
      * Self-pair: silnik odmawia, zero ramki.
      * @returns {Promise<{ok: true, frame: Uint8Array} | {ok: false, reason: string}>}
      */
-    async clickAccept() {
-        if (!this.incoming) return { ok: false, reason: "brak oferty do akceptacji" };
+    clickAccept() {
+        return this.session.enqueue(async (epoch) => {
+            if (!this.incoming) return { ok: false, reason: "brak oferty do akceptacji" };
+            const incoming = this.incoming;
 
-        if (this.state === "oczekuje" && this.pending.length > 0) {
-            const own = this.pending[this.pending.length - 1];
-            if (compareBytes(own.pub, this.incoming) <= 0) {
-                if (bytesEqual(own.pub, this.incoming)) {
-                    return { ok: false, reason: "self-pair zakazany" };
+            if (this.state === "oczekuje" && this.pending.length > 0) {
+                const own = this.pending[this.pending.length - 1];
+                if (compareBytes(own.pub, incoming) <= 0) {
+                    if (bytesEqual(own.pub, incoming)) {
+                        return { ok: false, reason: "self-pair zakazany" };
+                    }
+                    return { ok: false, reason: "pierwszenstwo strony LO — czekaj na akceptacje wlasnej oferty" };
                 }
-                return { ok: false, reason: "pierwszenstwo strony LO — czekaj na akceptacje wlasnej oferty" };
+                // HI akceptuje skrzyzowana oferte pubem z wlasnej oferty.
+                // Dopiero poprawny derive i ponowna walidacja wolno skonsumowac oferte.
+                let keys;
+                try {
+                    keys = await deriveSessionKeys2(own.priv, own.pub, incoming, this.crypt);
+                } catch (err) {
+                    if (isAllZeroSharedSecretError(err)) return { ok: false, reason: "invalid-peer-key" };
+                    throw err;
+                }
+                if (!this.session.epochCurrent(epoch) || this.incoming !== incoming ||
+                    this.state !== "oczekuje" || this.pending[this.pending.length - 1] !== own) {
+                    return { ok: false, reason: "oferta zmienila sie przed akceptacja" };
+                }
+                this.pending.pop();
+                const frame = buildPairAcceptFrame(own.pub, incoming.slice(0, 8), this.caps);
+                this.session.rekey(keys.kSend, keys.kRecv);
+                this.fp8 = keys.fp8;
+                this.state = "sparowany";
+                this.verified = false;
+                this.incoming = null;
+                this.persist();
+                return { ok: true, frame };
             }
-            // HI akceptuje skrzyzowana oferte pubem z wlasnej oferty.
-            // Dopiero poprawny derive wolno skonsumowac oferte i zmienic sesje.
+
+            const kp = this.generateKeyPair();
+            if (bytesEqual(kp.pub, incoming)) {
+                return { ok: false, reason: "self-pair zakazany" }; // zero ramki
+            }
             let keys;
             try {
-                keys = await deriveSessionKeys2(own.priv, own.pub, this.incoming, this.crypt);
+                keys = await deriveSessionKeys2(kp.priv, kp.pub, incoming, this.crypt);
             } catch (err) {
                 if (isAllZeroSharedSecretError(err)) return { ok: false, reason: "invalid-peer-key" };
                 throw err;
             }
-            this.pending.pop();
-            const frame = buildPairAcceptFrame(own.pub, this.incoming.slice(0, 8), this.caps);
-            this.session.rekey(keys.kSend, keys.kRecv);
+            if (!this.session.epochCurrent(epoch) || this.incoming !== incoming) {
+                return { ok: false, reason: "oferta zmienila sie przed akceptacja" };
+            }
+            const frame = buildPairAcceptFrame(kp.pub, incoming.slice(0, 8), this.caps);
+            this.session.rekey(keys.kSend, keys.kRecv); // w P: re-pair; w N: swieza sesja
             this.fp8 = keys.fp8;
             this.state = "sparowany";
             this.verified = false;
             this.incoming = null;
             this.persist();
             return { ok: true, frame };
-        }
-
-        const kp = this.generateKeyPair();
-        if (bytesEqual(kp.pub, this.incoming)) {
-            return { ok: false, reason: "self-pair zakazany" }; // zero ramki
-        }
-        let keys;
-        try {
-            keys = await deriveSessionKeys2(kp.priv, kp.pub, this.incoming, this.crypt);
-        } catch (err) {
-            if (isAllZeroSharedSecretError(err)) return { ok: false, reason: "invalid-peer-key" };
-            throw err;
-        }
-        const frame = buildPairAcceptFrame(kp.pub, this.incoming.slice(0, 8), this.caps);
-        this.session.rekey(keys.kSend, keys.kRecv); // w P: re-pair; w N: swieza sesja
-        this.fp8 = keys.fp8;
-        this.state = "sparowany";
-        this.verified = false;
-        this.incoming = null;
-        this.persist();
-        return { ok: true, frame };
+        });
     }
 
     /**
@@ -1922,27 +1963,32 @@ export class ContactMachine2 {
      * @param {Uint8Array} echo 8 bajtow
      * @returns {Promise<{kind: "paired"|"repaired"|"ignored"|"invalid", reason?: string}>}
      */
-    async rxAccept(pub, echo, caps = 0) {
-        const idx = this.pending.findIndex((o) => bytesEqual(o.pub.slice(0, 8), echo));
-        if (idx < 0) return { kind: "ignored" };
-        const offer = this.pending[idx];
-        if (bytesEqual(offer.pub, pub)) return { kind: "ignored" }; // self-pair
-        let keys;
-        try {
-            keys = await deriveSessionKeys2(offer.priv, offer.pub, pub, this.crypt);
-        } catch (err) {
-            if (isAllZeroSharedSecretError(err)) return { kind: "invalid", reason: "invalid-peer-key" };
-            throw err;
-        }
-        this.pending.splice(idx, 1);
-        this.peerCaps = caps; // v3: mozliwosci peera z ramki akceptacji
-        const wasRepaired = this.state === "sparowany";
-        this.session.rekey(keys.kSend, keys.kRecv);
-        this.fp8 = keys.fp8;
-        this.state = "sparowany";
-        this.verified = false; // re-pair kasuje flage po obu stronach
-        this.persist();
-        return { kind: wasRepaired ? "repaired" : "paired" };
+    rxAccept(pub, echo, caps = 0) {
+        return this.session.enqueue(async (epoch) => {
+            const idx = this.pending.findIndex((o) => bytesEqual(o.pub.slice(0, 8), echo));
+            if (idx < 0) return { kind: "ignored" };
+            const offer = this.pending[idx];
+            if (bytesEqual(offer.pub, pub)) return { kind: "ignored" }; // self-pair
+            let keys;
+            try {
+                keys = await deriveSessionKeys2(offer.priv, offer.pub, pub, this.crypt);
+            } catch (err) {
+                if (isAllZeroSharedSecretError(err)) return { kind: "invalid", reason: "invalid-peer-key" };
+                throw err;
+            }
+            if (!this.session.epochCurrent(epoch)) return { kind: "ignored" };
+            const currentIdx = this.pending.indexOf(offer);
+            if (currentIdx < 0) return { kind: "ignored" };
+            this.pending.splice(currentIdx, 1);
+            this.peerCaps = caps; // v3: mozliwosci peera z ramki akceptacji
+            const wasRepaired = this.state === "sparowany";
+            this.session.rekey(keys.kSend, keys.kRecv);
+            this.fp8 = keys.fp8;
+            this.state = "sparowany";
+            this.verified = false; // re-pair kasuje flage po obu stronach
+            this.persist();
+            return { kind: wasRepaired ? "repaired" : "paired" };
+        });
     }
 
     /**

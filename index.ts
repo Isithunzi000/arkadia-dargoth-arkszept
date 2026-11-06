@@ -1528,6 +1528,7 @@ async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void>
     if (primary) {
         const r = await primary.machine.session.open(bytes);
         if (!characterOperationCurrent(operation)) return;
+        if (r.kind === "inactive") return;
         if (r.kind === "ok") {
             dispatchInner(primary, r.inner, sender, r.counter, bearer, recs.length);
             return;
@@ -1543,6 +1544,7 @@ async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void>
         if (!c.machine.session.active && !c.machine.session.grace) continue;
         const r = await c.machine.session.open(bytes);
         if (!characterOperationCurrent(operation)) return;
+        if (r.kind === "inactive") return;
         if (r.kind === "ok") {
             dispatchInner(c, r.inner, sender !== "" ? sender : c.name, r.counter, bearer, recs.length);
             return;
