@@ -154,6 +154,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** tabela uszkodzonych snapshotów: null, zły typ, ucięty klucz, counter ujemny/niebezpieczny, nadmiarowe elementy, niezgodna wersja i poprawna migracja. Test sprawdza też brak wysyłki.
 - **Zakończenie:** poprawne snapshoty z poprzedniej wersji odczytują się zgodnie z przyjętą migracją; fuzz i testy storage przechodzą; każda gałąź błędu ma deterministyczny wynik.
 - **Zależności:** A, przed serializacją B i dynamicznym namespace 4.10. K0.
+- **Wykonano 2026-11-06:** dodano wersjonowany, atomowy parser snapshotu bez koercji i częściowego odczytu. Waliduje typy, klucze, countery, caps, relacje stanu i limit ofert; stary zapis bez wersji migruje z `peerCaps=0`. Uszkodzony wpis pozostaje w storage, nie tworzy sesji i jest zgłaszany lokalnie. Pula entropii waliduje klucz oraz `events`/`draws`. Macierz, fuzz i test braku wysyłki mają lokalny dowód RED→GREEN.
 
 #### 3.12. TTL przez `>>> 0`
 

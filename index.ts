@@ -4,6 +4,7 @@ import {
     EchoTracker,
     HISTORY_CAP,
     INNER2_TEXT,
+    MACHINE_SNAPSHOT_VERSION,
     MARKER2,
     Reassembler,
     TtlSet,
@@ -23,6 +24,7 @@ import {
     noticeTelepathyEcho,
     noticeTelepathyInvalid,
     parseFrame2,
+    parseMachineSnapshot2,
     pushCapped,
     sasFromFp8,
     telepathyCommand,
@@ -896,10 +898,6 @@ function b64ToBytes(s: string): Uint8Array | null {
     }
 }
 
-function asU8(v: unknown): Uint8Array | null {
-    return typeof v === "string" ? b64ToBytes(v) : null;
-}
-
 function charPrefix(): string {
     try {
         const c = localStorage.getItem(LS_CURRENT_CHAR_KEY);
@@ -980,6 +978,7 @@ function persistContactMachine(c: Contact): (snapshot: MachineSnapshotArg) => bo
             localStorage.setItem(
                 machineStorageKey(c.name),
                 JSON.stringify({
+                    version: MACHINE_SNAPSHOT_VERSION,
                     state: snapshot.state,
                     verified: snapshot.verified,
                     pending: snapshot.pending.map((o) => ({
@@ -1004,57 +1003,21 @@ function persistContactMachine(c: Contact): (snapshot: MachineSnapshotArg) => bo
     };
 }
 
-function loadMachineSnapshot(name: string): MachineSnapshotArg | undefined {
-    let parsed: unknown = null;
+function loadMachineSnapshot(name: string): MachineSnapshotArg | null | undefined {
+    let parsed: unknown;
     try {
         const raw = localStorage.getItem(machineStorageKey(name));
-        if (raw) parsed = JSON.parse(raw);
+        if (raw === null) return undefined;
+        parsed = JSON.parse(raw);
     } catch {
-        return undefined;
+        return null;
     }
-    if (!parsed || typeof parsed !== "object") return undefined;
-    const p = parsed as {
-        state?: unknown;
-        verified?: unknown;
-        pending?: unknown;
-        incoming?: unknown;
-        fp8?: unknown;
-        peerCaps?: unknown;
-        session?: { kSend?: unknown; kRecv?: unknown; nextSend?: unknown; lastRecv?: unknown };
-    };
-    if (["niesparowany", "oczekuje", "sparowany"].indexOf(p.state as string) < 0) {
-        return undefined;
+    const result = parseMachineSnapshot2(parsed, b64ToBytes);
+    if (!result.ok) {
+        console.warn("arkszept: odrzucono nieprawidłowy zapis sesji (" + result.reason + ")");
+        return null;
     }
-    if (!p.session || typeof p.session !== "object") return undefined;
-    const nextSend = Number(p.session.nextSend);
-    const lastRecv = Number(p.session.lastRecv);
-    if (!Number.isFinite(nextSend) || !Number.isFinite(lastRecv)) return undefined;
-    const offers: { pub: Uint8Array; priv: Uint8Array }[] = [];
-    if (Array.isArray(p.pending)) {
-        for (const o of p.pending) {
-            const pub = asU8(o && (o as { pub?: unknown }).pub);
-            const priv = asU8(o && (o as { priv?: unknown }).priv);
-            if (pub && priv && pub.length === 32 && priv.length === 32) {
-                offers.push({ pub, priv });
-            }
-        }
-    }
-    const incoming = asU8(p.incoming);
-    const fp8 = asU8(p.fp8);
-    const kSend = asU8(p.session.kSend);
-    const kRecv = asU8(p.session.kRecv);
-    // sparowany bez kluczy = uszkodzony zapis: swiezy start zamiast dziwnego stanu
-    if (p.state === "sparowany" && (!kSend || !kRecv)) return undefined;
-    return {
-        state: p.state as string,
-        verified: p.verified === true,
-        pending: offers,
-        incoming: incoming && incoming.length === 32 ? incoming : null,
-        fp8: fp8 && fp8.length === 8 ? fp8 : null,
-        // v3: caps peera (brak pola w starych zapisach = 0 = "bez VoS")
-        peerCaps: Number.isInteger(p.peerCaps) ? (p.peerCaps as number) & 0xff : 0,
-        session: { kSend, kRecv, nextSend, lastRecv },
-    };
+    return result.snapshot as MachineSnapshotArg;
 }
 
 function deleteMachineSnapshot(name: string): void {
@@ -1890,14 +1853,23 @@ function newContact(name: string, genitive: string, dative: string, bearer: Bear
         desync: false,
         voiceMuted: false,
     };
+    const loadedSnapshot = loadMachineSnapshot(name);
     c.machine = new ContactMachine2({
         generateKeyPair: generateKeyPair,
         persist: persistContactMachine(c),
         setTimeoutFn: (cb: () => void, ms: number) => window.setTimeout(cb, ms),
         clearTimeoutFn: (id: number) => window.clearTimeout(id),
-        snapshot: loadMachineSnapshot(name),
+        snapshot: loadedSnapshot === null ? undefined : loadedSnapshot,
         caps: OUR_CAPS,
     });
+    if (loadedSnapshot === null) {
+        c.history.push({
+            ts: Date.now(),
+            dir: "info",
+            kind: "error",
+            text: "Odrzucono uszkodzony zapis szyfrowania. Surowe dane pozostawiono bez zmian. Sparuj ponownie, aby utworzyć nową sesję.",
+        });
+    }
     return c;
 }
 

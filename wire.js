@@ -1623,6 +1623,134 @@ export class Session2 {
 
 const PENDING_OFFERS_CAP = 8;
 
+export const MACHINE_SNAPSHOT_VERSION = 1;
+
+const STORAGE_BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+function isPlainRecord(value) {
+    return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function snapshotInvalid(reason) {
+    return { ok: false, reason };
+}
+
+function decodeSnapshotField(value, expectedLength, nullable, decodeBase64) {
+    if (value === null) {
+        return nullable ? { ok: true, value: null } : snapshotInvalid("bytes");
+    }
+    if (typeof value !== "string" || !STORAGE_BASE64_RE.test(value)) {
+        return snapshotInvalid("bytes");
+    }
+    let bytes;
+    try {
+        bytes = decodeBase64(value);
+    } catch {
+        return snapshotInvalid("bytes");
+    }
+    if (!(bytes instanceof Uint8Array) || bytes.length !== expectedLength) {
+        return snapshotInvalid("bytes");
+    }
+    return { ok: true, value: bytes };
+}
+
+/**
+ * Jedyny schemat odczytu persistowanej maszyny. Wejsciem jest wynik
+ * JSON.parse, a bajty dekoduje wstrzyknieta funkcja platformowa. Brak wersji
+ * i peerCaps oznacza poprawny zapis sprzed v3; kazda inna migracja jest
+ * odrzucana. Funkcja nie ma skutkow ubocznych i nigdy nie zwraca czesci stanu.
+ */
+export function parseMachineSnapshot2(value, decodeBase64) {
+    try {
+        if (!isPlainRecord(value)) return snapshotInvalid("schema");
+        if (value.version !== undefined && value.version !== MACHINE_SNAPSHOT_VERSION) {
+            return snapshotInvalid("version");
+        }
+        if (!["niesparowany", "oczekuje", "sparowany"].includes(value.state)) {
+            return snapshotInvalid("state");
+        }
+        if (typeof value.verified !== "boolean") return snapshotInvalid("schema");
+        if (!Array.isArray(value.pending) || value.pending.length > PENDING_OFFERS_CAP) {
+            return snapshotInvalid("pending");
+        }
+        const pending = [];
+        for (const offer of value.pending) {
+            if (!isPlainRecord(offer)) return snapshotInvalid("pending");
+            const pub = decodeSnapshotField(offer.pub, 32, false, decodeBase64);
+            if (!pub.ok) return snapshotInvalid("pending");
+            const priv = decodeSnapshotField(offer.priv, 32, false, decodeBase64);
+            if (!priv.ok) return snapshotInvalid("pending");
+            pending.push({ pub: pub.value, priv: priv.value });
+        }
+        const incoming = decodeSnapshotField(value.incoming, 32, true, decodeBase64);
+        if (!incoming.ok) return incoming;
+        const fp8 = decodeSnapshotField(value.fp8, 8, true, decodeBase64);
+        if (!fp8.ok) return fp8;
+        if (!isPlainRecord(value.session)) return snapshotInvalid("session");
+        const kSend = decodeSnapshotField(value.session.kSend, 32, true, decodeBase64);
+        if (!kSend.ok) return kSend;
+        const kRecv = decodeSnapshotField(value.session.kRecv, 32, true, decodeBase64);
+        if (!kRecv.ok) return kRecv;
+        const nextSend = value.session.nextSend;
+        const lastRecv = value.session.lastRecv;
+        if (!Number.isSafeInteger(nextSend) || nextSend < 0) return snapshotInvalid("counter");
+        if (!Number.isSafeInteger(lastRecv) || lastRecv < -1) return snapshotInvalid("counter");
+        if (value.version !== undefined && value.peerCaps === undefined) {
+            return snapshotInvalid("schema");
+        }
+        const peerCaps = value.peerCaps === undefined ? 0 : value.peerCaps;
+        if (!Number.isInteger(peerCaps) || peerCaps < 0 || peerCaps > 0x3f) {
+            return snapshotInvalid("caps");
+        }
+
+        if (value.state === "sparowany") {
+            if (!kSend.value || !kRecv.value || !fp8.value) return snapshotInvalid("relation");
+        } else {
+            if (kSend.value || kRecv.value || fp8.value || value.verified) {
+                return snapshotInvalid("relation");
+            }
+            if (nextSend !== 0 || lastRecv !== -1) return snapshotInvalid("relation");
+            if (value.state === "niesparowany" && pending.length !== 0) {
+                return snapshotInvalid("relation");
+            }
+            if (value.state === "oczekuje" && pending.length === 0) {
+                return snapshotInvalid("relation");
+            }
+        }
+
+        return {
+            ok: true,
+            migrated: value.version === undefined,
+            snapshot: {
+                state: value.state,
+                verified: value.verified,
+                pending,
+                incoming: incoming.value,
+                fp8: fp8.value,
+                peerCaps,
+                session: {
+                    kSend: kSend.value,
+                    kRecv: kRecv.value,
+                    nextSend,
+                    lastRecv,
+                },
+            },
+        };
+    } catch {
+        return snapshotInvalid("schema");
+    }
+}
+
+function validateEntropyPoolSnapshot2(snapshot) {
+    if (snapshot === undefined) return undefined;
+    const valid = isPlainRecord(snapshot) &&
+        snapshot.pool instanceof Uint8Array && snapshot.pool.length === 32 &&
+        Number.isSafeInteger(snapshot.events) && snapshot.events >= 0 &&
+        Number.isSafeInteger(snapshot.draws) && snapshot.draws >= 0;
+    if (!valid) throw new Error("EntropyPool2: nieprawidlowy snapshot");
+    return snapshot;
+}
+
 function bytesEqual(a, b) {
     if (a.length !== b.length) return false;
     for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
@@ -2006,7 +2134,7 @@ export class EntropyPool2 {
      *   domyslnie WebCrypto
      */
     constructor(opts) {
-        const snap = opts.snapshot;
+        const snap = validateEntropyPoolSnapshot2(opts.snapshot);
         this.pool = snap ? snap.pool : new Uint8Array(32); // start: 32 zera
         this.events = snap ? snap.events : 0;
         this.draws = snap ? snap.draws : 0;
