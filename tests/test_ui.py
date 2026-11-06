@@ -202,7 +202,8 @@ class TestF7UiFixes(unittest.TestCase):
                           f"F-1b: menu ma scrollowac wewnetrznie ({prop})")
         item_rule = re.search(r'"\.arkszept-menu-item\{[\s\S]{0,400}?\}"', self.ts)
         self.assertIsNotNone(item_rule, "nie znaleziono reguly .arkszept-menu-item")
-        self.assertIn("min-height:32px", item_rule.group(0),
+        self.assertIn("min-height:calc(32px * var(--window-font-scale, 1))",
+                      item_rule.group(0),
                       "F-1b: cel dotyku pozycji menu musi zostac >= 32px")
 
 
@@ -248,7 +249,7 @@ class TestF8UiFixes(unittest.TestCase):
         # ikona 48 px + paddingi zjadaly caly viewport i naglowek byl
         # uciety od dolu nawet przy scrollu na gorze. Ikona kompaktowa.
         rule = self.css(".arkszept-empty-icon .arkszept-ic")
-        self.assertIn("width:28px", rule,
+        self.assertIn("width:calc(28px * var(--window-font-scale, 1))", rule,
                       "F-5c: ikona empty state kompaktowa, inaczej naglowek uciety")
         self.assertNotIn("48px", rule)
 
@@ -603,17 +604,20 @@ class TestF12LayoutBudget(unittest.TestCase):
         # ~8 px zysku dla historii na kazdej kontrolce)
         m = re.search(r'"\.arkszept-shield\{[^}]*\}"', self.ts)
         self.assertIsNotNone(m, "nie znaleziono reguly .arkszept-shield")
-        self.assertIn("width:28px;height:28px", m.group(0))
+        self.assertIn("width:calc(28px * var(--window-font-scale, 1));"
+                      "height:calc(28px * var(--window-font-scale, 1))", m.group(0))
         m = re.search(r'"\.arkszept-menu-btn\{[^}]*\}"', self.ts)
         self.assertIsNotNone(m, "nie znaleziono reguly .arkszept-menu-btn")
-        self.assertIn("width:28px;height:28px", m.group(0))
+        self.assertIn("width:calc(28px * var(--window-font-scale, 1));"
+                      "height:calc(28px * var(--window-font-scale, 1))", m.group(0))
         # U1: select zastapiony lista kontaktow (UI-v3 pkt 3)
         self.assertIn('".arkszept-contact-list{', self.ts)
 
     def test_send_button_28px(self):
         m = re.search(r'"\.arkszept-btn\{[^}]*\}"', self.ts)
         self.assertIsNotNone(m, "nie znaleziono reguly .arkszept-btn")
-        self.assertIn("min-height:28px", m.group(0))
+        self.assertIn("min-height:calc(28px * var(--window-font-scale, 1))",
+                      m.group(0))
 
     def test_root_budget_tighter(self):
         # ciaśniejszy budzet roota: gap 0.3->0.25 rem, padding 0.6->0.45 rem
@@ -647,7 +651,8 @@ class TestF12LayoutBudget(unittest.TestCase):
         # CTA banera 24 px (podloga WCAG 2.2 SC 2.5.8) - nie 28 jak pasek
         m = re.search(r'"\.arkszept-banner \.arkszept-btn\{[^}]*\}"', self.ts)
         self.assertIsNotNone(m, "nie znaleziono reguly .arkszept-banner .arkszept-btn")
-        self.assertIn("min-height:24px", m.group(0))
+        self.assertIn("min-height:calc(24px * var(--window-font-scale, 1))",
+                      m.group(0))
 
     def test_banner_full_text_in_title(self):
         # ellipsis ucina tekst - pelna tresc musi byc w title (tooltip);
@@ -658,10 +663,10 @@ class TestF12LayoutBudget(unittest.TestCase):
     def test_compact_mode_css(self):
         # drugi stopien kompresji ponizej 240 px wysokosci roota
         for rule in ['".arkszept-compact{gap:0.2rem;padding:0.35rem;}"',
-                     '".arkszept-compact .arkszept-banner{font-size:11px;}"',
+                     '".arkszept-compact .arkszept-banner{font-size:calc(11px * var(--window-font-scale, 1));}"',
                      '".arkszept-compact .arkszept-textarea{max-height:3.4rem;}"',
-                     '".arkszept-compact .arkszept-status{font-size:11px;}"',
-                     '".arkszept-compact .arkszept-footer{font-size:10px;}"']:
+                     '".arkszept-compact .arkszept-status{font-size:calc(11px * var(--window-font-scale, 1));}"',
+                     '".arkszept-compact .arkszept-footer{font-size:calc(10px * var(--window-font-scale, 1));}"']:
             self.assertIn(rule, self.ts, f"brak reguly: {rule}")
 
     def test_compact_mode_observer(self):
@@ -1069,7 +1074,8 @@ class TestU8dSettingsCosmetics(unittest.TestCase):
         self.assertIsNotNone(m)
         body = m.group(1)
         self.assertIn("margin:", body, "h4 bez wyzerowanego marginesu")
-        self.assertIn("font-size:1", body, "h4 bez rozmiaru fontu z rodziny ustawien")
+        self.assertIn("font-size:calc(13px * var(--window-font-scale, 1))",
+                      body, "h4 bez rozmiaru fontu z rodziny ustawien")
 
     def test_wiersz_binda_flex(self):
         import re as _re
@@ -1247,7 +1253,8 @@ class TestW3cdStatic(unittest.TestCase):
         self.assertIn('makeButton("arkszept-do-btn", "Odbiorcy: —"', self.ts)
 
     def test_autoplay_miniikona(self):
-        self.assertIn(".arkszept-mini .arkszept-ic{width:14px;height:14px;}",
+        self.assertIn(".arkszept-mini .arkszept-ic{width:calc(14px * var(--window-font-scale, 1));"
+                      "height:calc(14px * var(--window-font-scale, 1));}",
                       self.ts, "mini-ikony 14 px")
         self.assertIn("Automatyczne odtwarzanie wiadomości głosowych od ", self.ts)
         self.assertNotIn("Wycisz autoplay głosówek od ", self.ts)
