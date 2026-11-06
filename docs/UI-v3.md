@@ -307,3 +307,14 @@ rolę inną niż kontrolka formularza:
   zaznaczony), nie pojedyncza kontrolka formularza,
 - **ukryte inputy plikowe** (`arkszept-img-input`, `arkszept-audio-input`)
   — niewidoczne wyzwalacze wyboru pliku.
+
+## 16. Mapowanie kolorystyczne 4.1.0
+
+Paleta pluginu nie ma własnych wartości: `ARKSZEPT_CSS_VARS` mapuje role
+semantyczne (`--arkszept-bg`, `-surface`, `-text`, `-accent`, `-danger`,
+`-border` itd.) bezpośrednio na zmienne motywu klienta (`--popup-*`).
+Kontrast i dobór barw w każdym motywie (w tym jasnym) pilnuje więc
+klient; weryfikacja liczbowa odbywa się audytem na żywym kliencie
+(`getComputedStyle`), a nie stałymi z arkusza. Zmienne pośredniczące
+zostają celowo — rola semantyczna pluginu jest stabilna, nawet gdyby
+mapowanie miało się zmienić.

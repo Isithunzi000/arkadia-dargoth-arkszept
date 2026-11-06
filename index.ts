@@ -2691,8 +2691,9 @@ const STYLE_CSS =
     ".arkszept-emoji-item{background:none;border:none;cursor:pointer;font-size:calc(16px * var(--window-font-scale, 1));padding:0.15rem;min-width:1.75rem;min-height:1.75rem;border-radius:0.3rem;}" +
     ".arkszept-emoji-item:hover{background:var(--arkszept-surface-2);}" +
     ".arkszept-line-counter{color:var(--arkszept-text-dim);}" +
-    // kontrasty tokenow na tle bg (meta-wiersz lezy na roocie = bg):
-    // dim 6.9, accent 6.9, danger 4.57 - wszystkie >= 4.5 (guard F3a)
+    // kontrasty na tle bg (meta-wiersz lezy na roocie = bg): wartosci
+    // bierze motyw klienta przez ARKSZEPT_CSS_VARS, wiec pomiar
+    // liczbowy wykonuje audyt na zywym kliencie (getComputedStyle)
     ".arkszept-line-counter.arkszept-accent-text{color:var(--arkszept-accent);}" +
     ".arkszept-line-counter.arkszept-danger-text{color:var(--arkszept-danger);font-weight:600;}" +
     // U2 (UI-v3 pkt 8): widok Ustawien (podmiana strefy historii, wzorzec
@@ -2718,7 +2719,6 @@ const STYLE_CSS =
     // (np. 480 px) sciskal sie ponizej szerokosci etykiety i ucinal ja.
     // Od etapu 3 geometrie przyciskow pilnuja klasy natywne klienta.
     ".arkszept-composer .arkszept-send{flex:0 0 auto;}" +
-    ".arkszept-pair{display:flex;flex-direction:column;gap:0.3rem;}" +
     ".arkszept-sas{font-family:monospace;font-size:calc(13px * var(--window-font-scale, 1));letter-spacing:0.08em;color:var(--arkszept-accent);font-weight:500;}" +
     ".arkszept-history-wrap{position:relative;flex:1 1 auto;display:flex;flex-direction:column;min-height:0;}" +
     ".arkszept-history{position:relative;flex:1 1 auto;min-height:1.5rem;overflow-y:auto;border:calc(1px * var(--window-font-scale, 1)) solid var(--arkszept-border);border-radius:0.25rem;padding:0.4rem;background-color:var(--arkszept-bg);}" +
