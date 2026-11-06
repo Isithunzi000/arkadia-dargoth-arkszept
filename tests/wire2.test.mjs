@@ -1119,14 +1119,15 @@ test("F9: buildTextTimedInner: [0x05, ttl 4B BE, utf8] (v3) + roundtrip A->B z t
     assert.equal(r.ttlSec, 120, "metadana czasu zycia przechodzi przez applyInner");
 });
 
-test("F9: applyInner TEXT_TIMED: granice ttl -> unknown; zwykly TEXT bez ttlSec", async () => {
+test("F9: TEXT_TIMED: serializer i parser maja zgodne granice ttl; TEXT bez ttlSec", async () => {
     const { buildTextTimedInner } = await import("../wire.js");
     const A = makeMachine(makeGen([KP_A]));
-    // ttl = 0 — bez sensu na drucie (wylaczone nie leci jako ramka) -> unknown
-    assert.equal(A.m.applyInner(buildTextTimedInner(0, "x")).kind, "unknown",
-                 "ttl 0 odrzucone");
+    // ttl = 0 nie moze zostac zserializowane; reczna ramka rowniez jest odrzucana.
+    assert.throws(() => buildTextTimedInner(0, "x"), /TTL/);
+    const zero = new Uint8Array([0x05, 0x00, 0x00, 0x00, 0x00, 0x78]);
+    assert.equal(A.m.applyInner(zero).kind, "unknown", "ttl 0 odrzucone");
     // ttl powyzej najdluzszego presetu (1 h) — poza kontraktem UI -> unknown
-    const tooBig = new Uint8Array([0x03, 0x00, 0x00, 0x8C, 0xA1, 0x78]); // 36001 + 'x'
+    const tooBig = new Uint8Array([0x05, 0x00, 0x00, 0x0E, 0x11, 0x78]); // 3601 + 'x'
     assert.equal(A.m.applyInner(tooBig).kind, "unknown", "ttl > 3600 odrzucone");
     // zwykly TEXT nie niesie metadanych czasu (nieretroaktywnosc po stronie
     // odbiorcy: stare wiadomosci = zwykle ramki 0x00)

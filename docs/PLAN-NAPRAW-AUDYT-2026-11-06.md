@@ -169,6 +169,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** -1, 0 zgodnie z przyjętym zakresem, 2^32, 2^32+1, ułamek, NaN, Infinity, maksimum i poprawna wartość graniczna. Dodatkowo osobne testy `sentAt + TTL` i `openedAt + TTL` bez ruchu sieciowego przy wygaśnięciu.
 - **Zakończenie:** parser i serializer mają zgodne wektory; stare testy TTL zielone; brak automatycznego DELETE po wygaśnięciu.
 - **Zależności:** B/C i kontrakt transportu. K1.
+- **Wykonano 2026-11-06:** serializer przyjmuje wyłącznie bezpieczne liczby całkowite z zakresu 1–3600 i odrzuca niepoprawne TTL przed złożeniem ramki. Parser ma identyczne granice, TTL nadawcy zaczyna się dopiero po pomyślnym transporcie, TTL odbiorcy przy otwarciu, a wygaśnięcie usuwa wpis wyłącznie lokalnie. Test granic, zawijania, typów oraz obu chwil startu TTL ma lokalny dowód RED→GREEN.
 
 #### 3.13. Uint32 DELETE/REACTION przy większym counterze
 

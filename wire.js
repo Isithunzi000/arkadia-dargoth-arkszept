@@ -872,14 +872,16 @@ export const TIMED_TEXT_MAX_TTL_SEC = 3600;
  * @returns {Uint8Array}
  */
 export function buildTextTimedInner(ttlSec, text) {
+    if (!Number.isSafeInteger(ttlSec) || ttlSec < 1 || ttlSec > TIMED_TEXT_MAX_TTL_SEC) {
+        throw new Error("TEXT_TIMED: TTL poza zakresem 1..3600");
+    }
     const body = new TextEncoder().encode(String(text));
     const inner = new Uint8Array(5 + body.length);
     inner[0] = INNER2_TEXT_TIMED;
-    const ttl = Number(ttlSec) >>> 0;
-    inner[1] = (ttl >>> 24) & 0xff;
-    inner[2] = (ttl >>> 16) & 0xff;
-    inner[3] = (ttl >>> 8) & 0xff;
-    inner[4] = ttl & 0xff;
+    inner[1] = (ttlSec >>> 24) & 0xff;
+    inner[2] = (ttlSec >>> 16) & 0xff;
+    inner[3] = (ttlSec >>> 8) & 0xff;
+    inner[4] = ttlSec & 0xff;
     inner.set(body, 5);
     return inner;
 }
