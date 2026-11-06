@@ -226,7 +226,10 @@ Domyślnie bieżący kontakt. Klik rozwija picker:
 
 ## 10. Tokeny i ikony
 
-- **Zero nowych kolorów** — tokeny UI-v2 pkt. 5 obowiązują w całości.
+- **Zero nowych kolorów** — tokeny UI-v2 pkt. 5 obowiązują w całości
+  (semantycznie; w kliencie dg ich wartości bierze motyw klienta przez
+  mapowanie ARKSZEPT_CSS_VARS na role `--popup-*`; kontrast pilnuje
+  audyt E2E na żywym buildzie klienta).
 - Nowe ikony do uikita (SVG stroke 1.5, grid 24, currentColor, ta sama
   reguła PNG dla klientów Lua): mikrofon 🎤, obraz 🖼, zegar-TTL ⏱,
   telepatia (głowa/fale), checkbox, strzałka-wstecz-do-listy, ⚙

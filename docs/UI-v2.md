@@ -75,6 +75,14 @@ Typografia: font systemowy klienta; SAS = monospace; dymki: promień 12px, „og
 
 Kontrast tekst/tło ≥ 4.5:1 dla wszystkich par powyżej (zweryfikować przy implementacji F3).
 
+Tabela powyżej to wartości referencyjne (jedna prawda semantyczna). W
+kliencie dg wartości tokenów rozstrzyga motyw klienta: ARKSZEPT_CSS_VARS w
+index.ts mapuje `--arkszept-*` na role `--popup-*` klienta (tło, sekcje,
+tekst, akcent, sukces, niebezpieczeństwo, border). Kontrast na obu
+skorach motywu klienta pilnuje audyt E2E na żywym buildzie klienta
+(audit-4-visual.spec.ts liczy z getComputedStyle), a nie statyczna tabela.
+Paleta awatarów kontaktów: kolory danych klienta `--popup-data-*`.
+
 ## 6. Ikony — uikit (jedna prawda dla wszystkich klientów)
 
 - **Jeden zestaw SVG** (źródło prawdy, stroke 1.5px, grid 24): kłódka-otwarta, kłódka-zamknięta, kłódka-przekreślona, tarcza-wykrzyknik, tarcza-check, plus, ⋮, strzałka-wstecz, check (dostarczono), zegar (częściowa dostawa), gwiazdka (nowa poniżej).

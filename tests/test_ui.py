@@ -762,11 +762,14 @@ class TestU1LayoutStatic(unittest.TestCase):
                          "gwiazdka '*' z v2 wygaszona - badge liczbowy ja zastepuje")
 
     def test_avatar_palette_from_tokens(self):
+        # PLAN-UI-4.1.0 etap 1: awatary na kolorach danych klienta
+        # (--popup-data-*), zero sztywnych hexow - motyw klienta trzyma kontrast
         m = re.search(r"const AVATAR_COLORS(?:: [^=]+)? = \[([^\]]+)\]", self.ts)
         self.assertIsNotNone(m, "nie znaleziono palety AVATAR_COLORS")
-        palette = set(re.findall(r"#[0-9a-fA-F]{6}", m.group(1)))
-        tokens = {"#d99a4e", "#6fbf73", "#9aa0ab", "#e6e8ec"}  # accent/ok/dim/text
-        self.assertTrue(palette <= tokens, f"paleta poza tokenami: {palette - tokens}")
+        palette = re.findall(r"var\(--popup-data-[a-z]+\)", m.group(1))
+        self.assertEqual(len(palette), 4, f"paleta != 4 kolory danych: {palette}")
+        hexy = set(re.findall(r"#[0-9a-fA-F]{6}", m.group(1)))
+        self.assertEqual(hexy, set(), f"sztywne hexy w palecie: {sorted(hexy)}")
 
 
 # ---------------------------------------------------------------------------

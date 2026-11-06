@@ -148,30 +148,10 @@ class TestV2EngineCut(unittest.TestCase):
 
 
 # ---------------------------------------------------------------------------
-# F3a: fundament wizualny wg docs/UI-v2.md (tokeny arkszept-*, uikit ikon, kontrast)
+# F3a: fundament wizualny wg docs/UI-v2.md (uikit ikon, zero zasobow
+# zewnetrznych). Tokeny kolorystyczne: wartosci rozstrzyga motyw klienta
+# (--arkszept-* -> var(--popup-*)); pilnuje je tests/test_ui_kolory_natywne.py.
 # ---------------------------------------------------------------------------
-
-ARKSZEPT_TOKENS_EXPECTED = {
-    "bg": "#14161a",
-    "surface": "#1d2026",
-    "surface2": "#232730",
-    "text": "#e6e8ec",
-    "textDim": "#9aa0ab",
-    "accent": "#d99a4e",
-    "ok": "#6fbf73",
-    "danger": "#d9534f",
-    "border": "#2c313a",
-}
-
-# Pary obowiazkowe (UI-v2 par. 5: kontrast >= 4.5). Destrukcyjny danger
-# wystepuje WYLACZNIE na tle bg (4.57) - na surface ma 4.12, wiec pary
-# danger/surface swiadomie tu nie ma i dodanie jej jest bledem.
-ARKSZEPT_CONTRAST_PAIRS = [
-    ("text", "bg"), ("text", "surface"), ("text", "surface2"),
-    ("textDim", "bg"), ("textDim", "surface"), ("textDim", "surface2"),
-    ("bg", "accent"), ("accent", "bg"), ("accent", "surface2"),
-    ("ok", "surface"), ("ok", "surface2"), ("danger", "bg"),
-]
 
 ARKSZEPT_ICON_NAMES = [
     "lock-open", "lock-closed", "lock-slashed", "shield-exclaim",
@@ -180,56 +160,12 @@ ARKSZEPT_ICON_NAMES = [
 ]
 
 
-def _rel_lum(hex_color):
-    h = hex_color.lstrip("#")
-    r, g, b = (int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
-
-    def lin(c):
-        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
-
-    return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
-
-
-def _contrast(fg, bg):
-    l1, l2 = _rel_lum(fg), _rel_lum(bg)
-    if l1 < l2:
-        l1, l2 = l2, l1
-    return (l1 + 0.05) / (l2 + 0.05)
-
-
 class TestV2UiFoundation(unittest.TestCase):
-    """Straznik F3a: tokeny, uikit ikon, kontrast, zero zasobow zewnetrznych."""
+    """Straznik F3a: uikit ikon i zero zasobow zewnetrznych."""
 
     @classmethod
     def setUpClass(cls):
         cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
-
-    def _tokens(self):
-        m = re.search(r"ARKSZEPT_TOKENS\s*=\s*\{(.*?)\}", self.ts, re.S)
-        self.assertIsNotNone(m, "brak bloku ARKSZEPT_TOKENS w index.ts")
-        return dict(re.findall(r'(\w+):\s*"(#[0-9a-fA-F]{6})"', m.group(1)))
-
-    def test_tokens_defined(self):
-        tokens = self._tokens()
-        for name, hexv in ARKSZEPT_TOKENS_EXPECTED.items():
-            self.assertEqual(tokens.get(name), hexv,
-                             f"token {name} != {hexv} (jest: {tokens.get(name)})")
-
-    def test_css_uses_sw_vars_only(self):
-        self.assertNotIn("var(--popup", self.ts,
-                         "STYLE_CSS nadal uzywa tokenow klienta var(--popup-*)")
-        for name in ARKSZEPT_TOKENS_EXPECTED:
-            css_name = "--arkszept-" + name.replace("surface2", "surface-2").replace(
-                "textDim", "text-dim")
-            self.assertIn(css_name, self.ts, f"brak zmiennej CSS {css_name}")
-
-    def test_contrast_pairs(self):
-        tokens = self._tokens()
-        for fg, bg in ARKSZEPT_CONTRAST_PAIRS:
-            ratio = _contrast(tokens[fg], tokens[bg])
-            self.assertGreaterEqual(
-                ratio, 4.5,
-                f"kontrast {fg}-na-{bg} = {ratio:.2f} < 4.5")
 
     def test_uikit_icons(self):
         self.assertIn("function swIcon(", self.ts, "brak konstruktora swIcon()")

@@ -164,10 +164,11 @@ const OUR_CAPS = 0x37;
 
 // U1 (UI-v3 pkt 2): prog auto-doboru layoutu - szerokosc wewnetrzna roota
 const TWO_PANE_MIN_PX = 640;
-// U1 (UI-v3 pkt 3/10): paleta awatarow wylacznie z tokenow UI-v2
-// (accent/ok/dim/text) - kazda para z tlem surface-2 trzyma kontrast
-// >= 4.5:1 (zmierzone: 6.18 / 6.68 / 5.69 / 12.19; danger 3.77 odrzucony)
-const AVATAR_COLORS = ["#d99a4e", "#6fbf73", "#9aa0ab", "#e6e8ec"];
+// U1 (UI-v3 pkt 3/10): paleta awatarow na kolorach danych klienta
+// (--popup-data-*): ta sama osoba = zawsze ten sam kolor, a motyw klienta
+// trzyma kontrast na obu skorach (PLAN-UI-4.1.0 etap 1; wczesniej
+// sztywne hexy mierzone wylacznie na ciemnym tle)
+const AVATAR_COLORS = ["var(--popup-data-gold)", "var(--popup-data-green)", "var(--popup-data-blue)", "var(--popup-data-purple)"];
 
 type HistoryEntry = {
     ts: number;
@@ -2468,20 +2469,10 @@ function isWindowOpen(): boolean {
 // Styling
 // ---------------------------------------------------------------------------
 
-// Tokeny UI-v2 (par. 5): jedno zrodlo prawdy - python guard parsuje ten
-// blok i liczy kontrasty WCAG (pary obowiazkowe >= 4.5; danger WYLACZNIE
-// na tle bg, bo na surface ma 4.12).
-const ARKSZEPT_TOKENS = {
-    bg: "#14161a",
-    surface: "#1d2026",
-    surface2: "#232730",
-    text: "#e6e8ec",
-    textDim: "#9aa0ab",
-    accent: "#d99a4e",
-    ok: "#6fbf73",
-    danger: "#d9534f",
-    border: "#2c313a",
-};
+// Tokeny UI-v2 (par. 5) jako role semantyczne: w kliencie dg wartosci
+// rozstrzyga motyw klienta - ARKSZEPT_CSS_VARS (ponizej) mapuje je na
+// zmienne --popup-*. Sztywne hexy odpadly; kontrast na obu skorach
+// pilnuje audyt E2E na zywym buildzie klienta (audit-4-visual).
 
 // Uikit ikon UI-v2 (par. 6): 11 sztuk, siatka 24, obrys 1.5, currentColor,
 // zero zasobow zewnetrznych (inline SVG). Dargoth konsumuje 8; check/clock/
@@ -2537,15 +2528,15 @@ function swIcon(name: string, cls?: string): string {
 }
 
 const ARKSZEPT_CSS_VARS =
-    "--arkszept-bg:" + ARKSZEPT_TOKENS.bg + ";" +
-    "--arkszept-surface:" + ARKSZEPT_TOKENS.surface + ";" +
-    "--arkszept-surface-2:" + ARKSZEPT_TOKENS.surface2 + ";" +
-    "--arkszept-text:" + ARKSZEPT_TOKENS.text + ";" +
-    "--arkszept-text-dim:" + ARKSZEPT_TOKENS.textDim + ";" +
-    "--arkszept-accent:" + ARKSZEPT_TOKENS.accent + ";" +
-    "--arkszept-ok:" + ARKSZEPT_TOKENS.ok + ";" +
-    "--arkszept-danger:" + ARKSZEPT_TOKENS.danger + ";" +
-    "--arkszept-border:" + ARKSZEPT_TOKENS.border + ";";
+    "--arkszept-bg:var(--popup-bg);" +
+    "--arkszept-surface:var(--popup-section-bg);" +
+    "--arkszept-surface-2:var(--popup-control-hover-bg);" +
+    "--arkszept-text:var(--popup-text);" +
+    "--arkszept-text-dim:var(--popup-text-dim);" +
+    "--arkszept-accent:var(--popup-accent);" +
+    "--arkszept-ok:var(--popup-success);" +
+    "--arkszept-danger:var(--popup-danger);" +
+    "--arkszept-border:var(--popup-border);";
 
 const STYLE_CSS =
     // F-UI-1: przy minimalnej wysokosci okna (klient: clamp 250 px) sztywne
@@ -2666,7 +2657,7 @@ const STYLE_CSS =
     ".arkszept-vos-replay{background:none;border:none;color:var(--arkszept-accent);cursor:pointer;font-size:11px;padding:0 0.2rem;min-height:1.25rem;}" +
     // U5: IoS - podglad, miniatura, overlay
     ".arkszept-ios-preview{display:flex;flex-direction:column;gap:0.5rem;padding:0.5rem;}" +
-    ".arkszept-ios-encoding-note,.arkszept-vos-processing{color:#8a8a8a;font-style:italic;padding:0.25rem 0;}" +
+    ".arkszept-ios-encoding-note,.arkszept-vos-processing{color:var(--arkszept-text-dim);font-style:italic;padding:0.25rem 0;}" +
     ".arkszept-btn.arkszept-busy{opacity:.55;cursor:wait;}" +
     ".arkszept-ios-img{max-width:100%;border-radius:0.4rem;align-self:center;}" +
     ".arkszept-ios-meta{color:var(--arkszept-text-dim);font-size:12px;}" +
