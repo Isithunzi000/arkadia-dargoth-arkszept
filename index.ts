@@ -2662,7 +2662,6 @@ const STYLE_CSS =
     ".popup-btn.arkszept-busy{opacity:.55;cursor:wait;}" +
     ".arkszept-ios-img{max-width:100%;border-radius:0.4rem;align-self:center;}" +
     ".arkszept-ios-meta{color:var(--arkszept-text-dim);font-size:calc(12px * var(--window-font-scale, 1));}" +
-    ".arkszept-ios-grayrow{display:flex;align-items:center;gap:0.35rem;font-size:calc(12px * var(--window-font-scale, 1));color:var(--arkszept-text);cursor:pointer;}" +
     ".arkszept-ios-caption{flex:1;}" +
     ".arkszept-ios-capcount{font-size:calc(11px * var(--window-font-scale, 1));color:var(--arkszept-text-dim);}" +
     ".arkszept-ios-recipients{font-size:calc(12px * var(--window-font-scale, 1));color:var(--arkszept-text-dim);}" +
@@ -2703,7 +2702,6 @@ const STYLE_CSS =
     // U8d: podsekcje ustawien (np. bind) bez domyslnych styli przegladarki
     ".arkszept-settings h4{margin:0;font-size:calc(13px * var(--window-font-scale, 1));}" +
     ".arkszept-bind-sub{margin:0 0 0.4rem;font-size:calc(11px * var(--window-font-scale, 1));color:var(--arkszept-text-dim);}" +
-    ".arkszept-bind-select{background-color:var(--arkszept-surface-2);color:var(--arkszept-text);border:calc(1px * var(--window-font-scale, 1)) solid var(--arkszept-border);border-radius:0.25rem;padding:0.2rem 0.4rem;font-size:calc(12px * var(--window-font-scale, 1));}" +
     ".arkszept-bind-row{display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;}" +
     ".arkszept-bind-label{flex:1 1 auto;min-width:0;}" +
     ".arkszept-settings label{display:flex;align-items:center;gap:0.4rem;min-height:calc(32px * var(--window-font-scale, 1));font-size:calc(13px * var(--window-font-scale, 1));}" +
@@ -2765,9 +2763,6 @@ const STYLE_CSS =
     // wiersz statusu + stopka: jeden pasek przyklejony do dolu panelu (F-7)
     ".arkszept-status-row{position:sticky;bottom:0;background-color:var(--arkszept-bg);}" +
     ".arkszept-footer{text-align:right;margin-top:0;color:var(--arkszept-text-dim);font-size:calc(11px * var(--window-font-scale, 1));opacity:0.7;}" +
-    ".arkszept-check{display:inline-flex;align-items:center;gap:0.4rem;font-size:calc(12px * var(--window-font-scale, 1));color:var(--arkszept-text-dim);cursor:pointer;}" +
-    ".arkszept-encrypt{display:inline-flex;align-items:center;gap:0.4rem;font-size:calc(12px * var(--window-font-scale, 1));font-weight:500;color:var(--arkszept-accent);cursor:pointer;border:calc(1px * var(--window-font-scale, 1)) solid var(--arkszept-accent);border-radius:0.25rem;padding:0.3rem 0.6rem;background-color:var(--arkszept-surface-2);}" +
-    ".arkszept-encrypt:has(input:not(:checked)){color:var(--arkszept-accent);border-color:var(--arkszept-accent);}" +
     ".arkszept-inline{display:flex;align-items:center;gap:0.4rem;margin-top:0.1rem;flex-wrap:wrap;}" +
     ".arkszept-inline-guard{border:calc(1px * var(--window-font-scale, 1)) solid var(--arkszept-accent);border-radius:0.25rem;padding:0.3rem 0.5rem;background-color:var(--arkszept-surface-2);}" +
     ".arkszept-inline-text{font-size:calc(12px * var(--window-font-scale, 1));color:var(--arkszept-text-dim);overflow-wrap:anywhere;}" +
@@ -5150,6 +5145,7 @@ function renderSettingsView(): void {
     view.appendChild(head);
 
     const autoplayLabel = document.createElement("label");
+    autoplayLabel.className = "popup-check";
     autoplayLabel.title = "Automatyczne odtwarzanie przychodzących wiadomości głosowych";
     const autoplayCheck = document.createElement("input");
     autoplayCheck.type = "checkbox";
@@ -5215,7 +5211,7 @@ function renderSettingsView(): void {
     pttLabel.textContent = "Tryb bindu:";
     pttRow.appendChild(pttLabel);
     const pttSelect = document.createElement("select");
-    pttSelect.className = "arkszept-bind-select";
+    pttSelect.className = "popup-input popup-input--control arkszept-bind-select";
     for (const opt of [["off", "Przełącznik"], ["on", "PTT (przytrzymaj)"]]) {
         const o = document.createElement("option");
         o.value = opt[0];
@@ -7663,7 +7659,7 @@ function renderIosPreview(): void {
 
     // A3 (1a): checkbox skali szarosci — przełączenie = re-enkod drabinki
     const grayRow = document.createElement("label");
-    grayRow.className = "arkszept-ios-grayrow";
+    grayRow.className = "popup-check";
     const grayBox = document.createElement("input");
     grayBox.type = "checkbox";
     grayBox.className = "arkszept-ios-gray";
@@ -8371,7 +8367,7 @@ function buildContent(): HTMLElement {
     checkRow.className = "arkszept-row";
 
     const encryptLabel = document.createElement("label");
-    encryptLabel.className = "arkszept-encrypt";
+    encryptLabel.className = "popup-check arkszept-encrypt";
     encryptLabel.title = "Wyłącza tylko szyfrowanie wychodzące; ustawienie chwilowe (po restarcie klienta zawsze włączone)";
     const encryptCheck = document.createElement("input");
     encryptCheck.type = "checkbox";
@@ -8382,7 +8378,7 @@ function buildContent(): HTMLElement {
     encryptLabel.appendChild(encryptText);
 
     const enterLabel = document.createElement("label");
-    enterLabel.className = "arkszept-check";
+    enterLabel.className = "popup-check arkszept-check";
     const enterCheck = document.createElement("input");
     enterCheck.type = "checkbox";
     const enterText = document.createElement("span");

@@ -287,3 +287,23 @@ Kolejność twarda: U1 → U2 → U3 → (U4, U5 dowolnie po U2).
 Mudlet/WWW/mudlet-web wg decyzji 10 — po portach ToS; lista kontaktów
 i layout są renderer-agnostyczne, port to kwestia renderera, nie
 projektu.*
+
+## 15. Elementy własne bez natywnego odpowiednika (migracja 4.1.0)
+
+Kontrolki przeniesione na klasy natywne klienta: przyciski
+(`popup-btn`), pola tekstowe (`popup-input`), checkboxy (`popup-check`
+na labelce), select (`popup-input`). Poniższe elementy zostają własnymi
+komponentami, bo klient nie dostarcza dla nich odpowiednika albo pełnią
+rolę inną niż kontrolka formularza:
+
+- **menu rozmowy** (akcje wiadomości) — własne menu kontekstowe,
+- **picker emoji** — panel wyboru znaku, nie kontrolka formularza;
+  wyjątek: jego wyszukiwarka jest natywnym polem tekstowym,
+- **widok SAS** — ekran porównania kodów, nie kontrolka,
+- **elementy audio** (odbiornik VoS, odtwarzacz, pasek IoS) — odtwarzacze
+  multimedialne bez odpowiednika w specyfikacji UI klienta,
+- **wiersz `.arkszept-pick-item`** z checkboxem (picker wielokrotnego
+  wyboru odbiorców) — wiersz listy z własnymi stanami (nieaktywny,
+  zaznaczony), nie pojedyncza kontrolka formularza,
+- **ukryte inputy plikowe** (`arkszept-img-input`, `arkszept-audio-input`)
+  — niewidoczne wyzwalacze wyboru pliku.
