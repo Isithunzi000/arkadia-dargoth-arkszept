@@ -1,16 +1,9 @@
 name: E2E
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "index.ts"
-      - "arkszept_audio.js"
-      - "arkszept_audio_worklet.js"
-      - "dist/arkszept.zip"
-      - "e2e/**"
-      - "playwright.arkszept.config.ts"
-      - ".github/workflows/e2e.yml"
+  # push wylaczony: pelna macierz jest dispatchowana raz, przed wydaniem
+  # (PLAN-UI-4.1.0, ustalenie 2026-11-06). Wlaczyc z powrotem po wydaniu
+  # 4.1.0, jesli wlasciciel zdecyduje o przebiegach pushowych.
   workflow_dispatch:
     inputs:
       project:

@@ -35,7 +35,9 @@ dla niej odpowiednikow.
   Aktualizacja sekcji tokenow docs/UI-v3.md i docs/UI-v2.md w tym samym
   commicie.
 - Zielony: python3 -m unittest discover -s tests -t . oraz
-  npx -y node@24 --test tests/*.test.mjs lokalnie; CI pushowe zielone.
+  npx -y node@24 --test tests/*.test.mjs lokalnie; workflow Tests
+  (pushowy, jednostkowy) zielony. Bez pelnej macierzy scenariuszowej
+  per etap — decyzja wlasciciela 2026-11-06.
 - Commit: "interfejs: kolory ze zmiennych motywu klienta"
 
 ## Etap 2 — skalowanie rozmiarow czcionka okna
@@ -46,7 +48,7 @@ dla niej odpowiednikow.
 - Implementacja: czysto mechaniczne opakowanie w arkuszu; zero zmian w JS
   (zweryfikowane: brak fontSize inline i style=" w HTML). Aktualizacja
   pinow w istniejacych testach w tym samym commicie, jesli trzeba.
-- Zielony: jak wyzej; E2E pushowe.
+- Zielony: jak wyzej (bramki lokalne + workflow Tests pushowy).
 - Commit: "interfejs: rozmiary skalowane czcionka okna"
 
 ## Etap 3 — przyciski na klasach natywne
@@ -61,9 +63,9 @@ dla niej odpowiednikow.
   usuniete albo zredukowane z komentarzem tam, gdzie geometria nie ma
   odpowiednika natywnego; aktualizacja selektorow w test_ui.py,
   helperach E2E i auditach w tym samym commicie.
-- Zielony: bramki lokalne + pelna macierz E2E z dispatch (dotkniete
-  selektory E2E — etap o podwyzszonym ryzyku regresji, macierz
-  obowiazkowa przed kolejnym etapem).
+- Zielony: bramki lokalne + workflow Tests pushowy (jak kazdy etap).
+  Selektory scenariuszy sa aktualizowane w tym samym commicie; walidacja
+  na zywym kliencie doklada sie raz, po wszystkich etapach.
 - Commit: "interfejs: przyciski na klasach natywnych"
 
 ## Etap 4 — pola tekstowe na klasy natywne
@@ -122,8 +124,10 @@ dla niej odpowiednikow.
   bramka jednostkowa lokalnie, commit przez Git Data API z weryfikacja
   sha i drzewa, komunikat polski ASCII do 100 znakow, bez zabronionego
   slownictwa i oznaczen.
-- Pelna macierz E2E: po etapach 1-2 wystarcza przebiegi pushowe; dispatch
-  pelnej macierzy obowiazkowo po etapach 3-4 (selektory) i przed wydaniem.
+- Pelna macierz scenariuszowa (dispatch): DOKLADNIE RAZ, po ostatnim
+  etapie i przed wydaniem 4.1.0 — nie per etap (decyzja wlasciciela
+  2026-11-06). Przebiegi pushowe macierzy wylaczone na czas prac nad
+  etapami (workflow pushowy zostaje tylko dla workflow Tests).
 - Etapy ruszaja wylacznie na zgode wlasciciela; po kazdym zielonym etapie
   raport z twardymi liczbami.
 - Zmiana dotyczy wylacznie tego repo; sciezka www do ewentualnej,
