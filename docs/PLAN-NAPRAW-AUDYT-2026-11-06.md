@@ -191,6 +191,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** synchroniczny błąd pierwszej komendy, natychmiastowe echo/błąd serwera, brak echa i opóźniony transport. Oczekiwane jedno konto operacji, brak osieroconego stanu i sukces bez echa.
 - **Zakończenie:** `test_pending_sends.py` i testy kontroli błędów opisują nowy kontrakt; wszystkie wywołania transportu mają rejestrację przed wysyłką; zero „niedostarczono” po timeoutcie.
 - **Zależności:** A/B, wspólny model C. K0.
+- **Wykonano 2026-11-06:** tekst 1:1 i każda noga multicastu rejestrują pełną korelację echa przed pierwszym await transportu. Natychmiastowe echo trafia do właściwej operacji, błąd pierwszej komendy usuwa jej rekord i timer, a rozpoznany błąd gry nie jest nadpisywany późniejszym wynikiem transportu. Brak echa nadal kończy się lokalnym sukcesem, timeout usuwa wyłącznie własną korelację. Testy obejmują oba tory tekstu, multipart, multicast, opóźniony transport i sprzątanie; dowód RED na bazie przed poprawką: 0/4 testów statycznych, po implementacji zestaw ukierunkowany: 13/13 GREEN.
 
 #### 4.2. Równoległe wysyłki i utrata szkicu
 

@@ -33,7 +33,7 @@ test("tekst rejestruje atrybucje przed transportem i nie nadpisuje bledu", OPTS,
     const sent = body.indexOf("const sentRef = noteSent(c.name, entry)");
     const transport = body.indexOf("const result = await sendFrameLines");
     assert.ok(sent >= 0 && transport > sent, "noteSent musi poprzedzac transport szyfrowany");
-    assert.match(body, /if \(sentRef\.failed\) return;/);
+    assert.match(body, /if \(sentRef\.failed\) \{\s*discardPending\(\);\s*return;\s*\}/);
     const plainSent = body.indexOf("const plainSentRef = noteSent(c.name, plainEntry)");
     const plainTransport = body.indexOf("const plainSent = await sendConsciousCommand");
     assert.ok(plainSent >= 0 && plainTransport > plainSent, "noteSent musi poprzedzac transport jawny");
@@ -45,7 +45,7 @@ test("multicast rejestruje atrybucje przed transportem i nie nadpisuje bledu", O
     const sent = body.indexOf("const sentRef = noteSent(rc.name, entry, leg)");
     const transport = body.indexOf("const result = await sendFrameLines");
     assert.ok(sent >= 0 && transport > sent);
-    assert.match(body, /if \(sentRef\.failed\) \{\s*resolve\(\);\s*return;\s*\}/);
+    assert.match(body, /if \(sentRef\.failed\) \{\s*discardPending\(\);\s*resolve\(\);\s*return;\s*\}/);
 });
 
 test("jawna noga multicast ma atrybucje przed transportem", OPTS, () => {

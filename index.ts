@@ -6034,10 +6034,29 @@ async function sendText(): Promise<void> {
     }
     pushCapped(c.history, entry, HISTORY_CAP);
     const sentRef = noteSent(c.name, entry);
+    // Pelna korelacja istnieje przed pierwszym await transportu. Natychmiastowe
+    // echo lub rozpoznany blad gry trafia zatem do tej wlasnie operacji.
+    const contactName = c.name;
+    const pKey = pendingKey(contactName, msgId);
+    const timer = window.setTimeout(() => {
+        if (pendingSends.get(pKey)?.timer === timer) pendingSends.delete(pKey);
+    }, SEND_ECHO_TIMEOUT_MS);
+    pendingSends.set(pKey, { contactName: contactName, entry: entry, timer: timer });
+    const discardPending = () => {
+        window.clearTimeout(timer);
+        if (pendingSends.get(pKey)?.timer === timer) pendingSends.delete(pKey);
+    };
     const result = await sendFrameLines(c, sealed.frame, msgId);
-    if (!characterOperationCurrent(operation)) return;
-    if (sentRef.failed) return;
+    if (!characterOperationCurrent(operation)) {
+        discardPending();
+        return;
+    }
+    if (sentRef.failed) {
+        discardPending();
+        return;
+    }
     if (!result.ok) {
+        discardPending();
         entry.status = "nie-wyslano";
         setStatus("Nie wysłano: " + humanizeSealReason(result.reason), "error");
         if (isWindowOpen() && ui && activeContactName === c.name) renderHistory();
@@ -6048,12 +6067,6 @@ async function sendText(): Promise<void> {
     // do korelacji notki, a jego brak nigdy nie cofa tego wyniku.
     entry.status = "wyslano";
     if (ttlSec !== null) entry.expiresAt = Date.now() + ttlSec * 1000;
-    const contactName = c.name;
-    const pKey = pendingKey(contactName, msgId);
-    const timer = window.setTimeout(() => {
-        pendingSends.delete(pKey);
-    }, SEND_ECHO_TIMEOUT_MS);
-    pendingSends.set(pKey, { contactName: contactName, entry: entry, timer: timer });
 
     c.unseenCount = 0;
     if (isWindowOpen() && ui) {
@@ -6155,13 +6168,34 @@ function sendMulticastLeg(
             }
             const msgId = msgIdOfMsgFrame(sealed.frame);
             const sentRef = noteSent(rc.name, entry, leg);
+            const legKey = pendingKey(rc.name, msgId);
+            const timer = window.setTimeout(() => {
+                if (pendingSends.get(legKey)?.timer === timer) pendingSends.delete(legKey);
+            }, SEND_ECHO_TIMEOUT_MS);
+            pendingSends.set(legKey, {
+                contactName: rc.name,
+                entry: entry,
+                timer: timer,
+                mcLeg: leg,
+                viewName: host.name,
+            });
+            const discardPending = () => {
+                window.clearTimeout(timer);
+                if (pendingSends.get(legKey)?.timer === timer) pendingSends.delete(legKey);
+            };
             const result = await sendFrameLines(rc, sealed.frame, msgId, forceBearer);
-            if (!characterOperationCurrent(operation)) { resolve(); return; }
+            if (!characterOperationCurrent(operation)) {
+                discardPending();
+                resolve();
+                return;
+            }
             if (sentRef.failed) {
+                discardPending();
                 resolve();
                 return;
             }
             if (!result.ok) {
+                discardPending();
                 leg.status = "nie-wyslano";
                 leg.reason = result.reason ? humanizeSealReason(result.reason) : "błąd wysyłki";
                 mcAggregate(entry);
@@ -6171,17 +6205,6 @@ function sendMulticastLeg(
             leg.status = "wyslano";
             delete leg.reason;
             mcAggregate(entry);
-            const legKey = pendingKey(rc.name, msgId);
-            const timer = window.setTimeout(() => {
-                pendingSends.delete(legKey);
-            }, SEND_ECHO_TIMEOUT_MS);
-            pendingSends.set(legKey, {
-                contactName: rc.name,
-                entry: entry,
-                timer: timer,
-                mcLeg: leg,
-                viewName: host.name,
-            });
             if (isWindowOpen() && ui && activeContactName === host.name) renderHistory();
             resolve();
         })();
