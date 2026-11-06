@@ -865,7 +865,7 @@ class TestU2ComposerStatic(unittest.TestCase):
     def test_bearer_sesyjny_szept(self):
         # W3a: telepatia to czasowy bonus w grze - nosnik NIE persistuje;
         # loadContacts wymusza szept, saveContacts nie zapisuje bearer.
-        m = re.search(r"function saveContacts\(\): void \{[\s\S]*?\n\}\n", self.ts)
+        m = re.search(r"async function saveContacts\([^)]*\): Promise<boolean> \{[\s\S]*?\n\}\n", self.ts)
         self.assertIsNotNone(m, "brak funkcji saveContacts")
         self.assertNotIn("bearer:", m.group(0),
                          "saveContacts ma nie zapisywac nosnika (sesyjny, W3a)")

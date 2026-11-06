@@ -118,7 +118,7 @@ class TestThirdPartyNotices(unittest.TestCase):
             tmp_root = Path(tmp)
             for name in ("index.ts", "wire.js", "plugin.json",
                          "THIRD-PARTY-NOTICES.md", "emoji.js", "ios.js",
-                         "ios_state.js",
+                         "ios_state.js", "storage.js",
                          "vos.js", "vos_wasm.js", "webm.js",
                          "arkszept_audio.js", "arkszept_audio_worklet.js",
                          "arkszept_codec2.js", "arkszept_opus.js",

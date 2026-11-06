@@ -245,6 +245,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** `set` rzuca, zwraca false i odrzuca asynchronicznie przy zapisie kontaktu, TTL, historii i klucza. Wysyłka kryptograficzna ma zostać przerwana przed pierwszą komendą.
 - **Zakończenie:** wszystkie zapisy przechodzą przez sprawdzony adapter; nowe testy błędów i istniejące testy storage przechodzą; brak trybu crypto tylko w RAM po awarii.
 - **Zależności:** pakiet A; fundament 3.1/3.9 i C. K0.
+- **Wykonano 2026-11-06:** dodano wspólny adapter `storage.js`; tor kryptografii akceptuje wyłącznie natychmiastowy, nieobiecujący wynik zapisu. Kontakty, wyciszenie i usunięcie zapisują kandydata przed zmianą RAM, a błąd usunięcia snapshotu uruchamia przywrócenie listy. TTL, Enter, bind, PTT, autoplay, skala szarości, historia emoji i cooldowny zgłaszają błąd bez fałszywego sukcesu; nośnik pozostaje celowo wyłącznie w RAM. Testy adaptera i przepływów mają lokalny dowód RED→GREEN; pełne bramki: 347 testy Python (2 pominięte), 451/451 Node 24, `tsc --noEmit` i dwa identyczne buildy ZIP.
 
 #### 4.10. Dynamiczny prefiks aktywnej postaci
 

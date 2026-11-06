@@ -32,6 +32,7 @@ FILES = [
     "ios.js",
     "ios_state.js",
     "plugin.json",
+    "storage.js",
     "vos.js",
     "vos_wasm.js",
     "webm.js",

@@ -70,6 +70,7 @@ import {
 import { demuxOpusWebM, muxOpusWebM, packOpusDiet, unpackOpusDiet } from "./webm.js";
 import { createWebVosAdapter } from "./arkszept_audio.js";
 import { EMOJI_SECTIONS } from "./emoji.js";
+import { createLocalStorageAdapter } from "./storage.js";
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -109,6 +110,9 @@ const LS_CURRENT_CHAR_KEY = "currentCharacter";
 // stan silnika v2 per kontakt (WIRE-v2 pkt. 11)
 const LS_MACHINE_KEY_BASE = "arkszept.v2.machine";
 const ENTER_SENDS_DEFAULT = true;
+
+const checkedStorage = createLocalStorageAdapter(localStorage);
+
 // W3a (2026-09-24, decyzja ownera): master toggle telepatii usuniety -
 // nosnik wylacznie per kontakt (chip), telepatia sesyjna; odbior zawsze ON
 // kontekstowe bledy wysylki ("Szepnij komu co?" / "Slucham?") dopasowywane
@@ -939,13 +943,9 @@ function loadTtlSec(contactName: string): number | null {
     }
 }
 
-function saveTtlSec(contactName: string, sec: number | null): void {
-    try {
-        if (sec === null) localStorage.removeItem(ttlKey(contactName));
-        else localStorage.setItem(ttlKey(contactName), String(sec));
-    } catch {
-        // ignore
-    }
+async function saveTtlSec(contactName: string, sec: number | null): Promise<boolean> {
+    if (sec === null) return checkedStorage.remove(ttlKey(contactName));
+    return checkedStorage.set(ttlKey(contactName), String(sec));
 }
 
 // Odcisk epoki sesji w hex (straznik usuwania F10): wpisy z poprzedniego
@@ -975,7 +975,7 @@ type MachineSnapshotArg = {
 function persistContactMachine(c: Contact): (snapshot: MachineSnapshotArg) => boolean {
     return (snapshot) => {
         try {
-            localStorage.setItem(
+            if (!checkedStorage.setSync(
                 machineStorageKey(c.name),
                 JSON.stringify({
                     version: MACHINE_SNAPSHOT_VERSION,
@@ -995,7 +995,7 @@ function persistContactMachine(c: Contact): (snapshot: MachineSnapshotArg) => bo
                         lastRecv: snapshot.session.lastRecv,
                     },
                 })
-            );
+            )) return false;
             return true;
         } catch {
             return false;
@@ -1020,12 +1020,8 @@ function loadMachineSnapshot(name: string): MachineSnapshotArg | null | undefine
     return result.snapshot as MachineSnapshotArg;
 }
 
-function deleteMachineSnapshot(name: string): void {
-    try {
-        localStorage.removeItem(machineStorageKey(name));
-    } catch {
-        // ignore
-    }
+function deleteMachineSnapshot(name: string): boolean {
+    return checkedStorage.removeSync(machineStorageKey(name));
 }
 
 // ---------------------------------------------------------------------------
@@ -1915,19 +1911,15 @@ function loadContacts(): void {
     }
 }
 
-function saveContacts(): void {
-    try {
-        // W3a: bearer celowo pomijany (nosnik sesyjny, nie persistuje)
-        const list = Array.from(contacts.values()).map((c) => ({
-            name: c.name,
-            genitive: c.genitive,
-            dative: c.dative,
-            voiceMuted: c.voiceMuted === true ? true : undefined,
-        }));
-        localStorage.setItem(contactsKey(), JSON.stringify(list));
-    } catch {
-        // ignore
-    }
+async function saveContacts(source: Map<string, Contact> = contacts): Promise<boolean> {
+    // W3a: bearer celowo pomijany (nosnik sesyjny, nie persistuje)
+    const list = Array.from(source.values()).map((c) => ({
+        name: c.name,
+        genitive: c.genitive,
+        dative: c.dative,
+        voiceMuted: c.voiceMuted === true ? true : undefined,
+    }));
+    return checkedStorage.set(contactsKey(), JSON.stringify(list));
 }
 
 function loadEnterSends(): boolean {
@@ -1942,12 +1934,8 @@ function loadEnterSends(): boolean {
     }
 }
 
-function saveEnterSends(v: boolean): void {
-    try {
-        localStorage.setItem(LS_ENTER_SENDS_KEY, v ? "1" : "0");
-    } catch {
-        // ignore
-    }
+async function saveEnterSends(v: boolean): Promise<boolean> {
+    return checkedStorage.set(LS_ENTER_SENDS_KEY, v ? "1" : "0");
 }
 
 // U6b: bind nagrywania glosowki - wlasny key-capture w Ustawieniach
@@ -1970,13 +1958,9 @@ function loadVoiceBind(): VoiceBind | null {
     }
 }
 
-function saveVoiceBind(b: VoiceBind | null): void {
-    try {
-        if (b) localStorage.setItem(LS_VOICE_BIND_KEY, JSON.stringify(b));
-        else localStorage.removeItem(LS_VOICE_BIND_KEY);
-    } catch {
-        // ignore
-    }
+async function saveVoiceBind(b: VoiceBind | null): Promise<boolean> {
+    if (b) return checkedStorage.set(LS_VOICE_BIND_KEY, JSON.stringify(b));
+    return checkedStorage.remove(LS_VOICE_BIND_KEY);
 }
 
 function formatVoiceBind(b: VoiceBind | null): string {
@@ -2191,10 +2175,18 @@ function onRootKeydown(ev: KeyboardEvent): void {
         if (["ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight", "AltLeft", "AltRight"].includes(ev.code)) {
             return;
         }
-        saveVoiceBind({ code: ev.code, ctrl: ev.ctrlKey, alt: ev.altKey, shift: ev.shiftKey });
+        const nextBind = { code: ev.code, ctrl: ev.ctrlKey, alt: ev.altKey, shift: ev.shiftKey };
         bindCapturing = false;
-        setStatus("Bind nagrywania: " + formatVoiceBind(loadVoiceBind()), "success");
-        renderHistory();
+        void (async () => {
+            const saved = await saveVoiceBind(nextBind);
+            if (!saved) {
+                setStatus("Nie zapisano bindu nagrywania — poprzednia kombinacja pozostała aktywna", "error");
+                renderHistory();
+                return;
+            }
+            setStatus("Bind nagrywania: " + formatVoiceBind(nextBind), "success");
+            renderHistory();
+        })();
         return;
     }
     const bind = loadVoiceBind();
@@ -2290,28 +2282,16 @@ function loadIosGray(): boolean {
     }
 }
 
-function saveIosGray(v: boolean): void {
-    try {
-        localStorage.setItem(charPrefix() + LS_IOS_GRAY_KEY, v ? "1" : "0");
-    } catch {
-        // ignore
-    }
+async function saveIosGray(v: boolean): Promise<boolean> {
+    return checkedStorage.set(charPrefix() + LS_IOS_GRAY_KEY, v ? "1" : "0");
 }
 
-function saveVoicePtt(v: boolean): void {
-    try {
-        localStorage.setItem(charPrefix() + LS_VOICE_PTT_KEY, v ? "1" : "0");
-    } catch {
-        // ignore
-    }
+async function saveVoicePtt(v: boolean): Promise<boolean> {
+    return checkedStorage.set(charPrefix() + LS_VOICE_PTT_KEY, v ? "1" : "0");
 }
 
-function saveVoiceAutoplay(v: boolean): void {
-    try {
-        localStorage.setItem(LS_VOICE_AUTOPLAY_KEY, v ? "1" : "0");
-    } catch {
-        // ignore
-    }
+async function saveVoiceAutoplay(v: boolean): Promise<boolean> {
+    return checkedStorage.set(LS_VOICE_AUTOPLAY_KEY, v ? "1" : "0");
 }
 
 // indeks odwrotny dla telepatii zdalnej: dopelniacz z linii gry -> kontakty
@@ -2996,9 +2976,20 @@ function renderContactList(): void {
             mt.innerHTML = swIcon(c.voiceMuted ? "speaker-off" : "speaker");
             mt.addEventListener("click", (ev) => {
                 ev.stopPropagation();
-                c.voiceMuted = !c.voiceMuted;
-                saveContacts();
-                renderContactList();
+                void (async () => {
+                    const nextMuted = !c.voiceMuted;
+                    const candidate = new Map(contacts);
+                    candidate.set(c.name, { ...c, voiceMuted: nextMuted });
+                    mt.disabled = true;
+                    const saved = await saveContacts(candidate);
+                    if (!saved) {
+                        mt.disabled = false;
+                        setStatus("Nie zapisano ustawienia wyciszenia dla " + c.name, "error");
+                        return;
+                    }
+                    c.voiceMuted = nextMuted;
+                    renderContactList();
+                })();
             });
             mini.appendChild(mt);
             // W3e/G1: zegarek tylko przy wlaczonym szyfrowaniu - jawne
@@ -4036,7 +4027,6 @@ function renderMenu(): void {
                     () => {
                         bearerMenuOpen = false;
                         c.bearer = b;
-                        saveContacts();
                         setStatus("Nośnik dla " + c.name + ": " + label.toLowerCase(), "info");
                         renderMenu();
                         renderBearerChip();
@@ -4272,16 +4262,22 @@ function renderTtlView(c: Contact): void {
         );
         b.setAttribute("aria-pressed", current === preset ? "true" : "false");
         b.addEventListener("click", () => {
-            saveTtlSec(c.name, preset === 0 ? null : preset);
-            setStatus(
-                preset === 0
-                    ? "Znikające wiadomości wyłączone"
-                    : "Znikające wiadomości: " + TTL_LABELS[preset],
-                "info"
-            );
-            renderTtlChip();
-            updateControlsEnabled(); // estymata linii zalezy od TTL
-            renderHistory();
+            void (async () => {
+                const saved = await saveTtlSec(c.name, preset === 0 ? null : preset);
+                if (!saved) {
+                    setStatus("Nie zapisano ustawienia znikających wiadomości — wybór pozostał bez zmian", "error");
+                    return;
+                }
+                setStatus(
+                    preset === 0
+                        ? "Znikające wiadomości wyłączone"
+                        : "Znikające wiadomości: " + TTL_LABELS[preset],
+                    "info"
+                );
+                renderTtlChip();
+                updateControlsEnabled(); // estymata linii zalezy od TTL
+                renderHistory();
+            })();
         });
         view.appendChild(b);
     }
@@ -5052,13 +5048,19 @@ function renderSettingsView(): void {
     autoplayLabel.appendChild(autoplayCheck);
     autoplayLabel.appendChild(autoplayText);
     autoplayCheck.addEventListener("change", () => {
-        saveVoiceAutoplay(autoplayCheck.checked);
-        setStatus(
-            autoplayCheck.checked
-                ? "Automatyczne odtwarzanie włączone"
-                : "Automatyczne odtwarzanie wyłączone",
-            "info"
-        );
+        void (async () => {
+            const previous = loadVoiceAutoplay();
+            const next = autoplayCheck.checked;
+            autoplayCheck.disabled = true;
+            const saved = await saveVoiceAutoplay(next);
+            autoplayCheck.disabled = false;
+            if (!saved) {
+                autoplayCheck.checked = previous;
+                setStatus("Nie zapisano ustawienia automatycznego odtwarzania", "error");
+                return;
+            }
+            setStatus(next ? "Automatyczne odtwarzanie włączone" : "Automatyczne odtwarzanie wyłączone", "info");
+        })();
     });
     view.appendChild(autoplayLabel);
 
@@ -5092,9 +5094,17 @@ function renderSettingsView(): void {
     if (loadVoiceBind()) {
         const clearBtn = makeButton("popup-btn popup-btn--control popup-btn--ghost arkszept-bind-clear", "Wyczyść bind", "Kasuje zapisany bind nagrywania");
         clearBtn.addEventListener("click", () => {
-            saveVoiceBind(null);
-            setStatus("Bind nagrywania wyczyszczony", "info");
-            renderHistory();
+            void (async () => {
+                clearBtn.disabled = true;
+                const saved = await saveVoiceBind(null);
+                clearBtn.disabled = false;
+                if (!saved) {
+                    setStatus("Nie zapisano usunięcia bindu nagrywania — poprzednia kombinacja pozostała aktywna", "error");
+                    return;
+                }
+                setStatus("Bind nagrywania wyczyszczony", "info");
+                renderHistory();
+            })();
         });
         bindRow.appendChild(clearBtn);
     }
@@ -5118,12 +5128,19 @@ function renderSettingsView(): void {
     pttSelect.value = loadVoicePtt() ? "on" : "off";
     pttSelect.title = "Tryb przełącznika: naciśnij, aby nagrać, i ponownie, aby zakończyć. PTT: przytrzymaj klawisz i mów — puszczenie kończy nagrywanie";
     pttSelect.addEventListener("change", () => {
-        const on = pttSelect.value === "on";
-        saveVoicePtt(on);
-        setStatus(
-            on ? "Tryb bindu: PTT (przytrzymaj)" : "Tryb bindu: przełącznik",
-            "info"
-        );
+        void (async () => {
+            const previous = loadVoicePtt();
+            const on = pttSelect.value === "on";
+            pttSelect.disabled = true;
+            const saved = await saveVoicePtt(on);
+            pttSelect.disabled = false;
+            if (!saved) {
+                pttSelect.value = previous ? "on" : "off";
+                setStatus("Nie zapisano trybu bindu nagrywania", "error");
+                return;
+            }
+            setStatus(on ? "Tryb bindu: PTT (przytrzymaj)" : "Tryb bindu: przełącznik", "info");
+        })();
     });
     pttRow.appendChild(pttSelect);
     bindSection.appendChild(pttRow);
@@ -5377,7 +5394,7 @@ function buildAddInline(host: HTMLElement): void {
     err.style.display = "none";
 
     const submit = () => {
-        confirmAddContact(nameInput.value, genitiveInput.value, dativeInput.value, err);
+        void confirmAddContact(nameInput.value, genitiveInput.value, dativeInput.value, err);
     };
     const onKey = (ev: KeyboardEvent) => {
         if (ev.key === "Enter") {
@@ -5463,7 +5480,7 @@ function buildEditInline(host: HTMLElement): void {
     err.style.display = "none";
 
     const submit = () => {
-        confirmEditContact(c, genitiveInput.value, dativeInput.value, err);
+        void confirmEditContact(c, genitiveInput.value, dativeInput.value, err);
     };
     const onKey = (ev: KeyboardEvent) => {
         if (ev.key === "Enter") {
@@ -5513,7 +5530,7 @@ function buildConfirmDeleteInline(): void {
     const ok = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost arkszept-del-contact", "Usuń");
     const cancel = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost", "Anuluj");
 
-    ok.onclick = () => confirmDeleteContact();
+    ok.onclick = () => { void confirmDeleteContact(); };
     cancel.onclick = () => cancelInline();
 
     wrap.appendChild(text);
@@ -5527,7 +5544,7 @@ function normalizeName(s: string): string {
     return lower.charAt(0).toUpperCase() + lower.slice(1);
 }
 
-function confirmAddContact(rawName: string, rawGenitive: string, rawDative: string, errEl: HTMLElement): void {
+async function confirmAddContact(rawName: string, rawGenitive: string, rawDative: string, errEl: HTMLElement): Promise<void> {
     const name = trimEdges(rawName);
     const genitive = trimEdges(rawGenitive);
     const dative = trimEdges(rawDative);
@@ -5547,15 +5564,25 @@ function confirmAddContact(rawName: string, rawGenitive: string, rawDative: stri
         setStatus("Kontakt już jest na liście — przełączono na niego", "info");
         return;
     }
-    contacts.set(normName, newContact(normName, genitive.toLowerCase(), dative.toLowerCase()));
-    saveContacts();
+    const contact = newContact(normName, genitive.toLowerCase(), dative.toLowerCase());
+    const candidate = new Map(contacts);
+    candidate.set(normName, contact);
+    const saved = await saveContacts(candidate);
+    if (!saved) {
+        const text = "Nie zapisano kontaktu " + normName + ". Spróbuj ponownie.";
+        errEl.textContent = text;
+        errEl.style.display = "block";
+        setStatus(text, "error");
+        return;
+    }
+    contacts.set(normName, contact);
     cancelInline();
     switchTo(normName);
     setStatus("", "info");
 }
 
 // Zapis edycji: tylko dopelniacz + celownik (mianownik read-only).
-function confirmEditContact(c: Contact, rawGenitive: string, rawDative: string, errEl: HTMLElement): void {
+async function confirmEditContact(c: Contact, rawGenitive: string, rawDative: string, errEl: HTMLElement): Promise<void> {
     const genitive = trimEdges(rawGenitive);
     const dative = trimEdges(rawDative);
     const ok = validateFormFields([
@@ -5563,22 +5590,52 @@ function confirmEditContact(c: Contact, rawGenitive: string, rawDative: string, 
         { label: "Celownik", value: dative },
     ], errEl);
     if (!ok) return;
-    c.genitive = genitive.toLowerCase();
-    c.dative = dative.toLowerCase();
-    saveContacts();
+    const nextGenitive = genitive.toLowerCase();
+    const nextDative = dative.toLowerCase();
+    const candidate = new Map(contacts);
+    candidate.set(c.name, { ...c, genitive: nextGenitive, dative: nextDative });
+    const saved = await saveContacts(candidate);
+    if (!saved) {
+        const text = "Nie zapisano form kontaktu dla " + c.name + ". Spróbuj ponownie.";
+        errEl.textContent = text;
+        errEl.style.display = "block";
+        setStatus(text, "error");
+        return;
+    }
+    c.genitive = nextGenitive;
+    c.dative = nextDative;
     cancelInline();
     setStatus("Zapisano formy kontaktu dla " + c.name, "success");
 }
 
-function confirmDeleteContact(): void {
+async function confirmDeleteContact(): Promise<void> {
     if (activeContactName === null) {
         cancelInline();
         return;
     }
     const name = activeContactName;
-    deleteMachineSnapshot(name);
+    if (!contacts.has(name)) {
+        cancelInline();
+        return;
+    }
+    const candidate = new Map(contacts);
+    candidate.delete(name);
+    const saved = await saveContacts(candidate);
+    if (!saved) {
+        setStatus("Nie zapisano usunięcia kontaktu " + name + ". Kontakt pozostał bez zmian.", "error");
+        return;
+    }
+    if (!deleteMachineSnapshot(name)) {
+        const restored = await saveContacts(contacts);
+        setStatus(
+            restored
+                ? "Nie zapisano usunięcia danych szyfrowania dla " + name + ". Kontakt pozostał na liście."
+                : "Nie zapisano usunięcia danych szyfrowania dla " + name + " i nie udało się przywrócić poprzedniej listy kontaktów.",
+            "error"
+        );
+        return;
+    }
     contacts.delete(name);
-    saveContacts();
     cancelInline();
     const remaining = Array.from(contacts.keys());
     if (remaining.length > 0) {
@@ -6578,6 +6635,7 @@ async function sendVosPreview(): Promise<void> {
 
     const failed: { name: string; reason: string }[] = [];
     let vosCdStarted = false;
+    let vosCooldownSaveFailed = false;
     for (const { rc, leg, codecId } of legsAll) {
         const bits = bitsByCodec.get(codecId);
         if (!bits) {
@@ -6617,7 +6675,8 @@ async function sendVosPreview(): Promise<void> {
         // V6: cooldown globalny 120 s — start PO pierwszej udanej nodze
         if (leg.status !== "failed" && !vosCdStarted) {
             vosCdStarted = true;
-            vosCooldownStart(vosSrc);
+            const cooldownSaved = await vosCooldownStart(vosSrc);
+            if (!cooldownSaved) vosCooldownSaveFailed = true;
             renderMicGate();
         }
     }
@@ -6628,6 +6687,8 @@ async function sendVosPreview(): Promise<void> {
         parts.push("Pominięto: " + plan.skipped.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
     if (failed.length)
         parts.push("Niedoręczono do " + failed.map((s) => s.name + " (" + humanizeSealReason(s.reason) + ")").join(", "));
+    if (vosCooldownSaveFailed)
+        parts.push("Nie zapisano blokady czasowej wiadomości głosowej — przed kolejną wysyłką odczekaj 120 sekund");
     setStatus(parts.join(" · "), parts.length ? "error" : "info");
     if (isWindowOpen() && ui && activeContactName === host.name) renderHistory();
 }
@@ -7008,13 +7069,9 @@ function loadEmojiRecent(): string[] {
     }
 }
 
-function pushEmojiRecent(ch: string): void {
+async function pushEmojiRecent(ch: string): Promise<boolean> {
     const list = [ch, ...loadEmojiRecent().filter((x) => x !== ch)].slice(0, EMOJI_RECENT_MAX);
-    try {
-        localStorage.setItem(LS_EMOJI_RECENT_KEY, JSON.stringify(list));
-    } catch {
-        // ignore
-    }
+    return checkedStorage.set(LS_EMOJI_RECENT_KEY, JSON.stringify(list));
 }
 
 function toggleEmojiPanel(): void {
@@ -7040,7 +7097,10 @@ function emojiInsert(ch: string): void {
     const pos = start + ch.length;
     ta.setSelectionRange(pos, pos);
     ta.focus();
-    pushEmojiRecent(ch);
+    void (async () => {
+        const saved = await pushEmojiRecent(ch);
+        if (!saved) setStatus("Emoji wstawione, ale nie zapisano historii ostatnio używanych emoji", "error");
+    })();
     autoGrowTextarea();
     updateControlsEnabled(); // licznik linii liczy bajty (emoji = 4 B)
     renderPicker(); // sekcja ostatnich sie przelicza
@@ -7181,12 +7241,8 @@ function iosCooldownLeft(): number {
 }
 
 // timestamp PRZED pierwszym fragmentem (decyzja 28: reload nie resetuje)
-function iosCooldownStart(): void {
-    try {
-        localStorage.setItem(IOS_COOLDOWN_LS_KEY, String(Date.now()));
-    } catch {
-        // LS pelny/niedostepny: cooldown tylko w RAM nie ma sensu - fail-open
-    }
+async function iosCooldownStart(): Promise<boolean> {
+    return checkedStorage.set(IOS_COOLDOWN_LS_KEY, String(Date.now()));
 }
 
 // V6 (spec 16.3, v1.8): cooldown wiadomosci glosowej 120 s — globalny
@@ -7207,13 +7263,10 @@ function vosCooldownLeft(): number {
 }
 
 // start dopiero PO pierwszej udanej nodze wysylki (spec 16.3 V6)
-function vosCooldownStart(src: string): void {
-    try {
-        localStorage.setItem(VOS_COOLDOWN_LS_KEY, String(Date.now()));
-        localStorage.setItem(VOS_COOLDOWN_SRC_LS_KEY, src);
-    } catch {
-        // fail-open jak IoS
-    }
+async function vosCooldownStart(src: string): Promise<boolean> {
+    const srcSaved = await checkedStorage.set(VOS_COOLDOWN_SRC_LS_KEY, src);
+    if (!srcSaved) return false;
+    return checkedStorage.set(VOS_COOLDOWN_LS_KEY, String(Date.now()));
 }
 
 function imageLabelText(width: number, height: number, caption: string): string {
@@ -7494,8 +7547,9 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
     });
     iosSyncMirror();
     vosAbort(); // K2: safeguard — update podgladu przy nagrywaniu VoS (nieosiagalny, no-op)
-    saveIosGray(gray);
+    const graySaved = await saveIosGray(gray);
     if (isWindowOpen() && ui) renderHistory();
+    if (!graySaved) setStatus("Podgląd obrazu jest gotowy, ale nie zapisano ustawienia skali szarości", "error");
 }
 
 function renderIosPreview(): void {
@@ -7711,9 +7765,11 @@ async function sendIosPreview(): Promise<void> {
     const leg: McLeg = { name: c.name, status: "pending" };
     await sendMulticastLeg(c, c, entry, leg, inner, bearerOf(c) === "telepatia" ? undefined : "szept");
     entry.status = leg.status;
-    if (leg.status !== "failed") iosCooldownStart(); // 1f: dopiero za pierwszym pomyslnym fragmentem (F-7)
+    const cooldownSaved = leg.status === "failed" ? true : await iosCooldownStart(); // 1f: dopiero za pierwszym pomyslnym fragmentem (F-7)
     if (leg.status === "failed") {
         setStatus("Niedoręczono do " + c.name + " (" + humanizeSealReason(leg.reason) + ")", "error");
+    } else if (!cooldownSaved) {
+        setStatus("Nie zapisano blokady czasowej obrazu — przed kolejną wysyłką odczekaj 120 sekund", "error");
     }
     if (isWindowOpen() && ui && activeContactName === c.name) renderHistory();
     renderImgGate(); // cooldown odswiezony od razu po starcie wysylki
@@ -8494,8 +8550,21 @@ function buildContent(): HTMLElement {
 
     enterCheck.addEventListener("change", () => {
         if (!ui) return;
-        enterSends = ui.enterCheck.checked;
-        saveEnterSends(enterSends);
+        void (async () => {
+            if (!ui) return;
+            const previous = enterSends;
+            const next = ui.enterCheck.checked;
+            ui.enterCheck.disabled = true;
+            const saved = await saveEnterSends(next);
+            if (!ui) return;
+            ui.enterCheck.disabled = false;
+            if (!saved) {
+                ui.enterCheck.checked = previous;
+                setStatus("Nie zapisano ustawienia klawisza Enter", "error");
+                return;
+            }
+            enterSends = next;
+        })();
     });
 
     sendBtn.addEventListener("click", () => {
