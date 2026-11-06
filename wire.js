@@ -177,6 +177,22 @@ export class Reassembler {
         }
     }
 
+    /**
+     * Gasi timery i usuwa bufory spelniajace predykat (bez onTimeout).
+     * @param {(key: string) => boolean} predicate
+     * @returns {number} liczba usunietych buforow
+     */
+    clearWhere(predicate) {
+        let removed = 0;
+        for (const [key, buf] of Array.from(this.buffers.entries())) {
+            if (!predicate(key)) continue;
+            this.clearTimeoutFn(buf.timer);
+            this.buffers.delete(key);
+            removed += 1;
+        }
+        return removed;
+    }
+
     /** Gasi wszystkie timery i czysci bufory (bez onTimeout). */
     clear() {
         for (const buf of this.buffers.values()) {
@@ -195,14 +211,18 @@ export class Reassembler {
 export const HISTORY_CAP = 500;
 
 /**
- * Klucz bufora reassembly: nadawca + msgId. Dwoje rozmowcow z tym samym
- * losowym msgId nigdy nie wymiesza fragmentow jednej wiadomosci.
+ * Klucz bufora reassembly. Nadawca pozostaje pierwszym polem, bo limit
+ * buforow jest naliczany per kontakt. Opcjonalny kontekst rozdziela wlasciciela
+ * postaci, epoke parowania i nosnik; bez niego zachowany jest stary format.
  * @param {string} sender
  * @param {string} msgId
+ * @param {{owner: number|string, epoch: number|string, bearer: string}} [context]
  * @returns {string}
  */
-export function bufferKey(sender, msgId) {
-    return String(sender) + ":" + String(msgId);
+export function bufferKey(sender, msgId, context) {
+    if (!context) return String(sender) + ":" + String(msgId);
+    return String(sender) + ":" + String(context.owner) + ":" + String(context.epoch) +
+        ":" + String(context.bearer) + ":" + String(msgId);
 }
 
 /**
@@ -1461,6 +1481,7 @@ export class Session2 {
      * @param {number} [opts.graceMs] dlugosc okna grace (testy)
      * @param {object} [opts.crypt] adapter krypto {hmacSha256, aesGcmEncrypt,
      *   aesGcmDecrypt, sha256} — domyslnie WebCrypto
+     * @param {(epoch: number) => void} [opts.onEpochChange] uniewaznia zasoby starej epoki
      */
     constructor(opts) {
         this.kSend = opts.kSend || null;
@@ -1471,6 +1492,7 @@ export class Session2 {
         this.setTimeoutFn = opts.setTimeoutFn || ((cb, ms) => setTimeout(cb, ms));
         this.clearTimeoutFn = opts.clearTimeoutFn || ((id) => clearTimeout(id));
         this.crypt = opts.crypt || defaultCrypt;
+        this.onEpochChange = opts.onEpochChange || null;
         this.graceMs = opts.graceMs ?? GRACE_MS;
         /** @type {{kRecv: Uint8Array, lastRecv: number, timerId: any, token: object} | null} */
         this.grace = null;
@@ -1620,6 +1642,7 @@ export class Session2 {
      */
     rekey(kSend, kRecv) {
         this.epoch += 1;
+        if (this.onEpochChange) this.onEpochChange(this.epoch);
         this.demoteRecvToGrace();
         this.kSend = kSend;
         this.kRecv = kRecv;
@@ -1635,6 +1658,7 @@ export class Session2 {
      */
     retireKeys() {
         this.epoch += 1;
+        if (this.onEpochChange) this.onEpochChange(this.epoch);
         this.demoteRecvToGrace();
         this.kSend = null;
         this.kRecv = null;
@@ -1799,6 +1823,7 @@ export class ContactMachine2 {
      * @param {number} [opts.caps] wlasny bajt mozliwosci (ArkSzept v1 pkt. 5)
      * @param {object} [opts.crypt] adapter krypto {hmacSha256, aesGcmEncrypt,
      *   aesGcmDecrypt, sha256} — domyslnie WebCrypto (seam pod porty)
+     * @param {(epoch: number) => void} [opts.onEpochChange] hook zasobow epoki
      */
     constructor(opts) {
         this.generateKeyPair = opts.generateKeyPair;
@@ -1830,6 +1855,7 @@ export class ContactMachine2 {
             setTimeoutFn: this.setTimeoutFn,
             clearTimeoutFn: this.clearTimeoutFn,
             crypt: this.crypt,
+            onEpochChange: opts.onEpochChange,
         });
     }
 

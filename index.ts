@@ -1193,6 +1193,11 @@ function ingestFragment(
     reassembly.ingest(key, partIdx, partCount, fragment, rec);
 }
 
+function clearReassemblyForContact(c: Contact): void {
+    const prefix = (c.name + ":" + String(c.characterGeneration) + ":").toLowerCase();
+    reassembly.clearWhere((key) => key.toLowerCase().startsWith(prefix));
+}
+
 function isActiveContact(c: Contact): boolean {
     return activeContactName !== null && c.name === activeContactName;
 }
@@ -1621,8 +1626,17 @@ function ingestIncomingLine(
             originalText: line.text,
             bearer: bearer,
         };
-        // klucz per nadawca: dwoje rozmowcow z tym samym msgId nie miesza buforow
-        ingestFragment(bufferKey(rec.sender, hdr.msgId), hdr.partIdx, hdr.partCount, hdr.fragment, rec);
+        const contact = findContactCi(rec.sender);
+        const owner = contact ? contact.characterGeneration : (captureCharacterContext()?.generation ?? -1);
+        const epoch = contact ? contact.machine.session.epoch : "bez-kontaktu";
+        // Ta sama para nadawca/msgId w innej epoce, postaci lub nosniku to osobny strumien.
+        ingestFragment(
+            bufferKey(rec.sender, hdr.msgId, { owner: owner, epoch: epoch, bearer: bearer }),
+            hdr.partIdx,
+            hdr.partCount,
+            hdr.fragment,
+            rec
+        );
         // linia szyfrogramu znika (null = nie trafia na ekran ani do logow);
         // po zlozeniu i deszyfrowaniu wskakuje notka "tajemniczą wiadomość",
         // przy awarii - re-print oryginalow
@@ -1913,6 +1927,7 @@ function newContact(name: string, genitive: string, dative: string, bearer: Bear
         persist: persistContactMachine(c),
         setTimeoutFn: (cb: () => void, ms: number) => window.setTimeout(cb, ms),
         clearTimeoutFn: (id: number) => window.clearTimeout(id),
+        onEpochChange: () => clearReassemblyForContact(c),
         snapshot: loadedSnapshot === null ? undefined : loadedSnapshot,
         caps: OUR_CAPS,
     });

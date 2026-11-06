@@ -99,6 +99,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** te same `msgId` przed i po rekey/reset, częściowo pokrywające się multipart, opóźnione fragmenty po unpair oraz kolizja między postaciami. Oczekiwane odrzucenie mieszanki i poprawne złożenie każdej epoki osobno.
 - **Zakończenie:** obecne testy reassembly/fuzz zielone; nowe przypadki epok i limit 32 buforów przechodzą; zero odpowiedzi na błędne fragmenty.
 - **Zależności:** model epoki z 3.1–3.3. K0.
+- **Wykonano 2026-11-06:** klucz reassembly zawiera nadawcę, generację właściciela, epokę sesji, nośnik i `msgId`; format drutu nie zmienił się. `Reassembler.clearWhere()` gasi timery i usuwa wyłącznie wybrane bufory, a hook `onEpochChange` czyści zasoby kontaktu przy rekey/retire; zmiana postaci nadal czyści całość. Testy rozdzielenia epok, nośników i właścicieli, selektywnego sprzątania, zgłaszania epoki oraz wiązania adaptera mają lokalny dowód RED→GREEN. Pełne bramki: 484/484 Node 24 i TypeScript 7.0.2 `tsc --noEmit`.
 
 #### 3.5. Kolizje echa i `AAA`
 
