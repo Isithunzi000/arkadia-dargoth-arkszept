@@ -1,13 +1,9 @@
 name: E2E
 
 on:
-  # push przywrocony tymczasowo: endpoint dispatch zwraca 404 na kluczu
-  # fine-grained (rewerified 2026-11-06; rerun dziala, dispatch nie),
-  # wiec jedyna macierz przed wydaniem 4.1.0 odpala zdarzenie push.
-  # Wylaczyc po wydaniu.
-  push:
-    branches: [main]
-    paths: [index.ts, arkszept_audio*.js, dist/arkszept.zip, e2e/**, playwright.arkszept.config.ts, .github/workflows/e2e.yml]
+  # push wylaczony: pelna macierz odpala sie tylko recznie (workflow_dispatch
+  # z poziomu GitHuba; klucz fine-grained nie obsluguje endpointu dispatch -
+  # zwraca 404, weryfikacja 2026-11-06).
   workflow_dispatch:
     inputs:
       project:
