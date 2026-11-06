@@ -1004,7 +1004,7 @@ test("pula: snapshot/restore kontynuuje liczniki — brak reuse po restarcie", a
     assert.notEqual(hexs(d2), hexs(d1), "numer poboru kontynuuje po restarcie");
 });
 
-test("wodospad keygen: CSPRNG pierwszy, potem pula, potem odmowa", async () => {
+test("keygen: CSPRNG albo odmowa — pula nie jest zrodlem kluczy", async () => {
     const fixed = new Uint8Array(32).fill(7);
     const keygenCsprng = makeKeygen2({ randomBytes: (n) => (n === 32 ? fixed : null), pool: null });
     const kp = await keygenCsprng();
@@ -1012,15 +1012,9 @@ test("wodospad keygen: CSPRNG pierwszy, potem pula, potem odmowa", async () => {
     assert.equal(hexs(kp.pub), hexs(x25519Base(fixed)));
 
     const pool = new EntropyPool2({ persist: () => true });
-    const keygenPool = makeKeygen2({ randomBytes: () => null, pool });
-    await assert.rejects(() => keygenPool(), /entropii/, "odmowa ponizej progu");
     for (let i = 0; i < 64; i++) await pool.addEvent(new Uint8Array([i, 255 - i]));
-    const k1 = await keygenPool();
-    const k2 = await keygenPool();
-    assert.equal(k1.priv.length, 32);
-    assert.notEqual(hexs(k2.priv), hexs(k1.priv), "kazdy keygen z puli inny");
-    // priv z puli dziala jako skalar X25519 (clamp w scalarmult)
-    assert.equal(k1.pub.length, 32);
+    const keygenPool = makeKeygen2({ randomBytes: () => null, pool });
+    await assert.rejects(() => keygenPool(), /CSPRNG/, "nawet pelna pula nie zastepuje CSPRNG");
 });
 
 // --- cap 32 buforow reassembly na kontakt (pkt. 3.1) ---

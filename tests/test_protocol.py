@@ -99,12 +99,12 @@ class TestEncryptToggle(unittest.TestCase):
 
 class TestV2EngineCut(unittest.TestCase):
     """F2e2: index.ts przepiety na silnik WIRE-v2 (ContactMachine2 + Session2
-    + entropia pkt. 9), a cala maszyneria v1 (PBKDF2/haslo/PBKDF2-klucz)
+    + CSPRNG), a cala maszyneria v1 (PBKDF2/haslo/PBKDF2-klucz)
     wycieta zarowno z index.ts, jak i z wire.js."""
 
     V2_REQUIRED_TS = [
         "ContactMachine2", "clickPair", "clickAccept", "clickUnpair",
-        "clickResetNotify", "makeKeygen2", "EntropyPool2", "armorPayload",
+        "clickResetNotify", "randomBytesCsprng", "generateKeyPair", "armorPayload",
         "matchHeader2", "msgIdFromCounter", "parseFrame2", "sasFromFp8",
         "buildWipeHistoryInner", "MARKER2", "Sparuj", "Akceptuj",
         # F3d: akcje zyja w menu/banerze pod etykietami UI-v2 (stare etykiety

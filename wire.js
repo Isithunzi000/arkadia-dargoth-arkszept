@@ -2028,29 +2028,23 @@ export class EntropyPool2 {
 }
 
 /**
- * Fabryka generateKeyPair dla ContactMachine2 — wodospad zrodel:
- * 1. randomBytes(32) (CSPRNG adaptera; null = niedostepne),
- * 2. pula entropii (po progu 64 zdarzen),
- * 3. odmowa (wyjatek) — adapter pokazuje UI "za malo entropii".
+ * Fabryka generateKeyPair dla ContactMachine2. Nowe klucze wymagaja CSPRNG;
+ * pula zdarzen ani zaden inny fallback nie moga zastepowac generatora.
  * @param {object} opts
  * @param {(n: number) => Uint8Array|null} opts.randomBytes
- * @param {EntropyPool2} [opts.pool]
  * @returns {() => Promise<{priv: Uint8Array, pub: Uint8Array}>}
  */
 export function makeKeygen2(opts) {
     const randomBytes = opts.randomBytes;
-    const pool = opts.pool || null;
     return async () => {
-        const rb = randomBytes ? randomBytes(32) : null;
-        if (rb) {
-            return { priv: rb, pub: x25519Base(rb) };
+        let rb = null;
+        try {
+            rb = typeof randomBytes === "function" ? randomBytes(32) : null;
+        } catch {
+            rb = null;
         }
-        if (pool) {
-            const priv = await pool.draw();
-            if (priv) {
-                return { priv, pub: x25519Base(priv) };
-            }
-        }
-        throw new Error("za malo entropii — pula nie osiagnela progu zdarzen");
+        if (!(rb instanceof Uint8Array)) throw new Error("CSPRNG niedostepny");
+        if (rb.length !== 32) throw new Error("CSPRNG musi zwrocic dokladnie 32 bajty");
+        return { priv: rb, pub: x25519Base(rb) };
     };
 }

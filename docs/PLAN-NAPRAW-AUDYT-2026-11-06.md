@@ -136,6 +136,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** brak CSPRNG, CSPRNG zwracające błąd oraz błąd storage podczas tworzenia kluczy. Oczekiwane zero nowej oferty, zero komend i brak zapisu niebezpiecznego stanu.
 - **Zakończenie:** testy źródeł entropii i wstrzykniętych błędów przechodzą; kod nie zawiera ścieżki zastępczej dla kluczy; normalne wektory pozostają zgodne.
 - **Zależności:** A, przed nowym parowaniem w B/C. K0.
+- **Wykonano 2026-11-06:** `makeKeygen2` i adapter UI wymagają 32 bajtów z CSPRNG; usunięto zapasową parę, karmienie puli i jej persist z toru kluczy. Testy braku generatora, błędu generatora, niepełnych bajtów i poprawnego wektora mają lokalny dowód RED→GREEN.
 
 #### 3.10. Brak kontroli all-zero X25519
 

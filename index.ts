@@ -2,7 +2,6 @@ import PluginApi, { PluginInfo, AnsiAwareBuffer, FooterButtonHandle } from "plug
 import {
     ContactMachine2,
     EchoTracker,
-    EntropyPool2,
     HISTORY_CAP,
     INNER2_TEXT,
     MARKER2,
@@ -16,7 +15,6 @@ import {
     buildWipeHistoryInner,
     compareBytes,
     estimateMsgLines,
-    makeKeygen2,
     matchHeader2,
     msgIdFromCounter,
     noticeEcho,
@@ -106,9 +104,8 @@ const LS_VOICE_PTT_KEY = "arkszept.voice_ptt";
 const LS_IOS_GRAY_KEY = "arkszept.v3.ios.gray";
 const VOICE_PTT_DEFAULT = false;
 const LS_CURRENT_CHAR_KEY = "currentCharacter";
-// stan silnika v2 per kontakt (WIRE-v2 pkt. 11) i pula entropii per postac
+// stan silnika v2 per kontakt (WIRE-v2 pkt. 11)
 const LS_MACHINE_KEY_BASE = "arkszept.v2.machine";
-const LS_ENTROPY_KEY_BASE = "arkszept.v2.entropy";
 const ENTER_SENDS_DEFAULT = true;
 // W3a (2026-09-24, decyzja ownera): master toggle telepatii usuniety -
 // nosnik wylacznie per kontakt (chip), telepatia sesyjna; odbior zawsze ON
@@ -789,12 +786,6 @@ const noticedEchoes = new TtlSet({
     clearTimeoutFn: (id: number) => window.clearTimeout(id),
 });
 
-// entropia (WIRE-v2 pkt. 9): pula per postac + fabryka keygen z wodospadem
-// zrodel; obie tworzone w init (potrzebuja localStorage)
-let entropyPool: EntropyPool2 | null = null;
-let keygenAsync: (() => Promise<{ priv: Uint8Array; pub: Uint8Array }>) | null = null;
-let spareKeyPair: { priv: Uint8Array; pub: Uint8Array } | null = null;
-
 let activeContactName: string | null = null;
 let ui: UiRefs | null = null;
 let inlineMode: InlineMode = null;
@@ -860,7 +851,7 @@ function hasSubtle(): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Entropia (WIRE-v2 pkt. 9): wodospad zrodel dla generateKeyPair
+// Entropia: kazdy nowy klucz prywatny pochodzi wylacznie z CSPRNG.
 // ---------------------------------------------------------------------------
 
 function randomBytesCsprng(n: number): Uint8Array | null {
@@ -874,44 +865,17 @@ function randomBytesCsprng(n: number): Uint8Array | null {
     }
 }
 
-// Zapasowa para kluczy z wodospadu entropii (makeKeygen2): silnik wymaga
-// generateKeyPair synchronicznego, wiec para z puli czeka przygotowana z
-// wyprzedzeniem - pokrywa egzotyczny przypadek braku CSPRNG.
-async function refillSpareKeyPair(): Promise<void> {
-    if (spareKeyPair || !keygenAsync) return;
-    try {
-        spareKeyPair = await keygenAsync();
-    } catch {
-        spareKeyPair = null;
-    }
-}
-
-// Sync, bo ContactMachine2 wywoluje keygen synchronicznie (clickPair/
-// clickAccept). Wodospad: CSPRNG -> zapasowa para z puli entropii -> odmowa.
+// Sync, bo ContactMachine2 wywoluje keygen synchronicznie. Brak CSPRNG lub
+// niepelny wynik przerywa parowanie przed utworzeniem nowej oferty.
 function generateKeyPair(): { priv: Uint8Array; pub: Uint8Array } {
     const rb = randomBytesCsprng(32);
-    if (rb) return { priv: rb, pub: x25519Base(rb) };
-    const spare = spareKeyPair;
-    spareKeyPair = null;
-    if (spare) {
-        void refillSpareKeyPair();
-        return spare;
-    }
-    throw new Error("za malo entropii - brak CSPRNG i pula ponizej progu zdarzen");
-}
-
-// Karmienie puli entropii: timing zdarzen sieciowych i akcji uzytkownika.
-// Pula addytywna - slabe zrodlo nigdy jej nie pogarsza. Ogniem i zapomnij.
-function stirEntropy(tag: string): void {
-    if (!entropyPool) return;
-    const now = typeof performance !== "undefined" ? performance.now() : 0;
-    const ingredient = new TextEncoder().encode(tag + "|" + Date.now() + "|" + now);
-    void entropyPool.addEvent(ingredient);
+    if (!rb || rb.length !== 32) throw new Error("CSPRNG niedostepny — oczekiwano 32 bajtow");
+    return { priv: rb, pub: x25519Base(rb) };
 }
 
 // ---------------------------------------------------------------------------
-// Trwaly stan v2 (WIRE-v2 pkt. 11): snapshot silnika per kontakt, pula per
-// postac. Bajty w localStorage jako base64. Awaria zapisu = false - silnik
+// Trwaly stan v2 (WIRE-v2 pkt. 11): snapshot silnika per kontakt.
+// Bajty w localStorage jako base64. Awaria zapisu = false - silnik
 // wtedy PRZERYWA wysylke i cofa licznik (pkt. 5.4).
 // ---------------------------------------------------------------------------
 
@@ -993,10 +957,6 @@ function fp8Hex(fp8: Uint8Array | null): string {
     return Array.from(fp8)
         .map((b) => b.toString(16).padStart(2, "0"))
         .join("");
-}
-
-function entropyStorageKey(): string {
-    return charPrefix() + LS_ENTROPY_KEY_BASE;
 }
 
 type MachineSnapshotArg = {
@@ -1102,45 +1062,6 @@ function deleteMachineSnapshot(name: string): void {
         localStorage.removeItem(machineStorageKey(name));
     } catch {
         // ignore
-    }
-}
-
-function persistEntropySnapshot(snapshot: {
-    pool: Uint8Array;
-    events: number;
-    draws: number;
-}): boolean {
-    try {
-        localStorage.setItem(
-            entropyStorageKey(),
-            JSON.stringify({
-                pool: bytesToB64(snapshot.pool),
-                events: snapshot.events,
-                draws: snapshot.draws,
-            })
-        );
-        return true;
-    } catch {
-        return false;
-    }
-}
-
-function loadEntropySnapshot():
-    | { pool: Uint8Array; events: number; draws: number }
-    | undefined {
-    try {
-        const raw = localStorage.getItem(entropyStorageKey());
-        if (!raw) return undefined;
-        const parsed = JSON.parse(raw) as { pool?: unknown; events?: unknown; draws?: unknown };
-        const pool = asU8(parsed && parsed.pool);
-        const events = Number(parsed && parsed.events);
-        const draws = Number(parsed && parsed.draws);
-        if (!pool || pool.length !== 32 || !Number.isFinite(events) || !Number.isFinite(draws)) {
-            return undefined;
-        }
-        return { pool, events, draws };
-    } catch {
-        return undefined;
     }
 }
 
@@ -1449,7 +1370,6 @@ async function handleControlFrame2(
 ): Promise<void> {
     const c = sender !== "" ? findContactCi(sender) : null;
     if (!c) return; // ramki od nieznajomych: cicho
-    stirEntropy("control");
     if (frame.type === "offer" && frame.pub) {
         const r = c.machine.rxOffer(frame.pub, frame.caps);
         appendHistory(c, {
@@ -1573,7 +1493,6 @@ async function decodeAndDispatch(b32: string, recs: LineRecord[]): Promise<void>
         await handleControlFrame2(sender, frame);
         return;
     }
-    stirEntropy("msg");
     // D4: sciezka szybka po nadawcy (CI) -> petla po kontaktach -> klucz
     // grace obsluguje sama Session2.open (stary odbiorczy zyje 120 s w RAM)
     const primary = sender !== "" ? findContactCi(sender) : null;
@@ -1637,7 +1556,6 @@ function ingestIncomingLine(
 ): AnsiAwareBuffer | null {
     try {
         if (!apiRef) return line;
-        stirEntropy("in");
         const hdr = matchHeader2(text);
         if (hdr.kind === "none") {
             // jawna wiadomosc od kontaktu z wylaczonym szyfrowaniem: linia
@@ -1884,7 +1802,6 @@ function handleEcho(line: AnsiAwareBuffer, matches: RegExpMatchArray, bearer: Be
         const tRaw = trimEdges(matches && matches[2] ? matches[2] : "");
         const tUpper = tRaw.toUpperCase();
         if (tUpper.indexOf(MARKER2) !== 0) return line;
-        stirEntropy("echo");
 
         if (tUpper.length >= 9) {
             const msgId = tUpper.slice(6, 9);
@@ -2911,7 +2828,7 @@ function humanizeSealReason(reason: string | null | undefined): string {
 }
 // 1e: duplikaty komunikatow do stalych
 const MSG_NO_WEBCRYPTO = "Przeglądarka nie obsługuje szyfrowania (WebCrypto)";
-const MSG_KEYGEN_FAIL = "Nie udało się wygenerować kluczy — napisz coś w grze i spróbuj ponownie";
+const MSG_KEYGEN_FAIL = "Przeglądarka nie udostępniła bezpiecznego generatora liczb losowych";
 const MSG_CRYPTO_ON = "Szyfrowanie szeptów włączone";
 
 function setStatus(text: string, kind: StatusKind = "info"): void {
@@ -4404,7 +4321,6 @@ async function doPairClick(): Promise<void> {
     }
     setBusy(true);
     try {
-        stirEntropy("pair");
         let frame: Uint8Array;
         try {
             frame = c.machine.clickPair().frame;
@@ -4450,7 +4366,6 @@ async function doAcceptClick(): Promise<void> {
     }
     setBusy(true);
     try {
-        stirEntropy("accept");
         let r: { ok: true; frame: Uint8Array } | { ok: false; reason: string };
         try {
             r = await c.machine.clickAccept();
@@ -4498,7 +4413,6 @@ async function doRejectClick(): Promise<void> {
     if (!m.incoming) return; // oferta zniknela (reset/zaakceptowana) — cicho
     setBusy(true);
     try {
-        stirEntropy("reject");
         m.clearIncomingOffer();
         refreshPairUi(c); // baner znika od razu — nie czeka na echo odrzucenia
         controlEcho.register(ctlKey("AAA"), { kind: "pair-reject", contactName: c.name });
@@ -4529,7 +4443,6 @@ async function doUnpairClick(): Promise<void> {
     if (!gateForms(c, bearerOf(c), "usunięcie parowania")) return;
     setBusy(true);
     try {
-        stirEntropy("unpair");
         // ramka UNPAIR szyfrowana PRZED skasowaniem kluczy - inwariant 5.5
         // wymuszony przez silnik (clickUnpair: seal, dopiero potem teardown)
         const { frame } = await c.machine.clickUnpair();
@@ -4567,7 +4480,6 @@ async function doResetNotifyClick(): Promise<void> {
     if (!gateForms(c, bearerOf(c), "naprawa szyfrowania")) return;
     setBusy(true);
     try {
-        stirEntropy("reset");
         const { frame } = c.machine.clickResetNotify();
         controlEcho.register(ctlKey("AAA"), { kind: "reset", contactName: c.name });
         lastSentAt = Date.now();
@@ -5981,7 +5893,6 @@ async function sendText(): Promise<void> {
         setStatus("Nie wysłano: " + humanizeSealReason(result.reason), "error");
         return;
     }
-    stirEntropy("send");
 
     // szept i telepatia: wpis pending do echa serwera ("Szepczesz do X:" /
     // "Myslisz do X:"); timeout 5 s albo kontekstowy blad gry -> failed
@@ -6130,7 +6041,6 @@ function sendMulticastLeg(
                 resolve();
                 return;
             }
-            stirEntropy("send");
             noteSent(rc.name, entry, leg);
             const legKey = pendingKey(rc.name, msgId);
             const timer = window.setTimeout(() => {
@@ -7949,7 +7859,6 @@ async function sendReaction(c: Contact, e: HistoryEntry, emoji: number): Promise
     lastSentRef = { contactName: c.name, ctrl: "react", msgId: msgId };
     const r = await sendFrameLines(c, sealed.frame, msgId);
     if (!r.ok) setStatus("Błąd wysyłki reakcji: " + humanizeSealReason(r.reason), "error");
-    stirEntropy("react");
 }
 
 // odebrana reakcja: toggle na wpisie z biezacej epoki; brak wpisu = cicho
@@ -8682,13 +8591,6 @@ export async function init(api: PluginApi): Promise<PluginInfo> {
     apiRef = api;
     enterSends = loadEnterSends();
 
-    entropyPool = new EntropyPool2({
-        persist: persistEntropySnapshot,
-        snapshot: loadEntropySnapshot(),
-    });
-    keygenAsync = makeKeygen2({ randomBytes: randomBytesCsprng, pool: entropyPool });
-    void refillSpareKeyPair();
-
     loadContacts();
     if (activeContactName === null && contacts.size > 0) {
         const first = contacts.keys().next();
@@ -8939,9 +8841,6 @@ export async function destroy(): Promise<void> {
     lastSentAt = -1e15;
     lastSentRef = null;
     busy = false;
-    entropyPool = null;
-    keygenAsync = null;
-    spareKeyPair = null;
     apiRef = null;
     // A5: stan wyboru odbiorcow multicastu nie moze przetrwac destroy() -
     // wisi z zaznaczeniami po kontaktach, ktorych juz nie ma w pamieci
