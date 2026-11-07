@@ -7888,11 +7888,12 @@ function renderVosPreview(): void {
         capCount.classList.toggle("arkszept-danger-text", bytes > 100);
     };
     updateCapCount();
+    const captionOwner = vosPreview;
     capInput.addEventListener("input", () => {
-        if (vosPreview) {
-            vosPreview.caption = capInput.value;
-            vosPreview.revision += 1;
-        }
+        // Odłączone pole należy do starego podglądu i nie może zmienić nowszego szkicu.
+        if (vosPreview !== captionOwner) return;
+        captionOwner.caption = capInput.value;
+        captionOwner.revision += 1;
         updateCapCount();
         renderHistory(); // przeliczenie wariantow (caption je budzet)
     });

@@ -319,6 +319,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** wpisywanie podczas aktualizacji stanu, przyjście wiadomości, zmiana rozmiaru i otwarcie innego panelu. Test sprawdza wartość, selectionStart/End i document.activeElement.
 - **Zakończenie:** testy DOM i końcowe scenariusze klawiatury przechodzą; podpis nie jest utracony przez starą operację.
 - **Zależności:** 4.2, 6.5. K1.
+- **Wykonano 2026-11-08:** istniejący mechanizm renderu zachowuje wartość, `document.activeElement`, `selectionStart`, `selectionEnd` i kierunek zaznaczenia; test wielu kolejnych znaków potwierdza wpisywanie bez ponownego klikania, a `revision` rośnie raz na każdą zmianę. Zdarzenie `input` przechwytuje teraz właściciela podglądu, więc odłączone pole starego nagrania nie może zmienić podpisu ani wersji nowszego szkicu. Początkowy RED: 1 awaria właściciela podglądu; kontrola wielu znaków była już zielona. Końcowy wynik testów fokusu, VoS, audio, kontekstu postaci i multipart: 211/211. Pełne kontrole: 713/713 Node 24, 350 testów Python z 2 pominiętymi, `tsc --noEmit` bez błędów oraz dwa identyczne buildy ZIP.
 
 #### 5.6. Aliasing mikrofonu
 

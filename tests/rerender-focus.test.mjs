@@ -353,7 +353,7 @@ function compileHistory(document, contacts, mode = "edit") {
     let inlineSubmit = null;
     let settingsOpen = false;
     let helpOpen = false;
-    let vosPreview = initialMode === "vos" ? { caption: "abcd", sourceName: null, cut: false, durationMs: 1000 } : null;
+    let vosPreview = initialMode === "vos" ? { caption: "abcd", revision: 0, sourceName: null, cut: false, durationMs: 1000 } : null;
     let vosProcessingFile = false;
     let iosPreview = initialMode === "ios" ? { caption: "abcd", encoded: new Uint8Array([1]), format: 1, width: 2, height: 2, lines: 1, gray: false } : null;
     let iosEncoding = false;
@@ -416,7 +416,8 @@ function compileHistory(document, contacts, mode = "edit") {
     return {
       renderHistory,
       setActive(name) { activeContactName = name; },
-      setMode(next) { inlineMode = next === "edit" ? "edit" : null; vosPreview = next === "vos" ? { caption: "abcd", sourceName: null, cut: false, durationMs: 1000 } : null; },
+      setMode(next) { inlineMode = next === "edit" ? "edit" : null; vosPreview = next === "vos" ? { caption: "abcd", revision: 0, sourceName: null, cut: false, durationMs: 1000 } : null; },
+      state: () => ({ vosPreview }),
     };
   `);
   return { ...factory({ document, contacts, ui, initialMode: mode, helpers: helpers(), button, calls }), calls };
@@ -524,6 +525,49 @@ test("6.5 podpis VoS zachowuje wartosc, fokus i selection przy przeliczeniu wari
   assert.equal(current.value, "abcdef");
   assert.equal(current.selectionStart, 2);
   assert.equal(current.selectionEnd, 5);
+});
+
+test("5.5 podpis VoS przyjmuje kolejne znaki bez ponownego fokusowania", () => {
+  const document = makeDom();
+  const contacts = new Map([["KontaktA", contact("KontaktA")]]);
+  const h = compileHistory(document, contacts, "vos");
+  h.renderHistory();
+  const input = document.root.querySelector(".arkszept-vos-caption");
+  input.focus();
+  input.setSelectionRange(4, 4, "forward");
+  let expected = "abcd";
+  for (const ch of "XYZ") {
+    const active = document.activeElement;
+    assert.ok(active && active.classList.contains("arkszept-vos-caption"), "fokus zniknal przed znakiem " + ch);
+    const start = active.selectionStart;
+    const end = active.selectionEnd;
+    active.value = active.value.slice(0, start) + ch + active.value.slice(end);
+    active.setSelectionRange(start + 1, start + 1, "forward");
+    active.dispatch("input");
+    expected += ch;
+    assert.equal(document.activeElement.value, expected);
+    assert.equal(document.activeElement.selectionStart, expected.length);
+    assert.equal(document.activeElement.selectionEnd, expected.length);
+  }
+  assert.equal(h.state().vosPreview.caption, "abcdXYZ");
+  assert.equal(h.state().vosPreview.revision, 3);
+});
+
+test("5.5 stare pole podpisu nie moze zmienic nowszego podgladu", () => {
+  const document = makeDom();
+  const contacts = new Map([["KontaktA", contact("KontaktA")]]);
+  const h = compileHistory(document, contacts, "vos");
+  h.renderHistory();
+  const staleInput = document.root.querySelector(".arkszept-vos-caption");
+  staleInput.value = "stary podpis";
+  h.setMode("history");
+  h.renderHistory();
+  h.setMode("vos");
+  h.renderHistory();
+  staleInput.dispatch("input");
+  assert.equal(h.state().vosPreview.caption, "abcd");
+  assert.equal(h.state().vosPreview.revision, 0);
+  assert.equal(document.root.querySelector(".arkszept-vos-caption").value, "abcd");
 });
 
 test("6.5 podpis IoS zachowuje fokus i karetke przy zewnetrznym odswiezeniu", () => {
