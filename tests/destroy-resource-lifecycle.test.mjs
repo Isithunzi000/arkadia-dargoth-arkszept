@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { resolve } from "node:path";
 import test from "node:test";
-import { validateImageRungGeometry } from "../ios.js";
+import { IOS_RUNG_TIMEOUT_MS, validateImageRungGeometry, withIosTimeout } from "../ios.js";
 
 const OPTS = { timeout: 20000 };
 const sourcePath = process.env.ARKSZEPT_TEST_INDEX
@@ -421,6 +421,8 @@ function iosWorkerHarness({ fetchGate = null } = {}) {
     IMAGE_FORMAT_WEBP: 0,
     WORKER_DISPATCH: "",
     validateImageRungGeometry,
+    withIosTimeout,
+    IOS_RUNG_TIMEOUT_MS,
   };
   const adapterSource = functionSource("createWebIosAdapter")
     .replaceAll("import.meta.url", "'https://example.invalid/index.js'");
@@ -428,7 +430,7 @@ function iosWorkerHarness({ fetchGate = null } = {}) {
     const {
       Worker, fetch, URL, Blob, ImageData, document, createImageBitmap,
       AVIF_WASM_B64, wasmFromB64, IMAGE_FORMAT_AVIF, IMAGE_FORMAT_WEBP, WORKER_DISPATCH,
-      validateImageRungGeometry,
+      validateImageRungGeometry, withIosTimeout, IOS_RUNG_TIMEOUT_MS,
     } = deps;
     ${adapterSource}
     return createWebIosAdapter();
@@ -456,7 +458,7 @@ test("close workera konczy pending, zwalnia URL i jest idempotentne", OPTS, asyn
   assert.equal(worker.terminated, 1);
   assert.deepEqual(h.revoked, ["blob:worker-test"]);
   assert.equal(rejections, 1);
-  worker.onmessage({ data: { type: "encoded", id: "1", buf: new Uint8Array([1]).buffer } });
+  worker.onmessage?.({ data: { type: "encoded", id: "1", buf: new Uint8Array([1]).buffer } });
   await h.adapter.close();
   assert.equal(worker.terminated, 1);
   assert.equal(h.revoked.length, 1);
@@ -477,7 +479,7 @@ test("close przed ready konczy utworzony worker i oczekujaca inicjalizacje", OPT
   await assert.rejects(pending, /zamkni/);
   assert.equal(worker.terminated, 1, "worker nie moze zostac aktywny po close przed ready");
   assert.deepEqual(h.revoked, ["blob:worker-test"]);
-  worker.onmessage({ data: { type: "ready" } });
+  worker.onmessage?.({ data: { type: "ready" } });
   await h.adapter.close();
   assert.equal(worker.terminated, 1);
   assert.equal(h.revoked.length, 1);

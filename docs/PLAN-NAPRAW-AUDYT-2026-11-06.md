@@ -402,6 +402,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** brak odpowiedzi, odpowiedź po timeoutcie, worker error, zły requestId, terminate podczas kolejki i nowa generacja po błędzie.
 - **Zakończenie:** testy workera i końcowy enkod/dekod AVIF przechodzą; brak wiszących Promise i aktywnych workerów po destroy.
 - **Zależności:** 5.10, 5.13, 7.1. K1.
+- **Wykonano 2026-11-08:** każde zadanie AVIF ma timeout obejmujący pobranie, inicjalizację i enkod. Generacja workera, mapowanie `requestId` oraz wspólne zakończenie gwarantują jednokrotne rozstrzygnięcie zadań, odrzucenie spóźnionych odpowiedzi, `terminate()`, revoke Blob URL i kontrolowane odtworzenie przy kolejnej operacji; `close()` przerywa także oczekiwanie na fetch. Ostateczny RED na bazie 5.13: 5 z 8 przypadków, po implementacji nowe testy 8/8 i zestaw powiązany 108/108. Pełne kontrole: 764/764 Node 24 w 34 zestawach, 350 testów Python z 2 pominiętymi, `tsc --noEmit` bez błędów oraz dwa identyczne buildy ZIP.
 
 #### 5.15. Pełny dekod przed downscalem
 

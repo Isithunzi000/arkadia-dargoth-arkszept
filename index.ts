@@ -427,91 +427,131 @@ function createWebIosAdapter(): IosAdapter {
         }
         return avifMod;
     }
-    // --- klient workera ravif (7K-B1): cached Worker, pending mapa po id;
-    // plan B = main-thread (dotychczasowy tor) przy braku Worker/fetch lub
-    // bledzie init/encode. Worker = classic z Blob URL: glue pobierany
-    // tekstowo (fetch), transformowany ESM -> classic (strip eksportu,
-    // import.meta.url -> self.location.href). Lustro 1:1 www arkszept_ios.js.
+
+    // Worker ma wlasna generacje. Timeout, blad i close uniewazniaja cala
+    // generacje, dzieki czemu pozne zdarzenia nie trafia do nowych zadan.
     let avifWorker: Worker | null = null;
     let avifWorkerBootP: Promise<Worker> | null = null;
     let avifWorkerUrl: string | null = null;
+    let avifWorkerGeneration = 0;
     let avifClosed = false;
     let avifWorkerSeq = 0;
     const avifWorkerPending = new Map<string, { resolve: (v: any) => void; reject: (e: Error) => void }>();
+
+    function avifClosedError(): Error {
+        return new Error("Adapter obrazów jest zamknięty");
+    }
     function avifWorkerFailAll(err: Error): void {
         for (const p of avifWorkerPending.values()) p.reject(err);
         avifWorkerPending.clear();
     }
-    function avifClosedError(): Error {
-        return new Error("Adapter obrazów jest zamknięty");
+    function avifWorkerTeardown(err: Error): void {
+        avifWorkerGeneration += 1;
+        const worker = avifWorker;
+        const url = avifWorkerUrl;
+        avifWorker = null;
+        avifWorkerUrl = null;
+        avifWorkerBootP = null;
+        if (worker) {
+            worker.onmessage = null;
+            worker.onerror = null;
+            try { worker.terminate(); } catch { /* zasob i tak jest odlaczony */ }
+        }
+        if (url) {
+            try { URL.revokeObjectURL(url); } catch { /* jsdom: brak revoke */ }
+        }
+        avifWorkerFailAll(err);
+    }
+    function avifWorkerBootCurrent(generation: number, boot: Promise<Worker>): boolean {
+        return !avifClosed && avifWorkerGeneration === generation && avifWorkerBootP === boot;
     }
     function avifWorkerBoot(): Promise<Worker> {
         if (avifClosed) return Promise.reject(avifClosedError());
         if (avifWorkerBootP) return avifWorkerBootP;
         if (avifWorker) return Promise.resolve(avifWorker);
-        if (!avifWorkerBootP) {
-            avifWorkerBootP = (async () => {
-                if (typeof Worker !== "function" || typeof fetch !== "function")
-                    throw new Error("worker/fetch niedostepne");
-                const glueUrl = new URL("./avif_enc.js", import.meta.url);
-                const glueTxt = await (await fetch(glueUrl)).text();
-                if (avifClosed) throw avifClosedError();
-                // ESM -> classic worker: strip default export, import.meta zakazany
-                const src = glueTxt
-                    .split("export default Module;").join("")
-                    .split("import.meta.url").join("self.location.href")
-                    + "\n" + WORKER_DISPATCH;
-                avifWorkerUrl = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
-                const w = new Worker(avifWorkerUrl);
-                // Referencja jest potrzebna juz przed ready: close() w tym oknie
-                // musi zakonczyc worker, odebrac pending i uniemozliwic pozny boot.
-                avifWorker = w;
-                w.onmessage = (ev: MessageEvent) => {
-                    if (avifClosed) return;
-                    const m = ev.data as { type: string; id?: string; buf?: ArrayBuffer; message?: string };
-                    if (m.type === "ready") {
-                        avifWorker = w;
-                        const p = avifWorkerPending.get("__init__");
-                        if (p) { avifWorkerPending.delete("__init__"); p.resolve(w); }
-                        return;
-                    }
-                    const p = m.id !== undefined ? avifWorkerPending.get(m.id) : undefined;
-                    if (!p) return;
-                    if (m.id !== undefined) avifWorkerPending.delete(m.id);
-                    if (m.type === "encoded") p.resolve(new Uint8Array(m.buf as ArrayBuffer));
-                    else p.reject(new Error(m.message || "worker error"));
-                };
-                w.onerror = (e: ErrorEvent) => {
-                    if (avifClosed) return;
-                    avifWorkerBootP = null; // jedna szansa na reboot przy nast. enkodzie
-                    avifWorkerFailAll(new Error("worker onerror: " + (e && e.message)));
-                };
-                const wasm = wasmFromB64(AVIF_WASM_B64).buffer.slice(0);
-                const readyP = new Promise<Worker>((resolve, reject) =>
-                    avifWorkerPending.set("__init__", { resolve, reject }));
-                w.postMessage({ type: "init", wasm }, [wasm]);
-                return readyP;
-            })();
-            // boot failure nie jest definitywny: nastepny enkod probuje od
-            // nowa (np. chwilowy brak sieci przy fetch glue), fallback i tak chroni
-            avifWorkerBootP.catch(() => { avifWorkerBootP = null; });
-        }
-        return avifWorkerBootP;
+
+        const generation = avifWorkerGeneration;
+        const boot = new Promise<Worker>((resolve, reject) => {
+            // Rejestr przed fetch pozwala close() przerwac takze oczekiwanie
+            // na samo pobranie glue, nie tylko na odpowiedz ready.
+            avifWorkerPending.set("__init__", { resolve, reject });
+        });
+        avifWorkerBootP = boot;
+        void (async () => {
+            if (typeof Worker !== "function" || typeof fetch !== "function")
+                throw new Error("worker/fetch niedostepne");
+            const glueUrl = new URL("./avif_enc.js", import.meta.url);
+            const glueTxt = await (await fetch(glueUrl)).text();
+            if (!avifWorkerBootCurrent(generation, boot)) throw avifClosedError();
+            // ESM -> classic worker: strip default export, import.meta zakazany.
+            const src = glueTxt
+                .split("export default Module;").join("")
+                .split("import.meta.url").join("self.location.href")
+                + "\n" + WORKER_DISPATCH;
+            avifWorkerUrl = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
+            const w = new Worker(avifWorkerUrl);
+            avifWorker = w;
+            w.onmessage = (ev: MessageEvent) => {
+                if (!avifWorkerBootCurrent(generation, boot) || avifWorker !== w) return;
+                const m = ev.data as { type: string; id?: string; buf?: ArrayBuffer; message?: string };
+                if (m.type === "ready") {
+                    const p = avifWorkerPending.get("__init__");
+                    if (p) { avifWorkerPending.delete("__init__"); p.resolve(w); }
+                    return;
+                }
+                if (typeof m.id !== "string") return;
+                const p = avifWorkerPending.get(m.id);
+                if (!p) return;
+                if (m.type === "encoded") {
+                    avifWorkerPending.delete(m.id);
+                    p.resolve(new Uint8Array(m.buf as ArrayBuffer));
+                    return;
+                }
+                if (m.type === "error") {
+                    avifWorkerTeardown(new Error(m.message || "worker error"));
+                }
+            };
+            w.onerror = (e: ErrorEvent) => {
+                if (!avifWorkerBootCurrent(generation, boot) || avifWorker !== w) return;
+                avifWorkerTeardown(new Error("worker onerror: " + (e && e.message)));
+            };
+            const wasm = wasmFromB64(AVIF_WASM_B64).buffer.slice(0);
+            w.postMessage({ type: "init", wasm }, [wasm]);
+        })().catch((err) => {
+            if (avifWorkerBootCurrent(generation, boot)) {
+                avifWorkerTeardown(err instanceof Error ? err : new Error(String(err)));
+            }
+        });
+        return boot;
     }
+
     async function encodeAvif(pxU8: Uint8Array, w: number, h: number, opts: Record<string, unknown>): Promise<Uint8Array> {
         if (avifClosed) throw avifClosedError();
-        // proba workera (7K-B1); plan B = main-thread (dotychczasowy tor)
         try {
-            const worker = await avifWorkerBoot();
-            const id = String(++avifWorkerSeq);
-            const buf = pxU8.buffer.slice(pxU8.byteOffset, pxU8.byteOffset + pxU8.byteLength);
-            return await new Promise<Uint8Array>((resolve, reject) => {
-                avifWorkerPending.set(id, { resolve, reject });
-                worker.postMessage({ type: "encode", id, rgba: buf, w, h, opts }, [buf]);
-            });
+            const operation = (async () => {
+                const worker = await avifWorkerBoot();
+                if (avifClosed) throw avifClosedError();
+                const id = String(++avifWorkerSeq);
+                const buf = pxU8.buffer.slice(pxU8.byteOffset, pxU8.byteOffset + pxU8.byteLength);
+                return await new Promise<Uint8Array>((resolve, reject) => {
+                    avifWorkerPending.set(id, { resolve, reject });
+                    try {
+                        worker.postMessage({ type: "encode", id, rgba: buf, w, h, opts }, [buf]);
+                    } catch (err) {
+                        avifWorkerTeardown(err instanceof Error ? err : new Error(String(err)));
+                    }
+                });
+            })();
+            // Jeden limit obejmuje boot i enkod. Kazde wywolanie ma wlasny
+            // timeout, a jego zadanie rozstrzyga sie dokladnie raz.
+            return await withIosTimeout(operation, IOS_RUNG_TIMEOUT_MS);
         } catch (err) {
             if (avifClosed) throw avifClosedError();
+            if ((err as { code?: string } | null)?.code === "IOS_RUNG_TIMEOUT") {
+                avifWorkerTeardown(err instanceof Error ? err : new Error(String(err)));
+            }
             const M = await avif();
+            if (avifClosed) throw avifClosedError();
             const out = M.encode(pxU8, w, h, opts);
             if (!out) throw new Error("AVIF encode zwrocil null");
             return out;
@@ -622,15 +662,7 @@ function createWebIosAdapter(): IosAdapter {
         close() {
             if (avifClosed) return;
             avifClosed = true;
-            const worker = avifWorker;
-            avifWorker = null;
-            avifWorkerBootP = null;
-            if (worker) worker.terminate();
-            if (avifWorkerUrl) {
-                try { URL.revokeObjectURL(avifWorkerUrl); } catch { /* ignore */ }
-                avifWorkerUrl = null;
-            }
-            avifWorkerFailAll(avifClosedError());
+            avifWorkerTeardown(avifClosedError());
         },
     };
 }
