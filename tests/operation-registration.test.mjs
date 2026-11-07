@@ -44,7 +44,7 @@ test("kazda kontrolka rejestruje pelna operacje przed await transportu", OPTS, (
         ["runWipe", "await sendFrameLines(c, sealed.frame", "registerControlEcho("],
         ["doDeleteRemote", "await sendFrameLines(c, sealed.frame", "registerControlEcho("],
         ["mcDeleteLeg", "await sendFrameLines(rc, sealed.frame", "registerControlEcho("],
-        ["sendReaction", "await sendFrameLines(c, sealed.frame", "registerControlEcho("],
+        ["sendReactionQueued", "await sendFrameLines(c, sealed.frame", "registerControlEcho("],
     ];
     for (const item of cases) assertRegisteredBeforeTransport(...item);
 });

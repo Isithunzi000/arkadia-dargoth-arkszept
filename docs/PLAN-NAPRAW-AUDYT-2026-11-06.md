@@ -254,6 +254,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** seal/persist/transport fail, sukces bez echa, dwie szybkie reakcje, usunięcie celu i TTL podczas operacji.
 - **Zakończenie:** nowe testy i istniejące scenariusze reakcji przechodzą; zero automatycznych odpowiedzi i retry.
 - **Zależności:** 4.1–4.3; zakres countera z 3.13 przed obsługą dużych wartości. K1.
+- **Wykonano 2026-11-06:** REACTION ma kolejkę per wpis oraz wersjonowany własny toggle. Błąd seal/persist, rozpoznany błąd gry, zero przekazanych linii i wynik częściowy cofają wyłącznie własną reakcję z wersji tej operacji; rollback nie nadpisuje nowszej świadomej akcji, zachowuje reakcje rozmówcy dodane podczas transportu i nie reanimuje usuniętego lub wygaszonego wpisu. Pełny sukces bez echa pozostaje sukcesem, a dwie szybkie akcje wykonują się szeregowo bez automatycznego retry. Dowód RED na bazie 4.7: 8 awarii asercyjnych i 2 zachowane strażniki; po implementacji nowe scenariusze 10/10, a pełny zestaw Node 24 ma 596/596 testów w 34 zestawach.
 
 #### 4.9. Nieudane zapisy storage pokazywane jako sukces
 

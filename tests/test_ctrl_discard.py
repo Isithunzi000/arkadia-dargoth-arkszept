@@ -64,10 +64,10 @@ class TestCtrlDiscard(unittest.TestCase):
                        "async function doUnpairClick"):
             body = self._body(marker)
             self.assertIn("msgId", body, f"{marker} bez msgId w lastSentRef")
-        body = self._body("async function sendReaction")
-        self.assertIn('ctrl: "react"', body, "sendReaction bez ctrl react")
-        self.assertIn("msgId", body, "sendReaction bez msgId w lastSentRef")
-        self.assertIn("lastSentAt = Date.now()", body, "sendReaction bez lastSentAt")
+        body = self._body("async function sendReactionQueued")
+        self.assertIn('ctrl: "react"', body, "sendReactionQueued bez ctrl react")
+        self.assertIn("msgId", body, "sendReactionQueued bez msgId w lastSentRef")
+        self.assertIn("lastSentAt = Date.now()", body, "sendReactionQueued bez lastSentAt")
 
     # --- D6: react w typach i tabeli komunikatow ---
     def test_sendctrl_i_msgy_zawieraja_react(self):

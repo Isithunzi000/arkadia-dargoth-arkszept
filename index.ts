@@ -206,6 +206,9 @@ type HistoryEntry = {
     // U6c: reakcje emoji (RAM-only jak historia); from = "ja" albo nazwa
     // kontaktu; toggle: ta sama emotka od tej samej osoby zdejmuje
     reactions?: { emoji: number; from: string }[];
+    // Monotoniczna wersja wlasnego toggla; rollback nie moze nadpisac
+    // nowszej swiadomej reakcji uzytkownika.
+    reactionVersion?: number;
 };
 
 // U3 (UI-v3 pkt 6): jedna noga multicastu - wlasny tor pending -> echo,
@@ -8330,26 +8333,63 @@ function toggleReactionLocal(e: HistoryEntry, emoji: number, from: string): void
     else if (idx >= 0) list[idx] = { emoji, from };
     else list.push({ emoji, from });
     e.reactions = list;
+    if (from === "ja") e.reactionVersion = (e.reactionVersion ?? 0) + 1;
 }
+
+// Jedna kolejka na wpis ustala kolejnosc swiadomych klikniec. Slaba mapa nie
+// trzyma historii przy zyciu, a ogon zawsze konczy sie obsluzonym wynikiem.
+const reactionQueues = new WeakMap<HistoryEntry, Promise<void>>();
 
 async function sendReaction(c: Contact, e: HistoryEntry, emoji: number): Promise<void> {
     if (!apiRef || e.counter === undefined) return;
-    // fala B: bramka jak dla każdej kontrolki (transport = bearerOf);
-    // bez niej brak wymaganej formy wypuszczał na drut niezłożoną komendę
     if (!gateForms(c, bearerOf(c), "reakcja")) return;
-    // optimistic UI: lokalnie od razu, echo kontrolne cicho (jak DELETE)
+    const previous = reactionQueues.get(e) || Promise.resolve();
+    const current = previous.then(() => sendReactionQueued(c, e, emoji));
+    const settled = current.catch((err: unknown) => {
+        console.error("arkszept reaction error:", err);
+        setStatus("Błąd wysyłki reakcji", "error");
+    });
+    reactionQueues.set(e, settled);
+    await settled;
+}
+
+// Cofa wylacznie wlasny slot z wersja tej operacji. Reakcje rozmowcy dodane
+// podczas awaita zostaja, a wpis usuniety lub wygaszony nie jest reanimowany.
+function rollbackReactionLocal(
+    c: Contact,
+    e: HistoryEntry,
+    version: number,
+    previousOwn: { emoji: number; from: string } | null
+): void {
+    if (!c.history.includes(e) || e.reactionVersion !== version) return;
+    const list = (e.reactions || []).filter((r) => r.from !== "ja");
+    if (previousOwn) list.push(previousOwn);
+    e.reactions = list;
+}
+
+async function sendReactionQueued(c: Contact, e: HistoryEntry, emoji: number): Promise<void> {
+    if (!c.history.includes(e) || e.counter === undefined) return;
+    const previousOwn = (e.reactions || []).find((r) => r.from === "ja") || null;
     toggleReactionLocal(e, emoji, "ja");
+    const version = e.reactionVersion;
+    if (version === undefined) return;
+    const rollback = () => {
+        rollbackReactionLocal(c, e, version, previousOwn);
+        renderHistory();
+    };
     reactPickerFor = null;
     renderHistory();
     let sealed: { ok: true; frame: Uint8Array } | { ok: false; reason: string };
     try {
         sealed = await c.machine.session.seal(buildReactionInner(emoji, e.counter));
     } catch (err) {
+        rollback();
         console.error("arkszept reaction seal error:", err);
         setStatus("Błąd szyfrowania", "error");
         return;
     }
     if (!sealed.ok) {
+        rollback();
         setStatus(sealErrorMessage(sealed.reason), "error");
         return;
     }
@@ -8359,8 +8399,12 @@ async function sendReaction(c: Contact, e: HistoryEntry, emoji: number): Promise
     const sentRef: SendOperationRef = { contactName: c.name, ctrl: "react", msgId: msgId, controlOperationId: controlOperationId };
     lastSentRef = sentRef;
     const r = await sendFrameLines(c, sealed.frame, msgId);
-    if (sentRef.failed) return;
+    if (sentRef.failed) {
+        rollback();
+        return;
+    }
     if (!r.ok) {
+        rollback();
         controlEcho.discard(ctlKey(msgId), controlOperationId);
         setStatus("Błąd wysyłki reakcji: " + humanizeSealReason(r.reason), "error");
         return;

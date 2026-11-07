@@ -59,10 +59,13 @@ test("jawna noga multicast ma atrybucje przed transportem", OPTS, () => {
 test("kazda kontrolka sprawdza blad wlasnej operacji po await", OPTS, () => {
     for (const name of [
         "doPairClick", "doAcceptClick", "doRejectClick", "doUnpairClick",
-        "doResetNotifyClick", "runWipe", "doDeleteRemote", "mcDeleteLeg", "sendReaction",
+        "doResetNotifyClick", "runWipe", "doDeleteRemote", "mcDeleteLeg", "sendReactionQueued",
     ]) {
         const body = fnBody(name);
         assert.match(body, /const sentRef: SendOperationRef = \{/, `${name}: brak lokalnej referencji`);
-        assert.match(body, /if \(sentRef\.failed\) return(?: false)?;/, `${name}: brak ochrony wyniku`);
+        const guard = name === "sendReactionQueued"
+            ? /if \(sentRef\.failed\) \{\s*rollback\(\);\s*return;\s*\}/
+            : /if \(sentRef\.failed\) return(?: false)?;/;
+        assert.match(body, guard, `${name}: brak ochrony wyniku`);
     }
 });

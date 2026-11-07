@@ -252,7 +252,7 @@ test("statyczna tabela kontrolek sprawdza kazdy lokalny wynik", OPTS, () => {
         ["runWipe", ["if (!sealed.ok)"]],
         ["doDeleteRemote", ["if (!sealed.ok)"]],
         ["mcDeleteLeg", ["if (!sealed.ok)"]],
-        ["sendReaction", ["if (!sealed.ok)"]],
+        ["sendReactionQueued", ["if (!sealed.ok)"]],
         ["sendText", ["if (!sealed.ok)"]],
         ["sendMulticastLeg", ["if (!sealed.ok)"]],
     ]);
