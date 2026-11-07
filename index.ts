@@ -45,7 +45,9 @@ import {
     IOS_PRESETS,
     cooldownRemaining,
     imageFits,
+    imageInnerBytes,
     imageLines,
+    imageWireLines,
 } from "./ios.js";
 import { AVIF_WASM_B64 } from "./avif_wasm.js";
 import {
@@ -8412,7 +8414,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
                 quality: 30,
                 maxDim: 480,
                 caption: "",
-                lines: imageLines(25 + 8 + quick.length),
+                lines: imageWireLines(quick.length, 0, loadTtlSec(c.name) !== null),
                 gray,
                 provisional: true,
             });
@@ -8432,6 +8434,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         if (idx > 0) presets = allPresets.slice(idx);
     }
     const capLen = 0; // caption dopiero w podgladzie; budzet liczony z zapasem
+    const timed = loadTtlSec(c.name) !== null;
     const teleCap = bearerOf(c) === "telepatia"; // 1f: IoS tele dozwolony, cap 2 linie
     let chosen: { encoded: Uint8Array; maxDim: number; quality: number } | null = null;
     try {
@@ -8445,8 +8448,9 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
             const dt = Date.now() - t0;
             speed.avg = (speed.avg * speed.n + dt) / (speed.n + 1);
             speed.n += 1;
-            // I1: budzet = frame 25 B + naglowek + caption + bytes <= 6 linii
-            if (imageFits(25 + 8 + capLen + encoded.length) && (!teleCap || imageLines(25 + 8 + capLen + encoded.length) <= TELEPATHY_MAX_LINES)) {
+            // Wspolny budzet liczy inner, MSG i tag GCM dokladnie raz.
+            const innerBytes = imageInnerBytes(encoded.length, capLen, timed);
+            if (imageFits(innerBytes) && (!teleCap || imageLines(innerBytes) <= TELEPATHY_MAX_LINES)) {
                 chosen = { encoded, maxDim, quality };
                 break;
             }
@@ -8483,7 +8487,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         quality: chosen.quality,
         maxDim: chosen.maxDim,
         caption: capCarry,
-        lines: imageLines(25 + 8 + capLen + chosen.encoded.length),
+        lines: imageWireLines(chosen.encoded.length, capLen, timed),
         gray,
     });
     iosSyncMirror();
@@ -8528,6 +8532,10 @@ function iosEta(lines: number): string {
 async function iosReencodeGray(gray: boolean): Promise<void> {
     if (!iosPreview) return;
     const p = iosPreview;
+    const c = activeContact();
+    if (!c) return;
+    const timed = loadTtlSec(c.name) !== null;
+    const captionBytes = new TextEncoder().encode(p.caption).length;
     // fala B4: re-enkod przez maszynę — stary final zostaje widoczny
     // (regresja 4.0.22: notka znikala, bo warunek thumil ja przy zywym
     // podgladzie; run 41439426331)
@@ -8555,7 +8563,7 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
             const dt = Date.now() - t0;
             speed.avg = (speed.avg * speed.n + dt) / (speed.n + 1);
             speed.n += 1;
-            if (imageFits(25 + 8 + new TextEncoder().encode(p.caption).length + encoded.length)) {
+            if (imageFits(imageInnerBytes(encoded.length, captionBytes, timed))) {
                 chosen = { encoded, maxDim, quality };
                 break;
             }
@@ -8587,7 +8595,7 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
         maxDim: chosen.maxDim,
         width: Math.max(1, Math.round(p.decoded.width * scale)),
         height: Math.max(1, Math.round(p.decoded.height * scale)),
-        lines: imageLines(25 + 8 + new TextEncoder().encode(p.caption).length + chosen.encoded.length),
+        lines: imageWireLines(chosen.encoded.length, captionBytes, timed),
         gray,
         provisional: undefined, // 7K-B1: finalny podglad nigdy nie jest prowizorka (spread ...p nie moze przeniesc flagi)
     });
@@ -8786,7 +8794,7 @@ async function sendIosPreview(): Promise<void> {
     }
     // F-1 (audyt W8): estymator identyczny z odbiorca; cap zalezy od nosnika
     const lineCap = bearerOf(c) === "telepatia" ? TELEPATHY_MAX_LINES : 6;
-    if (estimateMsgLines(inner.length, ttlSec !== null) > lineCap) {
+    if (imageLines(inner.length) > lineCap) {
         setStatus("Obraz z podpisem przekracza limit " + lineCap + " linii" + (lineCap === TELEPATHY_MAX_LINES ? " na telepatię" : "") + " — zmniejsz obraz lub usuń podpis", "error");
         return;
     }

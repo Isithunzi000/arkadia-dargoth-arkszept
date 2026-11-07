@@ -1186,11 +1186,17 @@ export function armorPayload(frameBytes, msgId) {
  * @param {boolean} timed ramka TEXT_TIMED (TTL wlaczone)
  * @returns {number} liczba linii szeptu na drucie
  */
-export function estimateMsgLines(textBytes, timed) {
-    const inner = (timed ? 5 : 1) + textBytes;
-    const frame = 9 + inner + 16;
+export function estimateInnerLines(innerBytes) {
+    if (!Number.isSafeInteger(innerBytes) || innerBytes < 0) {
+        throw new Error("estimateInnerLines: nieprawidlowa dlugosc inner");
+    }
+    const frame = 9 + innerBytes + 16;
     const b32 = Math.ceil((frame * 8) / 5);
     return Math.max(1, Math.ceil(b32 / CHUNK_SIZE));
+}
+
+export function estimateMsgLines(textBytes, timed) {
+    return estimateInnerLines((timed ? 5 : 1) + textBytes);
 }
 
 /**

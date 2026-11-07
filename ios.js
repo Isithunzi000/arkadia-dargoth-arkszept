@@ -4,6 +4,8 @@
 // (persist + clampy). Testy: ios.test.mjs.
 // ---------------------------------------------------------------------------
 
+import { CHUNK_SIZE, estimateInnerLines } from "./wire.js";
+
 export const IMAGE_MAX_DIM = 1024; // I3
 export const IMAGE_CAPTION_MAX_BYTES = 100; // pkt. 15.2
 export const IMAGE_MAX_LINES = 6; // I1: twardy cap linii na obraz
@@ -14,32 +16,38 @@ export const IOS_COOLDOWN_LS_KEY = "arkszept.v3.ios.cooldown"; // pkt. 12
 export const IMAGE_FORMAT_WEBP = 0;
 export const IMAGE_FORMAT_AVIF = 3;
 
-// budzet linii 2335 B (CHUNK_SIZE 3736); narzut ramki raz na wiadomosc:
-// MSG 9 B + tag GCM 16 B + naglowek IMAGE 8 B (z ttl_flag, U5) = 33 B
-const IMAGE_FRAME_OVERHEAD = 33;
-const LINE_BYTES = 2335;
+// Ramka MSG i tag GCM sa liczone dokladnie raz przez estimateInnerLines.
+// inner IMAGE zawiera 8 B stalego naglowka, opcjonalne 4 B TTL, podpis i obraz.
+const IMAGE_MSG_OVERHEAD = 25;
+const IMAGE_INNER_HEADER = 8;
+const IMAGE_TTL_BYTES = 4;
 
-/**
- * Liczba linii szeptu dla ramki o danej dlugosci (b32 = ceil(8n/5),
- * linia = 3736 zn.). Zgodne z armorPayload — liczone arytmetycznie,
- * NIGDY przez seal() (licznik sesji).
- */
-export function imageLines(frameBytesLen) {
-    const b32 = Math.ceil((frameBytesLen * 8) / 5);
-    return Math.max(1, Math.ceil(b32 / 3736));
+/** Dlugosc inner IMAGE przed szyfrowaniem. */
+export function imageInnerBytes(imageBytes, captionBytes, timed) {
+    return IMAGE_INNER_HEADER + imageBytes + captionBytes + (timed ? IMAGE_TTL_BYTES : 0);
+}
+
+/** Liczba linii dla parametrow podgladu i drabinki, bez budowania tymczasowej ramki. */
+export function imageWireLines(imageBytes, captionBytes, timed) {
+    return imageLines(imageInnerBytes(imageBytes, captionBytes, timed));
+}
+
+/** Liczba linii dla pelnego, juz zserializowanego inner IMAGE. */
+export function imageLines(innerBytesLen) {
+    return estimateInnerLines(innerBytesLen);
 }
 
 /** I1: obraz miesci sie w capie 6 linii. */
-export function imageFits(frameBytesLen) {
-    return imageLines(frameBytesLen) <= IMAGE_MAX_LINES;
+export function imageFits(innerBytesLen) {
+    return imageLines(innerBytesLen) <= IMAGE_MAX_LINES;
 }
 
-/**
- * Maksymalna liczba bajtow obrazu (z caption) dla N linii
- * (spec 15.3: N * 2335 - narzut).
- */
+/** Maksymalna dlugosc inner IMAGE dla N linii, z dokladna granica base32. */
 export function imageBudgetBytes(lines) {
-    return lines * LINE_BYTES - IMAGE_FRAME_OVERHEAD;
+    if (!Number.isSafeInteger(lines) || lines < 1) {
+        throw new Error("imageBudgetBytes: nieprawidlowa liczba linii");
+    }
+    return Math.floor(lines * CHUNK_SIZE * 5 / 8) - IMAGE_MSG_OVERHEAD;
 }
 
 /**

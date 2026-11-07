@@ -11,7 +11,7 @@ import {
 import {
     IMAGE_MAX_DIM, IMAGE_CAPTION_MAX_BYTES, IMAGE_MAX_LINES,
     IOS_COOLDOWN_MS, IOS_PRESETS,
-    imageLines, imageFits, cooldownRemaining,
+    imageBudgetBytes, imageLines, imageFits, cooldownRemaining,
 } from "../ios.js";
 
 const enc = (s) => new TextEncoder().encode(s);
@@ -86,15 +86,16 @@ describe("budzet linii IoS (15.3): cap 6 linii, narzut raz na wiadomosc", () => 
         assert.equal(IOS_COOLDOWN_MS, 120000);
     });
 
-    test("imageLines liczy jak drut (frame = 9 + inner + 16, b32, 3736/linia)", () => {
-        // 6 linii = 14010 B ramki (6*2335); narzut 33 B (MSG 9 + tag 16 +
-        // naglowek IMAGE 8 z ttl_flag z U5) -> budzet na caption+bytes =
-        // 13977 B (tabela specu 13978 B liczyla naglowek 7 B sprzed
-        // rozszerzenia TTL). granica: 13977 -> 6 linii; +1 -> 7 (odrzut)
-        assert.equal(imageLines(33 + 13977), 6);
-        assert.equal(imageLines(33 + 13978), 7);
-        assert.ok(imageFits(33 + 13977));
-        assert.ok(!imageFits(33 + 13978));
+    test("imageLines przyjmuje pelny inner i liczy jak drut", () => {
+        // Maksymalny inner dla 6 linii to 13985 B. Po dodaniu MSG 9 B i tagu
+        // 16 B ramka ma dokladnie 14010 B, czyli 6*2335 B przed base32.
+        const maxInner = imageBudgetBytes(6);
+        assert.equal(maxInner, 13985);
+        assert.equal(imageLines(maxInner), 6);
+        assert.equal(imageLines(maxInner + 1), 7);
+        assert.ok(imageFits(maxInner));
+        assert.ok(!imageFits(maxInner + 1));
+        assert.equal(imageBudgetBytes(6), maxInner);
     });
 });
 

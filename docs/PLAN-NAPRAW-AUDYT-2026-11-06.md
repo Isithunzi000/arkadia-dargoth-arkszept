@@ -357,6 +357,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** granica dokładnie N i N+1 linii, szept/telepatia, różne formaty obrazu i multipart. Porównać estymatę z faktycznie zbudowanymi liniami bajt po bajcie.
 - **Zakończenie:** `wire-estimate.test.mjs`, testy IoS i nowe właściwości graniczne przechodzą; estymator nie może zezwolić na ramkę odrzucaną później.
 - **Zależności:** B/C, przed drabinką kompresji. K0.
+- **Wykonano 2026-11-08:** `estimateInnerLines()` jest wspólnym kalkulatorem pełnego inner; `estimateMsgLines()` zachowuje dotychczasowy kontrakt tekstu i korzysta z niego. IoS ma jedną funkcję długości inner, estymatę parametrów podglądu oraz dokładny odwrotny budżet base32. Podgląd, drabinka, przeliczenie skali szarości i końcowa walidacja nie dodają już MSG, tagu GCM ani typu/TTL po raz drugi. Test porównuje WebP/AVIF, TTL, podpis, szept/telepatię i granice 1–6 linii z rzeczywistym `buildMsgFrame()` oraz `armorPayload()`, włącznie z pierwszym bajtem N+1. Początkowy RED: 3 awarie — brak wspólnego kalkulatora, błędna granica N+1 i pominięty TTL. Końcowy zestaw powiązany: 45/45. Pełne kontrole: 724/724 Node 24, 350 testów Python z 2 pominiętymi, `tsc --noEmit` bez błędów oraz dwa identyczne buildy ZIP.
 
 #### 5.10. Limity podglądu i rekompresji IoS
 
