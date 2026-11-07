@@ -15,6 +15,7 @@ const onRoot = extract("onRootKeydown", "function onRootKeydown(ev: KeyboardEven
 const onKeyup = extract("onVoiceBindKeyup", "function onVoiceBindKeyup(ev: KeyboardEvent): void", "function onVoiceBindKeyup(ev)");
 const onVoiceBind = extract("handleVoiceBindKeydown", "function handleVoiceBindKeydown(ev: KeyboardEvent): boolean", "function handleVoiceBindKeydown(ev)")
   .replaceAll(" as HTMLElement | null", "");
+const voiceBindPolicy = extract("voiceBindPolicyError", "function voiceBindPolicyError(ev: KeyboardEvent): string | null", "function voiceBindPolicyError(ev)");
 
 function compileRoot(layer) {
   const calls = { start: 0, toggle: 0 };
@@ -62,6 +63,7 @@ function compileRoot(layer) {
     const saveVoiceBind = () => undefined;
     const setStatus = () => undefined;
     const formatVoiceBind = () => "";
+    ${voiceBindPolicy}
     ${onVoiceBind}
     ${onRoot}
     return { calls, onRootKeydown };

@@ -12,11 +12,13 @@ function extract(name) {
   return source.slice(start, end + 3)
     .replace(`function ${name}(ev: KeyboardEvent): void`, `function ${name}(ev)`)
     .replace(`function ${name}(ev: KeyboardEvent): boolean`, `function ${name}(ev)`)
+    .replace(`function ${name}(ev: KeyboardEvent): string | null`, `function ${name}(ev)`)
     .replaceAll(" as HTMLElement | null", "");
 }
 
 const onRoot = extract("onRootKeydown")
   .replace('const overlay = ui.root.querySelector(".arkszept-img-overlay");', 'const overlay = ui.root.querySelector(".arkszept-img-overlay");');
+const voiceBindPolicy = extract("voiceBindPolicyError");
 const voiceBindHandler = extract("handleVoiceBindKeydown");
 
 function compile({ ptt = false, layer = "none" } = {}) {
@@ -63,6 +65,7 @@ function compile({ ptt = false, layer = "none" } = {}) {
     const closeMenu = () => undefined;
     const finishVosRecording = () => undefined;
     const startVosRecording = () => undefined;
+    ${voiceBindPolicy}
     ${voiceBindHandler}
     ${onRoot}
     return { calls, onRootKeydown };

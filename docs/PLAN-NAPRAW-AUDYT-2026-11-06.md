@@ -449,6 +449,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** pełna tabela klawisz × modyfikator × fokus, w tym Tab/Shift+Tab, Enter, Space, Ctrl/Cmd+C/V, AltGraph i skrót pluginu.
 - **Zakończenie:** testy klawiatury i dostępności przechodzą; nie ma niepołączonych pól ani konfliktu z hostem.
 - **Zależności:** 6.1/6.2. K1.
+- **Wykonano 2026-11-07:** `voiceBindPolicyError()` jest wspólną polityką zapisu i aktywacji. Tab, Enter, NumpadEnter i Space pozostają nawigacją lub aktywacją, Meta i AltGraph są odrzucane z komunikatem bez przejmowania zdarzenia, a zwykły bind nie działa w INPUT, TEXTAREA ani `contenteditable`, także przez `composedPath()`. Świadomie zapisany Ctrl+V poza polem tekstowym działa bez zmian, a dodatkowy Shift nadal blokuje dopasowanie. Dowód RED na bazie 6.2: 14 awarii i 3 zielone strażniki; po implementacji nowe przypadki 17/17, ukierunkowane testy 48/48, a pełny zestaw Node 24 ma 631/631 testów w 34 zestawach.
 
 #### 6.4. Escape bez stanów przetwarzania
 

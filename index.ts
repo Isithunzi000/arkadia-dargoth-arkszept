@@ -2140,10 +2140,26 @@ function onVoiceBindKeyup(ev: KeyboardEvent): void {
 }
 
 
+// Jedna polityka dla zapisu i pozniejszej aktywacji binda. Klawisze
+// zarezerwowane oraz modyfikatory systemowe pozostaja wlasnoscia UI i hosta.
+function voiceBindPolicyError(ev: KeyboardEvent): string | null {
+    if (["Tab", "Enter", "NumpadEnter", "Space"].includes(ev.code)) {
+        return "Nie zapisano bindu — Tab, Enter i Space są zarezerwowane dla interfejsu";
+    }
+    const altGraph = ev.key === "AltGraph" || (
+        typeof ev.getModifierState === "function" && ev.getModifierState("AltGraph")
+    );
+    if (ev.metaKey || altGraph) {
+        return "Nie zapisano bindu — Meta i AltGraph są zarezerwowane dla systemu i pisania";
+    }
+    return null;
+}
+
 // Zwraca true wylacznie po rzeczywistym obsluzeniu binda. Konsumpcja
 // zdarzenia jest czescia tej samej decyzji, wiec host nie wykona drugiej akcji.
 function handleVoiceBindKeydown(ev: KeyboardEvent): boolean {
     if (!ui || !isWindowOpen()) return false;
+    if (voiceBindPolicyError(ev)) return false;
     const bind = loadVoiceBind();
     if (!bind) return false;
     if (
@@ -2155,7 +2171,7 @@ function handleVoiceBindKeydown(ev: KeyboardEvent): boolean {
     const plain = !bind.ctrl && !bind.alt && !bind.shift;
     const path = typeof ev.composedPath === "function" ? ev.composedPath() : [];
     const t = (path.length > 0 ? path[0] : ev.target) as HTMLElement | null;
-    if (plain && t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT")) return false;
+    if (plain && t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT" || t.isContentEditable)) return false;
     // Modalny zoom/dialog przejmuje klawiature. Menu i emoji sa niemodalne,
     // wiec bind pozostaje przy nich dostepny. Keyup PTT ma osobna sciezke i
     // zawsze moze domknac juz trwajace nagranie.
@@ -2319,13 +2335,20 @@ function onRootKeydown(ev: KeyboardEvent): void {
         }
     }
     if (bindCapturing) {
-        ev.preventDefault();
-        ev.stopPropagation();
         if (ev.code === "Escape") {
+            ev.preventDefault();
+            ev.stopPropagation();
             bindCapturing = false;
             renderHistory();
             return;
         }
+        const policyError = voiceBindPolicyError(ev);
+        if (policyError) {
+            setStatus(policyError, "error");
+            return;
+        }
+        ev.preventDefault();
+        ev.stopPropagation();
         if (["ShiftLeft", "ShiftRight", "ControlLeft", "ControlRight", "AltLeft", "AltRight"].includes(ev.code)) {
             return;
         }

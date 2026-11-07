@@ -25,7 +25,7 @@ function functionSource(name, nextName) {
 
 function compileUi(vos) {
   const snippet = [
-    functionSource("onVoiceBindKeyup", "handleVoiceBindKeydown"),
+    functionSource("onVoiceBindKeyup", "voiceBindPolicyError"),
     functionSource("onWindowBlur", "imageUrlFor"),
     functionSource("vosDietPlan", "startVosRecording")
       .replace("function vosDietPlan(n: number, budgetBytes: number): { bitrateBps: number; capMs: number } | null", "function vosDietPlan(n, budgetBytes)")
