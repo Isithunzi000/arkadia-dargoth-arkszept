@@ -245,6 +245,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** seal/persist fail przed lokalnym skutkiem, błąd pierwszej/kolejnej linii, sukces bez echa i późny timeout. Test sprawdza historię, zasoby VoS/IoS i licznik komend.
 - **Zakończenie:** nowe testy wyniku i lifecycle przechodzą; brak rollbacku po sukcesie; odbiorca nie odsyła potwierdzenia.
 - **Zależności:** 4.1–4.3 i kontrakt transportu. K0.
+- **Wykonano 2026-11-06:** WIPE ma jeden atomowy commit lokalny dopiero po przekazaniu wszystkich linii. Błąd seal/persist, rozpoznany błąd gry, zero przekazanych linii i wynik częściowy pozostawiają historię, licznik nieprzeczytanych, kolejkę VoS oraz URL-e i overlay IoS bez zmian; nie ma automatycznego retry. Pełny sukces czyści cały bieżący stan raz, włącznie z wpisami odebranymi podczas transportu, a późne echo ani timeout nie cofają wyniku. Komunikat częściowy podaje `sentLines/totalLines`, zachowanie historii i brak ponowienia. Dowód RED na bazie 4.6: 8/8 awarii asercyjnych; po implementacji scenariusze 8/8, a pełny zestaw Node 24 ma 586/586.
 
 #### 4.8. REACTION bez poprawnego rollbacku
 

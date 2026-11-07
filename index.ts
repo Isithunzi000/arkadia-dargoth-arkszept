@@ -1750,9 +1750,9 @@ function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind): AnsiAwa
             }
             return null;
         }
-        // fala D: pozostale akcje kontrolne — dedykowany status per akcja,
-        // zero dotkniecia wpisow historii (wipe juz wyczyscil lokalnie,
-        // unpair zrobil teardown — skutki optymistyczne zostaja)
+        // fala D: pozostale akcje kontrolne — dedykowany status per akcja.
+        // Ta galaz nie zmienia historii; WIPE zatwierdza lokalne czyszczenie
+        // dopiero po pelnym transporcie, wiec blad zostawia ja bez zmian.
         if (ctrl && CTRL_ERROR_MSGS[ctrl]) {
             // fala discard: ramki odrzucone przez gre nie dostana echa —
             // kasujemy oczekiwanie od razu. Klucz "AAA" dla ramek
@@ -5838,15 +5838,14 @@ async function confirmDeleteContact(): Promise<void> {
     }
 }
 
-async function runWipe(): Promise<void> {
-    cancelInline();
-    if (!apiRef || activeContactName === null) return;
-    const c = contacts.get(activeContactName);
-    if (!c || !c.machine.session.active) return;
-    if (!gateForms(c, bearerOf(c), "wyczyszczenie rozmowy")) return;
-
-    c.history = [];
+// Jedyny lokalny commit WIPE. Wykonuje sie po przekazaniu wszystkich linii,
+// wiec blad przygotowania albo czesciowy transport nie wymaga odtwarzania
+// historii i nie moze usunac wpisow odebranych w trakcie oczekiwania.
+function commitWipeLocal(c: Contact): void {
+    iosCloseOverlay(false);
+    for (const entry of c.history) revokeImageUrl(entry);
     vosPurgeContact(c.name); // U4b: wipe obejmuje glos (16.7)
+    c.history = [];
     c.unseenCount = 0;
     if (isWindowOpen() && ui) {
         renderHistory();
@@ -5854,6 +5853,14 @@ async function runWipe(): Promise<void> {
         renderNewBelow();
         renderContactList();
     }
+}
+
+async function runWipe(): Promise<void> {
+    cancelInline();
+    if (!apiRef || activeContactName === null) return;
+    const c = contacts.get(activeContactName);
+    if (!c || !c.machine.session.active) return;
+    if (!gateForms(c, bearerOf(c), "wyczyszczenie rozmowy")) return;
     setStatus("Wysyłanie żądania wyczyszczenia do rozmówcy…", "info");
 
     try {
@@ -5871,9 +5878,22 @@ async function runWipe(): Promise<void> {
         if (sentRef.failed) return;
         if (!r.ok) {
             controlEcho.discard(ctlKey(msgId), controlOperationId);
-            setStatus("Błąd wysyłki żądania: " + humanizeSealReason(r.reason), "error");
+            if (r.status === "wyslano-czesciowo") {
+                setStatus(
+                    "Wysłano częściowo żądanie wyczyszczenia: " + r.sentLines + " z " + r.totalLines +
+                        " linii. Historia i media pozostały bez zmian; pozostałych linii nie ponowiono.",
+                    "error"
+                );
+            } else {
+                setStatus(
+                    "Nie wysłano wyczyszczenia: " + humanizeSealReason(r.reason) +
+                        ". Historia i media pozostały bez zmian.",
+                    "error"
+                );
+            }
             return;
         }
+        commitWipeLocal(c);
         setStatus("Wysłano żądanie wyczyszczenia do rozmówcy", "success");
     } catch (err) {
         console.error("arkszept wipe error:", err);
