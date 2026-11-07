@@ -54,7 +54,7 @@ function loadWipe({ seal, transport, onTransport } = {}) {
             renderNewBelow, renderContactList, setStatus, buildWipeHistoryInner,
             msgIdOfMsgFrame, registerControlEcho, sendFrameLines: sendFrameLinesTransport, controlEcho,
             ctlKey, humanizeSealReason, sealErrorMessage, revokeImageUrl,
-            iosCloseOverlay,
+            iosCloseOverlay, captureCharacterOperation, characterOperationCurrent,
         } = deps;
         let lastSentAt = -1e15;
         let lastSentRef = null;
@@ -72,6 +72,8 @@ function loadWipe({ seal, transport, onTransport } = {}) {
     `);
     const run = factory({
         cancelInline: () => {},
+        captureCharacterOperation: () => ({}),
+        characterOperationCurrent: (operation) => !!operation,
         apiRef: {},
         activeContactName: contact.name,
         contacts: new Map([[contact.name, contact]]),

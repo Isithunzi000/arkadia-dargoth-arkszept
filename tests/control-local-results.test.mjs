@@ -96,6 +96,7 @@ function loadUi(name, machine, overrides = {}) {
             humanizeSealReason, refreshPairUi, renderPairZone, renderHistory,
             appendHistory, printGame, buildPairRejectFrame, registerControlEcho,
             msgIdOfMsgFrame, sendFrameLines, controlEcho, ctlKey,
+            captureCharacterOperation, characterOperationCurrent,
         } = deps;
         let lastSentAt = -1e15;
         let lastSentRef = null;
@@ -105,6 +106,8 @@ function loadUi(name, machine, overrides = {}) {
     `);
     const run = factory({
         apiRef: {},
+        captureCharacterOperation: () => ({}),
+        characterOperationCurrent: (operation) => !!operation,
         activeContact: () => contact,
         gateForms: () => true,
         bearerOf: () => "szept",

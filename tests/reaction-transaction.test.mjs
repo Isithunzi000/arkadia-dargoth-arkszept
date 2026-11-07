@@ -81,7 +81,7 @@ function loadReaction({ seal, transport, onTransport } = {}) {
             apiRef, gateForms, bearerOf, buildReactionInner, msgIdOfMsgFrame,
             registerControlEcho, sendFrameLines: sendFrameLinesTransport,
             controlEcho, ctlKey, setStatus, humanizeSealReason, sealErrorMessage,
-            renderHistory,
+            renderHistory, captureCharacterOperation, characterOperationCurrent,
         } = deps;
         let reactPickerFor = null;
         let lastSentAt = -1e15;
@@ -100,6 +100,8 @@ function loadReaction({ seal, transport, onTransport } = {}) {
     `);
     const run = factory({
         apiRef: {},
+        captureCharacterOperation: () => ({}),
+        characterOperationCurrent: (operation) => !!operation,
         gateForms: () => true,
         bearerOf: () => "szept",
         buildReactionInner: (emoji) => {

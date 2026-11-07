@@ -64,7 +64,9 @@ class TestCtrlDiscard(unittest.TestCase):
                        "async function doUnpairClick"):
             body = self._body(marker)
             self.assertIn("msgId", body, f"{marker} bez msgId w lastSentRef")
-        body = self._body("async function sendReactionQueued")
+        # Pelne cialo obejmuje takze pozniejsze guardy lifecycle; nie wolno
+        # obciac atrybucji ramki po dodaniu kontroli aktualnosci operacji.
+        body = self._body("async function sendReactionQueued", 2400)
         self.assertIn('ctrl: "react"', body, "sendReactionQueued bez ctrl react")
         self.assertIn("msgId", body, "sendReactionQueued bez msgId w lastSentRef")
         self.assertIn("lastSentAt = Date.now()", body, "sendReactionQueued bez lastSentAt")
@@ -100,7 +102,7 @@ class TestMcDelLegStatusSuccess(unittest.TestCase):
 
     def test_wyslanie_delete_nogi_ma_status_sukcesu(self):
         i = self.ts.index("async function mcDeleteLeg")
-        body = self.ts[i:i + 1800]
+        body = self.ts[i:i + 2600]
         self.assertIn("const completed = mcDelLegSent(", body,
                       "brak lokalnego wyniku po wyslaniu DELETE nogi")
         self.assertIn("setStatus(", body,

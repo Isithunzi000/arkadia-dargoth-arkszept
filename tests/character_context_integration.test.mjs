@@ -117,6 +117,13 @@ function contactsStorageHarness() {
   };
   const captureCharacterContext = () => characterContext.capture();
   const characterContextIsCurrent = (token) => characterContext.isCurrent(token);
+  const captureCharacterOperation = () => {
+    const context = captureCharacterContext();
+    return context && characterContextIsCurrent(context)
+      ? { context, contact: null, lifecycle: 1 }
+      : null;
+  };
+  const characterOperationCurrent = (operation) => !!operation && characterContextIsCurrent(operation.context);
   // Na starej bazie funkcja bez argumentu czyta storage dynamicznie. Nowa
   // przekazuje token, wiec ten sam adapter obu wersji zachowuje ich kontrakt.
   const contactsKey = (token) => {
@@ -126,12 +133,12 @@ function contactsStorageHarness() {
   const fn = functionSource("saveContacts")
     .replace("async function saveContacts(source: Map<string, Contact> = contacts): Promise<boolean> {", "async function saveContacts(source) {");
   const factory = new Function("deps", `
-    const { checkedStorage, contactsKey, captureCharacterContext, characterContextIsCurrent } = deps;
+    const { checkedStorage, contactsKey, captureCharacterOperation, characterOperationCurrent } = deps;
     ${fn}
     return saveContacts;
   `);
   return {
-    saveContacts: factory({ checkedStorage, contactsKey, captureCharacterContext, characterContextIsCurrent }),
+    saveContacts: factory({ checkedStorage, contactsKey, captureCharacterOperation, characterOperationCurrent }),
     values,
     writes,
     characterContext,

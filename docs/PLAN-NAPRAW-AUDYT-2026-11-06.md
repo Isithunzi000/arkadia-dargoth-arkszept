@@ -505,6 +505,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** destroy w każdym stanie: init, composition, seal/open, multipart, recording, worker, pending storage i aktywny podgląd; podwójny destroy i ponowna inicjalizacja.
 - **Zakończenie:** `audio_destroy_lifecycle`, `ui1_state_cleanup`, `ui1_reopen_lifecycle`, `ui2_structure_lifecycle` i nowa tabela zasobów przechodzą; zero aktywnych zasobów i komend po destroy.
 - **Zależności:** wspólne A/D/E/F; test końcowy obowiązkowy. K0.
+- **Wykonano 2026-11-07:** `CharacterOperation` zawiera generację uruchomienia pluginu, więc operacja z poprzedniego cyklu nie staje się ponownie aktualna po destroy/reinit tej samej postaci. Wspólne, współdzielone `destroy()` unieważnia operacje przed sprzątaniem, zamyka VoS i IoS dokładnie raz oraz jest bezpieczne przy wywołaniach równoległych i powtórnych. Późna rejestracja okna i `createContent()` nie instalują zasobów po destroy. Operacje parowania, resetu, WIPE, DELETE, reakcji, TTL i zapisów ustawień sprawdzają aktualność przed skutkiem oraz po awaitach. Generacja odtwarzania VoS oddziela stare pompy od nowej kolejki, a reset czyści także `deletingEntries`. Adapter IoS zamyka worker przed i po `ready`, odrzuca oczekujące żądania, zwalnia Blob URL i blokuje późny boot oraz fallback. Początkowy dowód RED: 9/9 awarii na niezmienionej bazie; dodatkowe przypadki workera przed `ready` i późnego `createContent()` mają osobne dowody RED. Końcowa nowa macierz: 11/11.
 
 #### 7.2. Nieograniczone ostatnie emoji
 
@@ -645,7 +646,7 @@ Plan jest zakończony dopiero, gdy jednocześnie:
 | Wysyłka i storage | 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 4.10 | 10 | zaplanowano |
 | VoS i IoS | 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, 5.10, 5.11, 5.12, 5.13, 5.14, 5.15, 5.16, 5.17, 5.18 | 18 | zaplanowano |
 | Klawiatura i dostępność | 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 6.7, 6.8 | 8 | zaplanowano |
-| Lifecycle i dokumentacja | 7.1, 7.2, 7.3, 7.4 | 4 | zaplanowano |
+| Lifecycle i dokumentacja | 7.1, 7.2, 7.3, 7.4 | 4 | 7.1 wykonano; 7.2–7.4 zaplanowano |
 | **Razem** | **wszystkie ustalenia audytu** | **53** | **100% zakresu ma plan** |
 
 ## 11. Decyzje przyjęte 2026-11-06

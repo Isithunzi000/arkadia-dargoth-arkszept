@@ -98,6 +98,8 @@ function compileHarness(vos) {
     onOutsideClick: () => undefined,
     resetTransientOverlays: () => undefined,
     iosAbort: () => undefined,
+    ios: { close: async () => undefined },
+    ambiguousPendingSends: { clear() {} },
     TAG: "test",
   };
   const factory = new Function("deps", `
@@ -110,10 +112,13 @@ function compileHarness(vos) {
       inlineGuardAction, lastSentAt, lastSentRef, busy, entropyPool, keygenAsync,
       spareKeyPair, mcMode, mcPicked, mcAutoNote, singlePaneView, helpOpen,
       sasViewOpen, bindCapturing, rootResizeObserver, onOutsideClick,
-      resetTransientOverlays, iosAbort, TAG,
+      resetTransientOverlays, iosAbort, ios, ambiguousPendingSends, TAG,
       voiceDietCapMs, voiceBudgetBytes, voiceTierLines, VOICE_DIET_BITRATE_BPS,
       bearerOf, TELEPATHY_MAX_LINES,
     } = deps;
+    let pluginLifecycleGeneration = 1;
+    let pluginLifecycleActive = true;
+    let pluginDestroyPromise = null;
     let vosRecording = null;
     let vosPreview = null;
     let vosStartPending = null;

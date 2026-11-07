@@ -377,6 +377,7 @@ type IosAdapter = {
     decodeImage(bytes: Uint8Array): Promise<IosDecoded>;
     encodeImage(d: IosDecoded, maxDim: number, quality: number, format: number, gray?: boolean): Promise<Uint8Array>;
     createImageUrl(bytes: Uint8Array, format: number): string;
+    close?(): void;
 };
 
 // 7K-B1: dispatch doklejany tekstowo do transformowanego glue avif_enc.js
@@ -423,13 +424,20 @@ function createWebIosAdapter(): IosAdapter {
     // import.meta.url -> self.location.href). Lustro 1:1 www arkszept_ios.js.
     let avifWorker: Worker | null = null;
     let avifWorkerBootP: Promise<Worker> | null = null;
+    let avifWorkerUrl: string | null = null;
+    let avifClosed = false;
     let avifWorkerSeq = 0;
     const avifWorkerPending = new Map<string, { resolve: (v: any) => void; reject: (e: Error) => void }>();
     function avifWorkerFailAll(err: Error): void {
         for (const p of avifWorkerPending.values()) p.reject(err);
         avifWorkerPending.clear();
     }
+    function avifClosedError(): Error {
+        return new Error("Adapter obrazów jest zamknięty");
+    }
     function avifWorkerBoot(): Promise<Worker> {
+        if (avifClosed) return Promise.reject(avifClosedError());
+        if (avifWorkerBootP) return avifWorkerBootP;
         if (avifWorker) return Promise.resolve(avifWorker);
         if (!avifWorkerBootP) {
             avifWorkerBootP = (async () => {
@@ -437,16 +445,22 @@ function createWebIosAdapter(): IosAdapter {
                     throw new Error("worker/fetch niedostepne");
                 const glueUrl = new URL("./avif_enc.js", import.meta.url);
                 const glueTxt = await (await fetch(glueUrl)).text();
+                if (avifClosed) throw avifClosedError();
                 // ESM -> classic worker: strip default export, import.meta zakazany
                 const src = glueTxt
                     .split("export default Module;").join("")
                     .split("import.meta.url").join("self.location.href")
                     + "\n" + WORKER_DISPATCH;
-                const w = new Worker(URL.createObjectURL(
-                    new Blob([src], { type: "text/javascript" })));
+                avifWorkerUrl = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
+                const w = new Worker(avifWorkerUrl);
+                // Referencja jest potrzebna juz przed ready: close() w tym oknie
+                // musi zakonczyc worker, odebrac pending i uniemozliwic pozny boot.
+                avifWorker = w;
                 w.onmessage = (ev: MessageEvent) => {
+                    if (avifClosed) return;
                     const m = ev.data as { type: string; id?: string; buf?: ArrayBuffer; message?: string };
                     if (m.type === "ready") {
+                        avifWorker = w;
                         const p = avifWorkerPending.get("__init__");
                         if (p) { avifWorkerPending.delete("__init__"); p.resolve(w); }
                         return;
@@ -458,6 +472,7 @@ function createWebIosAdapter(): IosAdapter {
                     else p.reject(new Error(m.message || "worker error"));
                 };
                 w.onerror = (e: ErrorEvent) => {
+                    if (avifClosed) return;
                     avifWorkerBootP = null; // jedna szansa na reboot przy nast. enkodzie
                     avifWorkerFailAll(new Error("worker onerror: " + (e && e.message)));
                 };
@@ -474,6 +489,7 @@ function createWebIosAdapter(): IosAdapter {
         return avifWorkerBootP;
     }
     async function encodeAvif(pxU8: Uint8Array, w: number, h: number, opts: Record<string, unknown>): Promise<Uint8Array> {
+        if (avifClosed) throw avifClosedError();
         // proba workera (7K-B1); plan B = main-thread (dotychczasowy tor)
         try {
             const worker = await avifWorkerBoot();
@@ -483,7 +499,8 @@ function createWebIosAdapter(): IosAdapter {
                 avifWorkerPending.set(id, { resolve, reject });
                 worker.postMessage({ type: "encode", id, rgba: buf, w, h, opts }, [buf]);
             });
-        } catch {
+        } catch (err) {
+            if (avifClosed) throw avifClosedError();
             const M = await avif();
             const out = M.encode(pxU8, w, h, opts);
             if (!out) throw new Error("AVIF encode zwrocil null");
@@ -585,6 +602,19 @@ function createWebIosAdapter(): IosAdapter {
             const mime = format === IMAGE_FORMAT_AVIF ? "image/avif" : "image/webp";
             return URL.createObjectURL(new Blob([bytes.buffer as ArrayBuffer], { type: mime }));
         },
+        close() {
+            if (avifClosed) return;
+            avifClosed = true;
+            const worker = avifWorker;
+            avifWorker = null;
+            avifWorkerBootP = null;
+            if (worker) worker.terminate();
+            if (avifWorkerUrl) {
+                try { URL.revokeObjectURL(avifWorkerUrl); } catch { /* ignore */ }
+                avifWorkerUrl = null;
+            }
+            avifWorkerFailAll(avifClosedError());
+        },
     };
 }
 
@@ -597,6 +627,11 @@ const ios: IosAdapter =
 // ---------------------------------------------------------------------------
 
 let apiRef: PluginApi | null = null;
+// Kazde init tworzy nowa generacje. Stare kontinuacje nie staja sie ponownie
+// aktualne po destroy/reinit nawet wtedy, gdy aktywna jest ta sama postac.
+let pluginLifecycleGeneration = 0;
+let pluginLifecycleActive = false;
+let pluginDestroyPromise: Promise<void> | null = null;
 let popup: PopupHandle = null;
 let menuHandle: MenuHandle = null;
 let footerHandle: FooterButtonHandle | null = null;
@@ -629,6 +664,7 @@ type CharacterContextToken = NonNullable<ReturnType<typeof characterContext.capt
 type CharacterOperation = {
     context: CharacterContextToken;
     contact: Contact | null;
+    lifecycle: number;
 };
 // skladanie fragmentow - czysta maszyna stanu z wire.js; onComplete dopiety nizej
 // (deklaracje funkcji sa hoistowane, wywolanie i tak jest async)
@@ -850,14 +886,16 @@ function characterContextIsCurrent(context: CharacterContextToken | null): boole
 }
 
 function captureCharacterOperation(contact: Contact | null = null): CharacterOperation | null {
+    if (!pluginLifecycleActive) return null;
     const context = captureCharacterContext();
-    if (!context) return null;
+    if (!context || !characterContextIsCurrent(context)) return null;
     if (contact && (contacts.get(contact.name) !== contact || contact.characterGeneration !== context.generation)) return null;
-    return { context: context, contact: contact };
+    return { context: context, contact: contact, lifecycle: pluginLifecycleGeneration };
 }
 
 function characterOperationCurrent(operation: CharacterOperation | null): boolean {
-    if (!operation || !characterContextIsCurrent(operation.context)) return false;
+    if (!operation || !pluginLifecycleActive || operation.lifecycle !== pluginLifecycleGeneration ||
+        !characterContextIsCurrent(operation.context)) return false;
     return operation.contact === null ||
         (contacts.get(operation.contact.name) === operation.contact &&
             operation.contact.characterGeneration === operation.context.generation);
@@ -908,11 +946,11 @@ function loadTtlSec(contactName: string): number | null {
 }
 
 async function saveTtlSec(contactName: string, sec: number | null): Promise<boolean> {
-    const context = captureCharacterContext();
-    if (!context || !characterContextIsCurrent(context)) return false;
-    const key = ttlKey(contactName, context);
+    const operation = captureCharacterOperation();
+    if (!operation) return false;
+    const key = ttlKey(contactName, operation.context);
     const saved = sec === null ? await checkedStorage.remove(key) : await checkedStorage.set(key, String(sec));
-    return saved && characterContextIsCurrent(context);
+    return saved && characterOperationCurrent(operation);
 }
 
 // Odcisk epoki sesji w hex (straznik usuwania F10): wpisy z poprzedniego
@@ -1964,8 +2002,9 @@ function loadContacts(): void {
 }
 
 async function saveContacts(source: Map<string, Contact> = contacts): Promise<boolean> {
-    const context = captureCharacterContext();
-    if (!context || !characterContextIsCurrent(context)) return false;
+    const operation = captureCharacterOperation();
+    if (!operation) return false;
+    const context = operation.context;
     // W3a: bearer celowo pomijany (nosnik sesyjny, nie persistuje)
     for (const c of source.values()) {
         if (c.characterGeneration !== context.generation) return false;
@@ -1977,7 +2016,7 @@ async function saveContacts(source: Map<string, Contact> = contacts): Promise<bo
         voiceMuted: c.voiceMuted === true ? true : undefined,
     }));
     const saved = await checkedStorage.set(contactsKey(context), JSON.stringify(list));
-    return saved && characterContextIsCurrent(context);
+    return saved && characterOperationCurrent(operation);
 }
 
 function loadEnterSends(): boolean {
@@ -1993,7 +2032,10 @@ function loadEnterSends(): boolean {
 }
 
 async function saveEnterSends(v: boolean): Promise<boolean> {
-    return checkedStorage.set(LS_ENTER_SENDS_KEY, v ? "1" : "0");
+    const operation = captureCharacterOperation();
+    if (!operation) return false;
+    const saved = await checkedStorage.set(LS_ENTER_SENDS_KEY, v ? "1" : "0");
+    return saved && characterOperationCurrent(operation);
 }
 
 // U6b: bind nagrywania glosowki - wlasny key-capture w Ustawieniach
@@ -2017,8 +2059,12 @@ function loadVoiceBind(): VoiceBind | null {
 }
 
 async function saveVoiceBind(b: VoiceBind | null): Promise<boolean> {
-    if (b) return checkedStorage.set(LS_VOICE_BIND_KEY, JSON.stringify(b));
-    return checkedStorage.remove(LS_VOICE_BIND_KEY);
+    const operation = captureCharacterOperation();
+    if (!operation) return false;
+    const saved = b
+        ? await checkedStorage.set(LS_VOICE_BIND_KEY, JSON.stringify(b))
+        : await checkedStorage.remove(LS_VOICE_BIND_KEY);
+    return saved && characterOperationCurrent(operation);
 }
 
 function formatVoiceBind(b: VoiceBind | null): string {
@@ -2458,21 +2504,24 @@ function loadIosGray(): boolean {
 }
 
 async function saveIosGray(v: boolean): Promise<boolean> {
-    const context = captureCharacterContext();
-    if (!context || !characterContextIsCurrent(context)) return false;
-    const saved = await checkedStorage.set(charPrefix(context) + LS_IOS_GRAY_KEY, v ? "1" : "0");
-    return saved && characterContextIsCurrent(context);
+    const operation = captureCharacterOperation();
+    if (!operation) return false;
+    const saved = await checkedStorage.set(charPrefix(operation.context) + LS_IOS_GRAY_KEY, v ? "1" : "0");
+    return saved && characterOperationCurrent(operation);
 }
 
 async function saveVoicePtt(v: boolean): Promise<boolean> {
-    const context = captureCharacterContext();
-    if (!context || !characterContextIsCurrent(context)) return false;
-    const saved = await checkedStorage.set(charPrefix(context) + LS_VOICE_PTT_KEY, v ? "1" : "0");
-    return saved && characterContextIsCurrent(context);
+    const operation = captureCharacterOperation();
+    if (!operation) return false;
+    const saved = await checkedStorage.set(charPrefix(operation.context) + LS_VOICE_PTT_KEY, v ? "1" : "0");
+    return saved && characterOperationCurrent(operation);
 }
 
 async function saveVoiceAutoplay(v: boolean): Promise<boolean> {
-    return checkedStorage.set(LS_VOICE_AUTOPLAY_KEY, v ? "1" : "0");
+    const operation = captureCharacterOperation();
+    if (!operation) return false;
+    const saved = await checkedStorage.set(LS_VOICE_AUTOPLAY_KEY, v ? "1" : "0");
+    return saved && characterOperationCurrent(operation);
 }
 
 // indeks odwrotny dla telepatii zdalnej: dopelniacz z linii gry -> kontakty
@@ -4749,7 +4798,10 @@ function renderTtlView(c: Contact): void {
         b.setAttribute("aria-pressed", current === preset ? "true" : "false");
         b.addEventListener("click", () => {
             void (async () => {
+                const operation = captureCharacterOperation(c);
+                if (!operation) return;
                 const saved = await saveTtlSec(c.name, preset === 0 ? null : preset);
+                if (!characterOperationCurrent(operation)) return;
                 if (!saved) {
                     setStatus("Nie zapisano ustawienia znikających wiadomości — wybór pozostał bez zmian", "error");
                     return;
@@ -4779,6 +4831,8 @@ async function doPairClick(): Promise<void> {
     if (!apiRef) return;
     const c = activeContact();
     if (!c) return;
+    const operation = captureCharacterOperation(c);
+    if (!operation) return;
     // parowanie wylacznie szeptem (osoba na lokacji) - wymaga celownika,
     // nawet gdy kontakt ma ustawiony nosnik telepatia
     if (!gateForms(c, "szept", "parowanie")) return;
@@ -4809,6 +4863,7 @@ async function doPairClick(): Promise<void> {
         const sentRef: SendOperationRef = { contactName: c.name, ctrl: "pair-offer", controlOperationId: controlOperationId };
         lastSentRef = sentRef;
         const r = await sendFrameLines(c, frame, "AAA", "szept");
+        if (!characterOperationCurrent(operation)) return;
         // Rozpoznany blad tej operacji juz wykonal rollback i ustawil wynik.
         if (sentRef.failed) return;
         if (!r.ok) {
@@ -4827,7 +4882,7 @@ async function doPairClick(): Promise<void> {
         renderHistory();
         renderPairZone();
     } finally {
-        setBusy(false);
+        if (characterOperationCurrent(operation)) setBusy(false);
     }
 }
 
@@ -4847,6 +4902,8 @@ async function doAcceptClick(): Promise<void> {
     if (!apiRef) return;
     const c = activeContact();
     if (!c) return;
+    const operation = captureCharacterOperation(c);
+    if (!operation) return;
     // akceptacja parowania tez szeptem - symetrycznie z oferta
     if (!gateForms(c, "szept", "parowanie")) return;
     if (!hasSubtle()) {
@@ -4858,7 +4915,9 @@ async function doAcceptClick(): Promise<void> {
         let r: { ok: true; frame: Uint8Array } | { ok: false; reason: string };
         try {
             r = await c.machine.clickAccept();
+            if (!characterOperationCurrent(operation)) return;
         } catch (err) {
+            if (!characterOperationCurrent(operation)) return;
             console.error("arkszept keygen error:", err);
             setStatus(MSG_KEYGEN_FAIL, "error");
             return;
@@ -4874,6 +4933,7 @@ async function doAcceptClick(): Promise<void> {
         const sentRef: SendOperationRef = { contactName: c.name, ctrl: "pair-accept", controlOperationId: controlOperationId };
         lastSentRef = sentRef;
         const sent = await sendFrameLines(c, r.frame, "AAA", "szept");
+        if (!characterOperationCurrent(operation)) return;
         if (sentRef.failed) return;
         if (!sent.ok) {
             controlEcho.discard(ctlKey("AAA"), controlOperationId);
@@ -4891,7 +4951,7 @@ async function doAcceptClick(): Promise<void> {
         renderHistory();
         renderPairZone();
     } finally {
-        setBusy(false);
+        if (characterOperationCurrent(operation)) setBusy(false);
     }
 }
 
@@ -4901,6 +4961,8 @@ async function doRejectClick(): Promise<void> {
     if (!apiRef) return;
     const c = activeContact();
     if (!c) return;
+    const operation = captureCharacterOperation(c);
+    if (!operation) return;
     if (!gateForms(c, "szept", "odrzucenie oferty")) return;
     const m = c.machine;
     if (!m.incoming) return; // oferta zniknela (reset/zaakceptowana) — cicho
@@ -4921,6 +4983,7 @@ async function doRejectClick(): Promise<void> {
         const sentRef: SendOperationRef = { contactName: c.name, ctrl: "pair-reject", controlOperationId: controlOperationId };
         lastSentRef = sentRef;
         const sent = await sendFrameLines(c, frame, "AAA", "szept");
+        if (!characterOperationCurrent(operation)) return;
         // Rozpoznany blad juz ustawil wynik tej operacji.
         if (sentRef.failed) return;
         if (!sent.ok) {
@@ -4938,7 +5001,7 @@ async function doRejectClick(): Promise<void> {
         setStatus("Odrzucono ofertę parowania od " + c.name, "info");
         renderHistory();
     } finally {
-        setBusy(false);
+        if (characterOperationCurrent(operation)) setBusy(false);
     }
 }
 
@@ -4946,12 +5009,15 @@ async function doUnpairClick(): Promise<void> {
     if (!apiRef) return;
     const c = activeContact();
     if (!c) return;
+    const operation = captureCharacterOperation(c);
+    if (!operation) return;
     if (!gateForms(c, bearerOf(c), "usunięcie parowania")) return;
     setBusy(true);
     try {
         // Seal i persist poprzedzaja transport. Klucze zostaja aktywne przy
         // kazdym bledzie; kasuje je dopiero swiadomie wyslana operacja.
         const prepared = await c.machine.clickUnpair();
+        if (!characterOperationCurrent(operation)) return;
         if (!prepared.ok) {
             setStatus("Nie wysłano: " + humanizeSealReason(prepared.reason), "error");
             renderPairZone();
@@ -4964,6 +5030,7 @@ async function doUnpairClick(): Promise<void> {
         const sentRef: SendOperationRef = { contactName: c.name, ctrl: "unpair", msgId: msgId, controlOperationId: controlOperationId };
         lastSentRef = sentRef;
         const r = await sendFrameLines(c, frame, msgId);
+        if (!characterOperationCurrent(operation)) return;
         if (sentRef.failed) return;
         if (!r.ok) {
             controlEcho.discard(ctlKey(msgId), controlOperationId);
@@ -4992,7 +5059,7 @@ async function doUnpairClick(): Promise<void> {
         sasViewOpen = false;
         renderPairZone();
     } finally {
-        setBusy(false);
+        if (characterOperationCurrent(operation)) setBusy(false);
     }
 }
 
@@ -5021,6 +5088,8 @@ async function doResetNotifyClick(): Promise<void> {
     if (!apiRef) return;
     const c = activeContact();
     if (!c) return;
+    const operation = captureCharacterOperation(c);
+    if (!operation) return;
     if (!gateForms(c, bearerOf(c), "naprawa szyfrowania")) return;
     setBusy(true);
     try {
@@ -5036,6 +5105,7 @@ async function doResetNotifyClick(): Promise<void> {
         const sentRef: SendOperationRef = { contactName: c.name, ctrl: "reset", controlOperationId: controlOperationId };
         lastSentRef = sentRef;
         const r = await sendFrameLines(c, frame, "AAA");
+        if (!characterOperationCurrent(operation)) return;
         if (sentRef.failed) return;
         if (!r.ok) {
             controlEcho.discard(ctlKey("AAA"), controlOperationId);
@@ -5054,7 +5124,7 @@ async function doResetNotifyClick(): Promise<void> {
         sasViewOpen = false;
         renderPairZone();
     } finally {
-        setBusy(false);
+        if (characterOperationCurrent(operation)) setBusy(false);
     }
 }
 
@@ -6314,11 +6384,14 @@ async function runWipe(): Promise<void> {
     if (!apiRef || activeContactName === null) return;
     const c = contacts.get(activeContactName);
     if (!c || !c.machine.session.active) return;
+    const operation = captureCharacterOperation(c);
+    if (!operation) return;
     if (!gateForms(c, bearerOf(c), "wyczyszczenie rozmowy")) return;
     setStatus("Wysyłanie żądania wyczyszczenia do rozmówcy…", "info");
 
     try {
         const sealed = await c.machine.session.seal(buildWipeHistoryInner());
+        if (!characterOperationCurrent(operation)) return;
         if (!sealed.ok) {
             setStatus(sealErrorMessage(sealed.reason), "error");
             return;
@@ -6329,6 +6402,7 @@ async function runWipe(): Promise<void> {
         const sentRef: SendOperationRef = { contactName: c.name, ctrl: "wipe", msgId: msgId, controlOperationId: controlOperationId };
         lastSentRef = sentRef;
         const r = await sendFrameLines(c, sealed.frame, msgId);
+        if (!characterOperationCurrent(operation)) return;
         if (sentRef.failed) return;
         if (!r.ok) {
             controlEcho.discard(ctlKey(msgId), controlOperationId);
@@ -6350,6 +6424,7 @@ async function runWipe(): Promise<void> {
         commitWipeLocal(c);
         setStatus("Wysłano żądanie wyczyszczenia do rozmówcy", "success");
     } catch (err) {
+        if (!characterOperationCurrent(operation)) return;
         console.error("arkszept wipe error:", err);
         setStatus("Błąd wysyłki żądania", "error");
     }
@@ -6375,11 +6450,13 @@ function removeEntry(c: Contact, e: HistoryEntry): void {
 const deletingEntries = new Set<HistoryEntry>();
 async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
     if (!apiRef || e.counter === undefined || !c.machine.session.active) return;
-    if (deletingEntries.has(e)) return;
+    const operation = captureCharacterOperation(c);
+    if (!operation || deletingEntries.has(e)) return;
     if (!gateForms(c, bearerOf(c), "usunięcie wiadomości")) return;
     deletingEntries.add(e);
     try {
         const sealed = await c.machine.session.seal(buildDeleteInner([e.counter]));
+        if (!characterOperationCurrent(operation)) return;
         if (!sealed.ok) {
             setStatus(sealErrorMessage(sealed.reason), "error");
             return;
@@ -6395,6 +6472,7 @@ async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
         };
         lastSentRef = sentRef;
         const r = await sendFrameLines(c, sealed.frame, msgId);
+        if (!characterOperationCurrent(operation)) return;
         if (sentRef.failed) return;
         if (!r.ok) {
             controlEcho.discard(ctlKey(msgId), controlOperationId);
@@ -6404,6 +6482,7 @@ async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
         removeEntry(c, e);
         setStatus("Wysłano żądanie usunięcia do " + c.name, "success");
     } catch (err) {
+        if (!characterOperationCurrent(operation)) return;
         console.error("arkszept delete error:", err);
         setStatus("Błąd wysyłki żądania", "error");
     } finally {
@@ -6423,9 +6502,12 @@ async function mcDeleteLeg(host: Contact, entry: HistoryEntry, leg: McLeg, annou
     if (!apiRef || leg.counter === undefined || leg.deleted) return false;
     const rc = contacts.get(leg.name);
     if (!rc || !rc.machine.session.active) return false;
+    const operation = captureCharacterOperation(rc);
+    if (!operation) return false;
     if (!gateForms(rc, bearerOf(rc), "usunięcie wiadomości")) return false;
     try {
         const sealed = await rc.machine.session.seal(buildDeleteInner([leg.counter]));
+        if (!characterOperationCurrent(operation)) return false;
         if (!sealed.ok) {
             setStatus(sealErrorMessage(sealed.reason), "error");
             return false;
@@ -6442,6 +6524,7 @@ async function mcDeleteLeg(host: Contact, entry: HistoryEntry, leg: McLeg, annou
         };
         lastSentRef = sentRef;
         const r = await sendFrameLines(rc, sealed.frame, msgId);
+        if (!characterOperationCurrent(operation)) return false;
         if (sentRef.failed) return false;
         if (!r.ok) {
             controlEcho.discard(ctlKey(msgId), controlOperationId);
@@ -6452,6 +6535,7 @@ async function mcDeleteLeg(host: Contact, entry: HistoryEntry, leg: McLeg, annou
         if (completed || announce) setStatus("Wysłano żądanie usunięcia do " + rc.name, "success");
         return true;
     } catch (err) {
+        if (!characterOperationCurrent(operation)) return false;
         console.error("arkszept mc delete error:", err);
         setStatus("Błąd wysyłki żądania", "error");
         return false;
@@ -7053,6 +7137,7 @@ let vosPreview: {
 // kolejka odtwarzania sekwencyjna, cap 4 (anty-spam, pkt. 16.7 pkt 4)
 const vosQueue: { c: Contact; e: HistoryEntry }[] = [];
 let vosPlaying = false;
+let vosPlaybackGeneration = 0;
 const VOS_QUEUE_CAP = 4;
 
 function voiceLabelText(durationMs: number, caption: string): string {
@@ -7768,16 +7853,20 @@ function renderVosPreview(): void {
 // U4b: odtwarzanie glosowek (pkt. 16.7)
 // ---------------------------------------------------------------------------
 
-async function vosPlayEntry(e: HistoryEntry): Promise<void> {
-    if (!e.voice) return;
+async function vosPlayEntry(c: Contact, e: HistoryEntry, generation: number): Promise<void> {
+    if (!e.voice || generation !== vosPlaybackGeneration) return;
+    const operation = captureCharacterOperation(c);
+    if (!operation) return;
     try {
         if (e.voice.codecId === 6) {
             await playDietBits(e.voice.bitstream);
         } else {
             const pcm = await vos.decodeCodec2(e.voice.bitstream, e.voice.codecId);
+            if (!characterOperationCurrent(operation) || generation !== vosPlaybackGeneration) return;
             await vos.playPcm(pcm, 8000);
         }
     } catch (err) {
+        if (!characterOperationCurrent(operation) || generation !== vosPlaybackGeneration) return;
         console.error("arkszept vos play error:", err);
         setStatus("Błąd odtwarzania wiadomości głosowej", "error");
     }
@@ -7785,12 +7874,15 @@ async function vosPlayEntry(e: HistoryEntry): Promise<void> {
 
 async function vosPump(): Promise<void> {
     if (vosPlaying) return;
+    const generation = vosPlaybackGeneration;
     const next = vosQueue.shift();
     if (!next) return;
     vosPlaying = true;
     try {
-        await vosPlayEntry(next.e);
+        await vosPlayEntry(next.c, next.e, generation);
     } finally {
+        // Stary finally nie moze zdjac busy ani uruchomic elementow nowej kolejki.
+        if (generation !== vosPlaybackGeneration) return;
         vosPlaying = false;
         // fala 4.0.21: zdejmij busy ze wszystkich replay (wpis odegrany)
         if (ui) {
@@ -7800,7 +7892,7 @@ async function vosPump(): Promise<void> {
             });
         }
     }
-    void vosPump();
+    if (generation === vosPlaybackGeneration) void vosPump();
 }
 
 // autoplay: toggle w ustawieniach (domyslnie ON) + wyciszenie per kontakt;
@@ -8684,8 +8776,10 @@ function resetCharacterRuntime(): void {
     }
     vosAbort();
     iosAbort();
+    vosPlaybackGeneration += 1;
     vosQueue.length = 0;
     vosPlaying = false;
+    deletingEntries.clear();
     resetTransientOverlays();
     for (const c of contacts.values()) {
         for (const e of c.history) revokeImageUrl(e);
@@ -8848,6 +8942,8 @@ function rollbackReactionLocal(
 
 async function sendReactionQueued(c: Contact, e: HistoryEntry, emoji: number): Promise<void> {
     if (!c.history.includes(e) || e.counter === undefined) return;
+    const operation = captureCharacterOperation(c);
+    if (!operation) return;
     const previousOwn = (e.reactions || []).find((r) => r.from === "ja") || null;
     toggleReactionLocal(e, emoji, "ja");
     const version = e.reactionVersion;
@@ -8861,7 +8957,9 @@ async function sendReactionQueued(c: Contact, e: HistoryEntry, emoji: number): P
     let sealed: { ok: true; frame: Uint8Array } | { ok: false; reason: string };
     try {
         sealed = await c.machine.session.seal(buildReactionInner(emoji, e.counter));
+        if (!characterOperationCurrent(operation)) return;
     } catch (err) {
+        if (!characterOperationCurrent(operation)) return;
         rollback();
         console.error("arkszept reaction seal error:", err);
         setStatus("Błąd szyfrowania", "error");
@@ -8878,6 +8976,7 @@ async function sendReactionQueued(c: Contact, e: HistoryEntry, emoji: number): P
     const sentRef: SendOperationRef = { contactName: c.name, ctrl: "react", msgId: msgId, controlOperationId: controlOperationId };
     lastSentRef = sentRef;
     const r = await sendFrameLines(c, sealed.frame, msgId);
+    if (!characterOperationCurrent(operation)) return;
     if (sentRef.failed) {
         rollback();
         return;
@@ -9608,7 +9707,16 @@ function togglePopup(): void {
 }
 
 export async function init(api: PluginApi): Promise<PluginInfo> {
+    if (pluginLifecycleActive || pluginDestroyPromise) await destroy();
+    const lifecycle = ++pluginLifecycleGeneration;
+    pluginLifecycleActive = true;
     apiRef = api;
+    const info: PluginInfo = {
+        name: "ArkSzept",
+        version: PLUGIN_VERSION,
+        author: "Isithunzi000",
+        description: "Prywatne, szyfrowane szepty między graczami (alias /arkszept)",
+    };
     enterSends = loadEnterSends();
 
     if (!syncCharacterContext()) {
@@ -9623,7 +9731,10 @@ export async function init(api: PluginApi): Promise<PluginInfo> {
     const registeredPopup = (await api.ui.registerPersistentPopup({
         id: POPUP_ID,
         title: "ArkSzept",
-        createContent: async () => buildContent(),
+        createContent: async () => {
+            if (!pluginLifecycleActive || lifecycle !== pluginLifecycleGeneration) return "";
+            return buildContent();
+        },
         // v4.0.18: startowy rozmiar okna — po wejsciu w ustawienia wszystko
         // widac bez scrolla (dawny domysl klienta 640x288 ucinal sekcje
         // bindu). Kapy 85vw/85vh: okno zawsze miesci sie w viewportcie;
@@ -9631,6 +9742,12 @@ export async function init(api: PluginApi): Promise<PluginInfo> {
         initialWidth: "min(1000px, 85vw)",
         initialHeight: "min(650px, 85vh)",
     })) as PopupHandle;
+    if (!pluginLifecycleActive || lifecycle !== pluginLifecycleGeneration) {
+        if (registeredPopup) {
+            try { if (registeredPopup.isOpen) registeredPopup.close(); } catch { /* ignore */ }
+        }
+        return info;
+    }
     if (!registeredPopup) throw new Error("Nie udało się zarejestrować okna ArkSzept.");
     popup = registeredPopup;
 
@@ -9643,7 +9760,8 @@ export async function init(api: PluginApi): Promise<PluginInfo> {
     // tylko przy faktycznie otwartym oknie — inaczej pierwszy klik
     // w stopke wlasnym pointerdownem zjadalby sam siebie.
     registeredPopup.onClose(() => {
-        if (!selfCloseInProgress && popup && popup.isOpen) lastClientCloseAt = Date.now();
+        if (lifecycle === pluginLifecycleGeneration && pluginLifecycleActive &&
+            !selfCloseInProgress && popup && popup.isOpen) lastClientCloseAt = Date.now();
     });
 
     menuHandle = api.ui.addPopupMenuEntry("ArkSzept", () => {
@@ -9726,15 +9844,18 @@ export async function init(api: PluginApi): Promise<PluginInfo> {
     // inaczej kazdy restart pluginu dokleja kolejny sweep
     sweepTimerId = window.setInterval(sweepExpired, 1000);
 
-    return {
-        name: "ArkSzept",
-        version: PLUGIN_VERSION,
-        author: "Isithunzi000",
-        description: "Prywatne, szyfrowane szepty między graczami (alias /arkszept)",
-    };
+    return info;
 }
 
 export async function destroy(): Promise<void> {
+    if (pluginDestroyPromise) {
+        await pluginDestroyPromise;
+        return;
+    }
+    if (!pluginLifecycleActive && pluginLifecycleGeneration > 0) return;
+    pluginLifecycleActive = false;
+    const lifecycle = ++pluginLifecycleGeneration;
+    pluginDestroyPromise = (async () => {
     if (aliasId && apiRef) {
         try {
             apiRef.aliases.remove(aliasId);
@@ -9855,6 +9976,7 @@ export async function destroy(): Promise<void> {
     vosAbort();
     iosAbort();
     try { await vos.close?.(); } catch { /* ignore */ }
+    try { await ios.close?.(); } catch { /* ignore */ }
     for (const c of contacts.values()) {
         for (const e of c.history) revokeImageUrl(e);
     }
@@ -9886,4 +10008,10 @@ export async function destroy(): Promise<void> {
     mcMode = "current";
     mcPicked = new Set<string>();
     mcAutoNote = null;
+    })();
+    try {
+        await pluginDestroyPromise;
+    } finally {
+        if (pluginLifecycleGeneration === lifecycle) pluginDestroyPromise = null;
+    }
 }

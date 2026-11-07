@@ -167,6 +167,10 @@ test("UI1 destroy resetuje caly stan transient i widokow", async () => {
     const onWindowBlur = () => undefined;
     const revokeImageUrl = () => undefined;
     const vos = { close: async () => undefined };
+    const ios = { close: async () => undefined };
+    let pluginLifecycleGeneration = 1;
+    let pluginLifecycleActive = true;
+    let pluginDestroyPromise = null;
     const vosAbort = () => { vosPreview = null; vosRecording = null; };
     const iosAbort = () => { iosPreview = null; iosPreviewUrl = null; };
     const resetTransientOverlays = () => {

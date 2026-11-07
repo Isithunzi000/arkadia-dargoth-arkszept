@@ -81,6 +81,7 @@ function loadUnpairUi(contact, sendResult, commands) {
             apiRef, activeContact, gateForms, bearerOf, setBusy, msgIdOfMsgFrame,
             registerControlEcho, sendFrameLines, controlEcho, ctlKey, setStatus,
             humanizeSealReason, renderPairZone, appendHistory,
+            captureCharacterOperation, characterOperationCurrent,
         } = deps;
         let lastSentAt = -1e15;
         let lastSentRef = null;
@@ -90,6 +91,8 @@ function loadUnpairUi(contact, sendResult, commands) {
     `);
     const run = factory({
         apiRef: {},
+        captureCharacterOperation: () => ({}),
+        characterOperationCurrent: (operation) => !!operation,
         activeContact: () => contact,
         gateForms: () => true,
         bearerOf: () => "szept",
