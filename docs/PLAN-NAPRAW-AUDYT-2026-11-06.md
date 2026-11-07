@@ -301,6 +301,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** PCM dokładnie na granicy, jedna próbka ponad, znacznie za długi materiał i różne sampleRate. Test sprawdza długość bufora, duration i brak wysyłki nadmiarowych danych.
 - **Zakończenie:** jednostkowe testy capu i końcowe testy mikrofonu przechodzą; encoder dostaje wyłącznie przycięty PCM.
 - **Zależności:** E, przed capami kodeków 5.4. K0.
+- **Wykonano 2026-11-08:** po trimie mikrofon przechodzi przez wspólny `cutVoiceCap` z jawnym limitem nagrania. Podgląd otrzymuje przycięty mono `Int16Array`, a `durationMs` jest wyliczane z rzeczywistej liczby próbek i próbkowania. Początkowy RED: 3 awarie nadmiarowego bufora i 1 poprawna granica. Końcowy wynik testów capu: 4/4; powiązane testy cyklu nagrania, toru pliku i wysyłki: 28/28.
 
 #### 5.4. Pusty bitstream krótkiego dźwięku
 

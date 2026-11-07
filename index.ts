@@ -7314,10 +7314,14 @@ async function finishVosRecording(): Promise<void> {
             updateControlsEnabled();
             return;
         }
+        // Limit dotyczy danych, nie tylko etykiety czasu. Po trimie PCM jest
+        // mono Int16; wspolny cap przytnie go przed kazdym kodekiem.
+        const capped = cutVoiceCap(trimmed.pcm, res.sampleRate, "solo", recCapMs);
+        const cappedDurationMs = Math.floor(capped.pcm.length * 1000 / res.sampleRate);
         vosPreview = {
-            pcm: trimmed.pcm,
+            pcm: capped.pcm,
             sampleRate: res.sampleRate, // nagrywanie zawsze 8000 (adapter)
-            durationMs: Math.min(trimmed.durationMs, recCapMs),
+            durationMs: cappedDurationMs,
             diet: dietFromWebm(res.webm),
             caption: "",
             revision: 0,

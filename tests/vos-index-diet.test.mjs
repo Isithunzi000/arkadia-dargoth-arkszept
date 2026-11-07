@@ -52,7 +52,7 @@ const FILE_SNIPPET = functionSource("vosProcessAudioFile", "renderVosPreview")
     .replace("let decoded: { pcm: Int16Array; sampleRate: number };", "let decoded;")
     .replace("let webm: Uint8Array | null = null;", "let webm = null;");
 
-const REAL_PLAN = { voiceDietCapMs, voiceBudgetBytes, voiceTierLines, VOICE_DIET_BITRATE_BPS };
+const REAL_PLAN = { voiceDietCapMs, cutVoiceCap, voiceBudgetBytes, voiceTierLines, VOICE_DIET_BITRATE_BPS };
 
 function compileStart(targets, vos) {
     const statuses = [];
@@ -92,7 +92,7 @@ function compileStart(targets, vos) {
     };
     const factory = new Function("deps", `
     const {
-      voiceDietCapMs, voiceBudgetBytes, voiceTierLines, VOICE_DIET_BITRATE_BPS,
+      voiceDietCapMs, cutVoiceCap, voiceBudgetBytes, voiceTierLines, VOICE_DIET_BITRATE_BPS,
       bearerOf, TELEPATHY_MAX_LINES,
       vos, statuses, apiRef, ui, activeContact, setStatus, window, mcVoiceTargets,
       VOICE_HARD_STOP_MS, VOICE_HARD_STOP_SOLO_MS, loadVoicePtt,
@@ -151,11 +151,11 @@ function compileFile(targets, vos) {
     };
     const factory = new Function("deps", `
     const {
-      voiceDietCapMs, voiceBudgetBytes, voiceTierLines, VOICE_DIET_BITRATE_BPS,
+      voiceDietCapMs, cutVoiceCap, voiceBudgetBytes, voiceTierLines, VOICE_DIET_BITRATE_BPS,
       bearerOf, TELEPATHY_MAX_LINES,
       vos, statuses, apiRef, ui, activeContact, setStatus, mcVoiceTargets,
       VOICE_HARD_STOP_MS, VOICE_HARD_STOP_SOLO_MS,
-      trimSilence, cutVoiceCap, dietFromWebm,
+      trimSilence, dietFromWebm,
       renderPicker, renderHistory, iosAbort, paintYield,
       captureCharacterOperation, characterOperationCurrent,
     } = deps;

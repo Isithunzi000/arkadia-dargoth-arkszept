@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { VOICE_DIET_BITRATE_BPS, voiceDietCapMs, voiceTierLines } from "../vos.js";
+import { VOICE_DIET_BITRATE_BPS, cutVoiceCap, voiceDietCapMs, voiceTierLines } from "../vos.js";
 import { voiceBudgetBytes } from "../wire.js";
 
 const source = readFileSync(new URL("../index.ts", import.meta.url), "utf8");
@@ -23,7 +23,7 @@ function functionSource(name, nextName) {
   return source.slice(actual, Math.min(...candidates));
 }
 
-function compileUi(vos) {
+function compileUi(vos, trim = null) {
   const snippet = [
     functionSource("onVoiceBindKeyup", "voiceBindPolicyError"),
     functionSource("onWindowBlur", "imageUrlFor"),
@@ -63,9 +63,10 @@ function compileUi(vos) {
     loadVoicePtt: () => true,
     loadVoiceBind: () => ({ code: "KeyV", ctrl: false, alt: false, shift: false }),
     isWindowOpen: () => true,
-    trimSilence: (pcm) => ({ pcm, durationMs: 1000 }),
+    trimSilence: trim || ((pcm) => ({ pcm, durationMs: 1000 })),
     dietFromWebm: () => null,
     voiceDietCapMs,
+    cutVoiceCap,
     voiceBudgetBytes,
     voiceTierLines,
     VOICE_DIET_BITRATE_BPS,
@@ -78,7 +79,7 @@ function compileUi(vos) {
       EMOJI_ALL, vos, statuses, apiRef, ui, activeContact, setStatus, window, mcVoiceTargets,
       VOICE_HARD_STOP_MS, VOICE_HARD_STOP_SOLO_MS, loadVoicePtt,
       loadVoiceBind, isWindowOpen, trimSilence, dietFromWebm,
-      voiceDietCapMs, voiceBudgetBytes, voiceTierLines, VOICE_DIET_BITRATE_BPS,
+      voiceDietCapMs, cutVoiceCap, voiceBudgetBytes, voiceTierLines, VOICE_DIET_BITRATE_BPS,
       bearerOf, TELEPATHY_MAX_LINES,
     } = deps;
     let vosRecording = null;
@@ -100,6 +101,7 @@ function compileUi(vos) {
     return {
       onVoiceBindKeyup, onWindowBlur, startVosRecording, finishVosRecording, vosAbort, statuses,
       openViews: () => { ttlMenuOpen = true; settingsOpen = true; sasViewOpen = true; helpOpen = true; },
+      setRecording: (value) => { vosRecording = value; },
       state: () => ({
         vosRecording, vosPreview, vosStartPending, vosStopPending, vosGeneration,
         ttlMenuOpen, settingsOpen, sasViewOpen, helpOpen,
@@ -270,4 +272,42 @@ test("UI audio: start zamyka TTL, ustawienia, SAS i pomoc", async () => {
   assert.equal(state.sasViewOpen, false);
   assert.equal(state.helpOpen, false);
   h.vosAbort();
+});
+
+
+async function microphoneCapCase(length, sampleRate, capMs) {
+  const pcm = new Int16Array(length);
+  for (let i = 0; i < length; i += 1) pcm[i] = (i % 2000) - 1000;
+  const h = compileUi(
+    { stop: async () => ({ pcm, sampleRate, webm: null }) },
+    (input, rate) => ({ pcm: input, durationMs: Math.floor(input.length * 1000 / rate) }),
+  );
+  h.setRecording({ tickTimer: 1, stopTimer: 2, startedAt: 0, mode: "solo", capMs });
+  await h.finishVosRecording();
+  return h.state().vosPreview;
+}
+
+test("UI audio: PCM dokladnie na granicy capu zachowuje wszystkie probki i czas", async () => {
+  const preview = await microphoneCapCase(8000, 8000, 1000);
+  assert.ok(preview.pcm instanceof Int16Array);
+  assert.equal(preview.pcm.length, 8000);
+  assert.equal(preview.durationMs, 1000);
+});
+
+test("UI audio: jedna probka ponad cap jest rzeczywiscie usuwana z PCM", async () => {
+  const preview = await microphoneCapCase(8001, 8000, 1000);
+  assert.equal(preview.pcm.length, 8000);
+  assert.equal(preview.durationMs, 1000);
+});
+
+test("UI audio: dlugi material jest ciety do capu, nie tylko do deklarowanego czasu", async () => {
+  const preview = await microphoneCapCase(32000, 8000, 1000);
+  assert.equal(preview.pcm.length, 8000);
+  assert.equal(preview.durationMs, 1000);
+});
+
+test("UI audio: cap przy 16 kHz uzywa liczby probek i wylicza czas po cieciu", async () => {
+  const preview = await microphoneCapCase(24001, 16000, 1500);
+  assert.equal(preview.pcm.length, 24000);
+  assert.equal(preview.durationMs, 1500);
 });
