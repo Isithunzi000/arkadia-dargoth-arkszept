@@ -7124,16 +7124,21 @@ async function playDietBits(diet: Uint8Array): Promise<void> {
     await vos.playWebm(muxOpusWebM(d.packets));
 }
 
-let vosPreview: {
+type VosPreview = {
     pcm: Int16Array;
     sampleRate: number; // fala 4.0.19: nagrywanie 8000; plik = oryginalna
     durationMs: number;
     diet: Uint8Array | null; // W6: kandydat codec_id 6 (null = brak/awaria)
     caption: string;
+    revision: number; // kazda edycja podpisu uniewaznia oczekujaca wysylke
     sourceName?: string; // U4c: "z pliku: <nazwa>" (nagrywanie = brak)
     cut?: boolean; // U4c: plik przyciety twardo do capa trybu
     cutToMs?: number; // v1.8: wartosc capa (tier diety / 10 s multi) do notki
-} | null = null;
+};
+let vosPreview: VosPreview | null = null;
+// Blokada dotyczy konkretnego podgladu: nowszy plik moze rozpoczac wlasna
+// operacje, natomiast drugi klik tego samego podgladu nie duplikuje wysylki.
+let vosSendPending: VosPreview | null = null;
 // kolejka odtwarzania sekwencyjna, cap 4 (anty-spam, pkt. 16.7 pkt 4)
 const vosQueue: { c: Contact; e: HistoryEntry }[] = [];
 let vosPlaying = false;
@@ -7315,6 +7320,7 @@ async function finishVosRecording(): Promise<void> {
             durationMs: Math.min(trimmed.durationMs, recCapMs),
             diet: dietFromWebm(res.webm),
             caption: "",
+            revision: 0,
         };
         settingsOpen = false;
         helpOpen = false;
@@ -7345,12 +7351,14 @@ function renderVosRecIndicator(): void {
 
 // warianty kodeka dla biezacego podgladu (caption wchodzi do budzetu,
 // wiec przeliczane przy kazdej edycji)
-function vosPreviewPlan(): ReturnType<typeof planMulticastVariants> & { targets: Contact[]; lines: number } {
-    const c = activeContact();
+function vosPreviewPlan(
+    preview: VosPreview | null = vosPreview,
+    c: Contact | null = activeContact()
+): ReturnType<typeof planMulticastVariants> & { targets: Contact[]; lines: number } {
     const { targets, skipped } = c
         ? mcVoiceTargets(c)
         : { targets: [] as Contact[], skipped: [] as { name: string; reason: string }[] };
-    const capLen = new TextEncoder().encode(vosPreview ? vosPreview.caption : "").length;
+    const capLen = new TextEncoder().encode(preview ? preview.caption : "").length;
     // v1.8: budzet = tier z liczby odbiorcow (1->6, 2->3, 3->2, >=4->1 linii);
     // VoS po telepatii capuje do 2 linii (pkt 19) — noga tele jest zawsze
     // solo, wiec plan-wide wystarczy min(tier, 2) dla solo tele
@@ -7359,9 +7367,9 @@ function vosPreviewPlan(): ReturnType<typeof planMulticastVariants> & { targets:
     const budgetLines =
         n === 0 ? 1 : soloTele ? Math.min(voiceTierLines(n), TELEPATHY_MAX_LINES) : voiceTierLines(n);
     const plan = planMulticastVariants({
-        durationMs: vosPreview ? vosPreview.durationMs : 0,
+        durationMs: preview ? preview.durationMs : 0,
         captionLen: capLen,
-        dietBytes: vosPreview && vosPreview.diet ? vosPreview.diet.length : null,
+        dietBytes: preview && preview.diet ? preview.diet.length : null,
         recipients: targets.map((t) => ({ name: t.name, caps: t.machine.peerCaps })),
         budgetBytes: voiceBudgetBytes(budgetLines),
     });
@@ -7378,8 +7386,8 @@ function voiceLinesWord(lines: number): string {
 // fala 4.0.19: tor plikowy trzyma PCM w oryginalnej probkowaniu (pelne
 // pasmo dla Opusa); sciezka Codec2 dostaje tu dopiero resample 8 k z FIR
 // antyaliasingu. Nagrywanie z mikrofonu: probkowanie juz 8000 -> passthrough.
-function vosPreviewPcm8k(): Int16Array {
-    const p = vosPreview;
+function vosPreviewPcm8k(preview: VosPreview | null = vosPreview): Int16Array {
+    const p = preview;
     if (!p) return new Int16Array(0);
     if (p.sampleRate === 8000) return p.pcm;
     const f32 = new Float32Array(p.pcm.length);
@@ -7407,19 +7415,46 @@ async function vosPreviewPlay(codecId: number): Promise<void> {
 
 async function sendVosPreview(): Promise<void> {
     if (!apiRef || !ui || !vosPreview) return;
+    const sourcePreview = vosPreview;
+    if (vosSendPending === sourcePreview) return;
+    vosSendPending = sourcePreview;
+    try {
     const host = activeContact();
     if (!host) return;
     const operation = captureCharacterOperation(host);
     if (!operation) return;
-    const plan = vosPreviewPlan();
+    // Klikniecie zamraza tresc, wersje podpisu, odbiorcow, nosniki i sesje.
+    // Zadna pozniejsza zmiana nie moze podmienic danych starej akcji.
+    const snapshot = {
+        source: sourcePreview,
+        revision: sourcePreview.revision,
+        preview: {
+            ...sourcePreview,
+            pcm: new Int16Array(sourcePreview.pcm),
+            diet: sourcePreview.diet ? new Uint8Array(sourcePreview.diet) : null,
+        },
+    };
+    const plan = vosPreviewPlan(snapshot.preview, host);
+    const recipients = new Map<string, { contact: Contact; session: Contact["machine"]["session"]; bearer: Bearer }>();
+    for (const target of plan.targets) {
+        recipients.set(target.name, { contact: target, session: target.machine.session, bearer: bearerOf(target) });
+    }
+    const snapshotCurrent = (): boolean => {
+        if (!characterOperationCurrent(operation) || vosPreview !== snapshot.source ||
+            snapshot.source.revision !== snapshot.revision) return false;
+        for (const [name, recipient] of recipients) {
+            if (contacts.get(name) !== recipient.contact || recipient.contact.machine.session !== recipient.session) return false;
+        }
+        return true;
+    };
     if (plan.targets.length === 0) {
         // multicast tekstowy uzywa tego samego stringa (rt multicast.spec 06)
         setStatus("Zaznacz co najmniej jednego odbiorcę wiadomości głosowej", "error");
         return;
     }
-    const capBytes = new TextEncoder().encode(vosPreview.caption);
-    const caption = vosPreview.caption;
-    const durationMs = vosPreview.durationMs;
+    const capBytes = new TextEncoder().encode(snapshot.preview.caption);
+    const caption = snapshot.preview.caption;
+    const durationMs = snapshot.preview.durationMs;
     // V5 (spec 16.3, v1.8): cap czasu multicastu — deterministyczna odmowa
     // PRZED jakakolwiek ramka; cooldown V6 NIE startuje (nie bylo wysylki)
     if (plan.targets.length >= 2 && durationMs > VOICE_HARD_STOP_MS) {
@@ -7441,29 +7476,30 @@ async function sendVosPreview(): Promise<void> {
     const bitsByCodec = new Map<number, Uint8Array>();
     try {
         await paintYield(); // busy przycisku zdąży się namalować przed enkodem
-        if (!characterOperationCurrent(operation)) return;
+        if (!snapshotCurrent()) return;
         for (const v of plan.variants) {
+            if (!snapshotCurrent()) return;
             if (v.codecId === 6) {
-                if (vosPreview.diet) bitsByCodec.set(6, vosPreview.diet);
+                if (snapshot.preview.diet) bitsByCodec.set(6, snapshot.preview.diet);
             } else {
-                bitsByCodec.set(v.codecId, await vos.encodeCodec2(vosPreviewPcm8k(), v.codecId));
-                if (!characterOperationCurrent(operation)) return;
+                bitsByCodec.set(v.codecId, await vos.encodeCodec2(vosPreviewPcm8k(snapshot.preview), v.codecId));
+                if (!snapshotCurrent()) return;
             }
         }
     } catch (err) {
-        if (!characterOperationCurrent(operation)) return;
+        if (!snapshotCurrent()) return;
         console.error("arkszept vos encode error:", err);
         setStatus("Błąd przetwarzania nagrania", "error");
         return;
     }
 
-    if (!characterOperationCurrent(operation)) return;
+    if (!snapshotCurrent()) return;
     // jeden dymek w aktywnej rozmowie; nogi szeregowo (jak U3)
-    const legsAll: { rc: Contact; leg: McLeg; codecId: number }[] = [];
+    const legsAll: { rc: Contact; leg: McLeg; codecId: number; bearer: Bearer }[] = [];
     for (const v of plan.variants) {
         for (const name of v.names) {
-            const rc = contacts.get(name);
-            if (rc) legsAll.push({ rc, leg: { name, status: "pending" }, codecId: v.codecId });
+            const recipient = recipients.get(name);
+            if (recipient) legsAll.push({ rc: recipient.contact, leg: { name, status: "pending" }, codecId: v.codecId, bearer: recipient.bearer });
         }
     }
     // F-6: odbiorca mogl zniknac ze stanu w trakcie enkodowania (np. usuniety
@@ -7479,12 +7515,13 @@ async function sendVosPreview(): Promise<void> {
         text: voiceLabelText(durationMs, caption),
         status: "pending",
         voice: { codecId: legsAll[0].codecId, durationMs, caption, bitstream: firstBits },
-        bearer: legsAll.length === 1 ? bearerOf(legsAll[0].rc) : "szept"
+        bearer: legsAll.length === 1 ? legsAll[0].bearer : "szept"
     };
     if (legsAll.length > 1) entry.recipients = legsAll.map((l) => l.leg);
+    if (!snapshotCurrent()) return;
     pushCapped(host.history, entry, HISTORY_CAP);
     host.unseenCount = 0;
-    const vosSrc = vosPreview.sourceName ? "file" : "mic"; // V6: zrodlo do .src
+    const vosSrc = snapshot.preview.sourceName ? "file" : "mic"; // V6: zrodlo do .src
     vosPreview = null;
     if (isWindowOpen() && ui) {
         renderHistory();
@@ -7497,7 +7534,16 @@ async function sendVosPreview(): Promise<void> {
     const failed: { name: string; reason: string }[] = [];
     let vosCdStarted = false;
     let vosCooldownSaveFailed = false;
-    for (const { rc, leg, codecId } of legsAll) {
+    for (const { rc, leg, codecId, bearer } of legsAll) {
+        if (!characterOperationCurrent(operation)) return;
+        const recipient = recipients.get(leg.name);
+        if (!recipient || contacts.get(leg.name) !== rc || rc.machine.session !== recipient.session) {
+            leg.status = "nie-wyslano";
+            leg.reason = "zmieniono odbiorcę lub sesję";
+            mcAggregate(entry);
+            failed.push({ name: leg.name, reason: leg.reason });
+            continue;
+        }
         const bits = bitsByCodec.get(codecId);
         if (!bits) {
             leg.status = "nie-wyslano";
@@ -7506,7 +7552,7 @@ async function sendVosPreview(): Promise<void> {
             failed.push({ name: leg.name, reason: leg.reason });
             continue;
         }
-        if (!gateForms(rc, bearerOf(rc) === "telepatia" && legsAll.length === 1 ? "telepatia" : "szept", "wysyłka wiadomości głosowej")) {
+        if (!gateForms(rc, bearer === "telepatia" && legsAll.length === 1 ? "telepatia" : "szept", "wysyłka wiadomości głosowej")) {
             leg.status = "nie-wyslano";
             leg.reason = "zła forma";
             mcAggregate(entry);
@@ -7516,7 +7562,7 @@ async function sendVosPreview(): Promise<void> {
         // v1.8: budzet per noga — tier z liczby odbiorcow, noga telepatii
         // capowana do 2 linii (pkt 19); plan liczyl to samo, guard na wypadek
         // rozjazdu (budget throw = noga failed, nie wywala wysylki)
-        const teleLeg = legsAll.length === 1 && bearerOf(rc) === "telepatia";
+        const teleLeg = legsAll.length === 1 && bearer === "telepatia";
         const legLines = teleLeg
             ? Math.min(voiceTierLines(legsAll.length), TELEPATHY_MAX_LINES)
             : voiceTierLines(legsAll.length);
@@ -7532,7 +7578,7 @@ async function sendVosPreview(): Promise<void> {
             continue;
         }
         try {
-            await sendMulticastLeg(host, rc, entry, leg, inner, legsAll.length === 1 ? undefined : "szept");
+            await sendMulticastLeg(host, rc, entry, leg, inner, legsAll.length === 1 ? bearer : "szept");
         } catch (err) {
             console.error("arkszept voice leg error:", err);
             leg.status = "nie-wyslano";
@@ -7565,6 +7611,9 @@ async function sendVosPreview(): Promise<void> {
         parts.push("Nie zapisano blokady czasowej wiadomości głosowej — przed kolejną wysyłką odczekaj 120 sekund");
     setStatus(parts.join(" · "), parts.length ? "error" : "info");
     if (isWindowOpen() && ui && activeContactName === host.name) renderHistory();
+    } finally {
+        if (vosSendPending === sourcePreview) vosSendPending = null;
+    }
 }
 
 function cancelVosPreview(): void {
@@ -7688,6 +7737,7 @@ async function vosProcessAudioFile(bytes: Uint8Array, name: string, fileGenerati
         durationMs,
         diet: dietFromWebm(webm),
         caption: "",
+        revision: 0,
         sourceName: "z pliku: " + name,
         cut: capped.cut,
         cutToMs: vosCapMs,
@@ -7795,7 +7845,10 @@ function renderVosPreview(): void {
     };
     updateCapCount();
     capInput.addEventListener("input", () => {
-        if (vosPreview) vosPreview.caption = capInput.value;
+        if (vosPreview) {
+            vosPreview.caption = capInput.value;
+            vosPreview.revision += 1;
+        }
         updateCapCount();
         renderHistory(); // przeliczenie wariantow (caption je budzet)
     });

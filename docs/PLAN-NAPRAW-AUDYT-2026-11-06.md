@@ -292,6 +292,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** podmiana podglądu/podpisu/kontaktu podczas seal i transportu, podwójny klik oraz stary błąd po nowym podglądzie. Oczekiwana albo wysyłka dokładnie klikniętej migawki, albo anulowanie przed komendą — nigdy nowej treści pod starą akcją.
 - **Zakończenie:** testy wysyłki VoS i multipart przechodzą; kod nie czyta zmiennego globalnego podglądu po await bez walidacji.
 - **Zależności:** 3.1, 4.1–4.4, 5.1. K0.
+- **Wykonano 2026-11-08:** kliknięcie wysyłki tworzy niezmienną kopię PCM i diety oraz migawkę podpisu, planu, odbiorców, nośników i sesji. Wersja podpisu rośnie przy każdej edycji. Każdy await jest chroniony kontrolą migawki; odbiorcy nie są ponownie pobierani z mapy po kodowaniu. Podwójny klik tego samego podglądu pozostaje jedną operacją, a nowszy podgląd może rozpocząć własną. Późny błąd nieaktualnej operacji nie publikuje statusu. Początkowy RED: 7 awarii behawioralnych na 7 przypadków. Końcowy wynik nowych testów: 7/7; powiązane testy VoS, multipart, kontekstu i cyklu życia: 146/146.
 
 #### 5.3. Mikrofon bez rzeczywistego capu PCM
 
