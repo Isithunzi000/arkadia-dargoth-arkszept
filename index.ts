@@ -2054,9 +2054,70 @@ function voiceBindToggle(): void {
     voiceBindStart();
 }
 
+// Wspolny stan IME dla kompozera, formularzy, listy i bindow. Flaga po
+// compositionend obejmuje tylko keydown z tej samej sekwencji zdarzen.
+let imeCompositionActive = false;
+let imeCompositionEndPending = false;
+let imeCompositionGeneration = 0;
+
+function onImeCompositionStart(): void {
+    imeCompositionActive = true;
+    imeCompositionEndPending = false;
+    imeCompositionGeneration += 1;
+}
+
+function onImeCompositionEnd(): void {
+    imeCompositionActive = false;
+    imeCompositionEndPending = true;
+    const generation = ++imeCompositionGeneration;
+    window.setTimeout(() => {
+        if (generation === imeCompositionGeneration) imeCompositionEndPending = false;
+    }, 0);
+}
+
+function isImeKeyboardEvent(ev: KeyboardEvent): boolean {
+    return ev.isComposing || ev.keyCode === 229 || imeCompositionActive || imeCompositionEndPending;
+}
+
+function onComposerKeydown(ev: KeyboardEvent): void {
+    if (isImeKeyboardEvent(ev)) return;
+    if (ev.key !== "Enter") return;
+    if (ev.ctrlKey) {
+        ev.preventDefault();
+        void sendText();
+        return;
+    }
+    if (ev.shiftKey) return;
+    if (enterSends) {
+        ev.preventDefault();
+        void sendText();
+    }
+}
+
+function onContactListKeydown(ev: KeyboardEvent): void {
+    if (isImeKeyboardEvent(ev)) return;
+    if (!ui) return;
+    const rows = Array.from(ui.contactList.querySelectorAll<HTMLElement>(".arkszept-contact-row"));
+    if (!rows.length) return;
+    let cur = rows.indexOf(document.activeElement as HTMLElement);
+    if (cur < 0) cur = rows.findIndex((r) => r.classList.contains("arkszept-row-active"));
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+        ev.preventDefault();
+        const next = ev.key === "ArrowDown"
+            ? Math.min(cur + 1, rows.length - 1)
+            : Math.max(cur - 1, 0);
+        rows[next].focus();
+    } else if (ev.key === "Enter" && cur >= 0) {
+        ev.preventDefault();
+        const name = rows[cur].querySelector(".arkszept-contact-name");
+        if (name && name.textContent) rowSelect(name.textContent);
+    }
+}
+
 // W3e: PTT - puszczenie klawisza bindu konczy nagrywanie (tylko gdy
 // tryb PTT wlaczony i nagrywanie faktycznie trwa)
 function onVoiceBindKeyup(ev: KeyboardEvent): void {
+    if (isImeKeyboardEvent(ev)) return;
     if (!ui || !isWindowOpen()) return;
     if (!loadVoicePtt()) return;
     const bind = loadVoiceBind();
@@ -2083,6 +2144,7 @@ function onRootKeydown(ev: KeyboardEvent): void {
     // window-level (capture): reagujemy tylko gdy popup otwarty - inaczej
     // Esc i bindi naleza do klienta/gry
     if (!ui || !isWindowOpen()) return;
+    if (isImeKeyboardEvent(ev)) return;
     if (ev.repeat) return;
     if (ev.code === "Tab" && iosOverlayUrl) {
         const overlay = ui.root.querySelector(".arkszept-img-overlay") as HTMLElement | null;
@@ -5590,6 +5652,7 @@ function buildAddInline(host: HTMLElement): void {
         void confirmAddContact(nameInput.value, genitiveInput.value, dativeInput.value, err);
     };
     const onKey = (ev: KeyboardEvent) => {
+        if (isImeKeyboardEvent(ev)) return;
         if (ev.key === "Enter") {
             ev.preventDefault();
             ev.stopPropagation();
@@ -5676,6 +5739,7 @@ function buildEditInline(host: HTMLElement): void {
         void confirmEditContact(c, genitiveInput.value, dativeInput.value, err);
     };
     const onKey = (ev: KeyboardEvent) => {
+        if (isImeKeyboardEvent(ev)) return;
         if (ev.key === "Enter") {
             ev.preventDefault();
             ev.stopPropagation();
@@ -8583,6 +8647,9 @@ function buildContent(): HTMLElement {
     const root = document.createElement("div");
     root.className = "arkszept-root";
 
+    root.addEventListener("compositionstart", onImeCompositionStart);
+    root.addEventListener("compositionend", onImeCompositionEnd);
+
     // Enter inside this window must not reach the client's global command-submit
     // handler (it fires when focus is not in an input). Own handlers run first.
     root.addEventListener("keydown", (ev: KeyboardEvent) => {
@@ -8989,24 +9056,7 @@ function buildContent(): HTMLElement {
 
     // U1 (UI-v3 pkt 11): klawiatura na liscie - strzalki poruszaja fokus
     // od aktywnego wiersza, Enter aktywuje rozmowe
-    list.addEventListener("keydown", (ev: KeyboardEvent) => {
-        if (!ui) return;
-        const rows = Array.from(ui.contactList.querySelectorAll<HTMLElement>(".arkszept-contact-row"));
-        if (!rows.length) return;
-        let cur = rows.indexOf(document.activeElement as HTMLElement);
-        if (cur < 0) cur = rows.findIndex((r) => r.classList.contains("arkszept-row-active"));
-        if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
-            ev.preventDefault();
-            const next = ev.key === "ArrowDown"
-                ? Math.min(cur + 1, rows.length - 1)
-                : Math.max(cur - 1, 0);
-            rows[next].focus();
-        } else if (ev.key === "Enter" && cur >= 0) {
-            ev.preventDefault();
-            const name = rows[cur].querySelector(".arkszept-contact-name");
-            if (name && name.textContent) rowSelect(name.textContent);
-        }
-    });
+    list.addEventListener("keydown", onContactListKeydown);
 
 
     history.addEventListener("scroll", () => {
@@ -9027,19 +9077,7 @@ function buildContent(): HTMLElement {
         updateControlsEnabled(); // U2: licznik linii + blokada Wyslij (pkt 7.1)
     });
 
-    textarea.addEventListener("keydown", (ev: KeyboardEvent) => {
-        if (ev.key !== "Enter") return;
-        if (ev.ctrlKey) {
-            ev.preventDefault();
-            void sendText();
-            return;
-        }
-        if (ev.shiftKey) return;
-        if (enterSends) {
-            ev.preventDefault();
-            void sendText();
-        }
-    });
+    textarea.addEventListener("keydown", onComposerKeydown);
 
     encryptCheck.addEventListener("change", () => {
         if (!ui || activeContactName === null) return;

@@ -431,6 +431,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** Enter w trakcie composition, compositionend tuż przed keydown, keyCode 229 i zwykły Enter po zakończeniu. Test musi wykazać zero komend dla potwierdzenia IME.
 - **Zakończenie:** testy DOM i dynamiczne z polskimi znakami/emoji przechodzą; zwykłe wysyłanie Enterem nie ulega regresji.
 - **Zależności:** D, przed globalnym bindem 6.2/6.3. K1.
+- **Wykonano 2026-11-07:** wspólny stan kompozycji obejmuje `isComposing`, `keyCode 229`, `compositionstart/end` oraz krótki guard keydown kończącego kompozycję. Ten sam guard chroni kompozer, globalny bind, PTT, listę kontaktów i formularze; Enter potwierdzający IME nie wysyła ani nie przejmuje zdarzenia, a zwykły Enter, Shift+Enter i Ctrl+Enter zachowują dotychczasową semantykę. Dowód RED na bazie 6.8: 4/4 awarie; po implementacji nowe przypadki 4/4, ukierunkowane testy UI/audio 45/45, a pełny zestaw Node 24 ma 603/603 testów w 34 zestawach.
 
 #### 6.2. Brak `stopPropagation()` obsłużonego binda
 

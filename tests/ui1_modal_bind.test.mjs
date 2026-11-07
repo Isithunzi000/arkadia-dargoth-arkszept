@@ -40,6 +40,7 @@ function compileRoot(layer) {
     let vosRecording = null;
     let vosStartPending = null;
     const isWindowOpen = () => true;
+    const isImeKeyboardEvent = () => false;
     const loadVoiceBind = () => ({ code: "KeyV", ctrl: false, alt: false, shift: false });
     const loadVoicePtt = () => true;
     const voiceBindStart = () => { calls.start += 1; };
@@ -98,6 +99,7 @@ test("UI1 PTT keyup konczy nagranie mimo otwartego zoomu", () => {
     let iosOverlayUrl = "blob:zoom";
     let ui = {};
     const isWindowOpen = () => true;
+    const isImeKeyboardEvent = () => false;
     const loadVoicePtt = () => true;
     const loadVoiceBind = () => ({ code: "KeyV", ctrl: false, alt: false, shift: false });
     const finishVosRecording = () => { calls.finish += 1; };

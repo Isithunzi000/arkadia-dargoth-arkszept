@@ -38,6 +38,7 @@ function compile(layer) {
     let vosStartPending = layer === "pendingStart" ? {} : null;
     let vosStopPending = null;
     const isWindowOpen = () => true;
+    const isImeKeyboardEvent = () => false;
     const loadVoiceBind = () => null;
     const loadVoicePtt = () => false;
     const renderHistory = () => { calls.history += 1; };

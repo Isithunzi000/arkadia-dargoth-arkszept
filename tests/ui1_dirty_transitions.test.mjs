@@ -51,6 +51,7 @@ function compile({ twoPane = false, hasContact = true, dirty = true } = {}) {
     let pendingConfirm = null;
     let vosRecording = null;
     const isWindowOpen = () => true;
+    const isImeKeyboardEvent = () => false;
     const loadVoiceBind = () => null;
     const loadVoicePtt = () => false;
     const renderHistory = () => { calls.renders += 1; };

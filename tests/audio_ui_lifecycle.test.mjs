@@ -72,6 +72,7 @@ function compileUi(vos) {
     TELEPATHY_MAX_LINES: 2,
   };
   const factory = new Function("deps", `
+    const isImeKeyboardEvent = () => false;
     const {
       vos, statuses, apiRef, ui, activeContact, setStatus, window, mcVoiceTargets,
       VOICE_HARD_STOP_MS, VOICE_HARD_STOP_SOLO_MS, loadVoicePtt,
