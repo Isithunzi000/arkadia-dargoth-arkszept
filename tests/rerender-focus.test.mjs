@@ -22,6 +22,7 @@ function js(code, name) {
     .replaceAll(" as HTMLElement", "")
     .replaceAll(" as HTMLButtonElement", "")
     .replaceAll("(ev: KeyboardEvent)", "(ev)")
+    .replace(`function ${name}(ev): void`, `function ${name}(ev)`)
     .replaceAll("(ch: string, name: string)", "(ch, name)")
     .replaceAll("(ch: string, name: string, recent = false)", "(ch, name, recent = false)")
     .replaceAll(" as Contact", "")
@@ -43,6 +44,7 @@ function js(code, name) {
     .replaceAll(" as HTMLElement[]", "")
     .replaceAll("(target as HTMLButtonElement).disabled", "target.disabled")
     .replaceAll("new Map<string, HTMLElement>()", "new Map()")
+    .replaceAll("querySelectorAll<HTMLElement>", "querySelectorAll")
     .replaceAll("new WeakMap<object, number>()", "new WeakMap()")
     .replaceAll("function captureRenderState(host: HTMLElement, context: string)", "function captureRenderState(host, context)")
     .replaceAll("function restoreRenderState(host: HTMLElement, snapshot): void", "function restoreRenderState(host, snapshot)")
@@ -294,9 +296,10 @@ function compileContacts(document, contacts) {
   const helperCode = helpers();
   const renderContactsCode = js(body("renderContactList"), "renderContactList");
   const ui = { contactList: document.createElement("div") };
+  const calls = { switches: [], pairs: 0, statuses: [] };
   document.root.appendChild(ui.contactList);
   const factory = new Function("deps", `
-    const { document, contacts, helpers } = deps;
+    const { document, contacts, helpers, calls } = deps;
     let ui = deps.ui;
     let activeContactName = "KontaktA";
     let listSearch = "";
@@ -312,10 +315,11 @@ function compileContacts(document, contacts) {
     const saveContacts = async () => true;
     const captureCharacterOperation = () => ({});
     const characterOperationCurrent = () => true;
-    const setStatus = () => undefined;
+    const MSG_CRYPTO_ON = "szyfrowanie wlaczone";
+    const setStatus = (...args) => { calls.statuses.push(args); };
     const rowSelect = () => undefined;
-    const switchTo = () => undefined;
-    const doPairClick = () => undefined;
+    const switchTo = (name) => { calls.switches.push(name); };
+    const doPairClick = () => { calls.pairs += 1; };
     const renderEncryptToggle = () => undefined;
     const updateControlsEnabled = () => undefined;
     const renderPairZone = () => undefined;
@@ -323,7 +327,7 @@ function compileContacts(document, contacts) {
     ${renderContactsCode}
     return { renderContactList };
   `);
-  return factory({ document, contacts, ui, helpers: helpers() });
+  return { ...factory({ document, contacts, ui, helpers: helpers(), calls }), calls };
 }
 
 function compileHistory(document, contacts, mode = "edit") {
@@ -337,10 +341,11 @@ function compileHistory(document, contacts, mode = "edit") {
     historyWrap: document.createElement("div"),
     newBelow: document.createElement("div"),
   };
+  const calls = { reveals: [], overlays: [] };
   document.root.appendChild(ui.historyWrap);
   ui.historyWrap.appendChild(ui.history);
   const factory = new Function("deps", `
-    const { document, contacts, helpers, button, initialMode } = deps;
+    const { document, contacts, helpers, button, initialMode, calls } = deps;
     let ui = deps.ui;
     let activeContactName = "KontaktA";
     let inlineMode = initialMode;
@@ -387,6 +392,9 @@ function compileHistory(document, contacts, mode = "edit") {
     const renderReactPicker = () => undefined;
     const buildMcStatus = () => document.createElement("div");
     const formatTs = () => "00:00";
+    const formatCountdown = () => "1:00";
+    const revealTimed = (contact, entry) => { calls.reveals.push(entry); };
+    const iosOpenOverlay = (entry) => { calls.overlays.push(entry); };
     const swIcon = () => "";
     const canReact = () => false;
     const fp8Hex = () => "";
@@ -411,7 +419,7 @@ function compileHistory(document, contacts, mode = "edit") {
       setMode(next) { inlineMode = next === "edit" ? "edit" : null; vosPreview = next === "vos" ? { caption: "abcd", sourceName: null, cut: false, durationMs: 1000 } : null; },
     };
   `);
-  return factory({ document, contacts, ui, initialMode: mode, helpers: helpers(), button });
+  return { ...factory({ document, contacts, ui, initialMode: mode, helpers: helpers(), button, calls }), calls };
 }
 
 test("6.5 picker zachowuje logiczny fokus checkboxa po zmianie stanu", () => {
@@ -567,4 +575,152 @@ test("6.5 zmiana kontaktu nie przenosi fokusu ani szkicu do innej rozmowy", () =
   assert.ok(current);
   assert.notEqual(current.value, "prywatny szkic A");
   assert.equal(current.value, "kontaktb");
+});
+
+
+function nativeActivate(element, code) {
+  if (!element || element.tagName !== "BUTTON" || element.type !== "button" || element.disabled) return false;
+  if (!["Enter", "NumpadEnter", "Space"].includes(code)) return false;
+  element.dispatch("click");
+  return true;
+}
+
+function compileNewBelow() {
+  const creationStart = source.indexOf("const newBelow = document.createElement(");
+  const creationMarker = "historyWrap.appendChild(newBelow);";
+  const creationEnd = source.indexOf(creationMarker, creationStart);
+  assert.ok(creationStart >= 0 && creationEnd > creationStart);
+  const creation = source.slice(creationStart, creationEnd + creationMarker.length);
+  const listenerStart = source.indexOf('newBelow.addEventListener("click"', creationEnd);
+  const listenerMarker = "\n    });";
+  const listenerEnd = source.indexOf(listenerMarker, listenerStart);
+  assert.ok(listenerStart > creationEnd && listenerEnd > listenerStart);
+  const listener = source.slice(listenerStart, listenerEnd + listenerMarker.length);
+  const calls = { scroll: 0, refresh: 0 };
+  const factory = new Function("deps", `
+    const { document, calls } = deps;
+    const historyWrap = document.createElement("div");
+    let ui = {};
+    const scrollHistoryToBottom = () => { calls.scroll += 1; };
+    const onHistoryScroll = () => { calls.refresh += 1; };
+    ${creation}
+    ${listener}
+    return { newBelow };
+  `);
+  return { ...factory({ document: makeDom(), calls }), calls };
+}
+
+test("6.6 sparuj wykonuje te sama akcje przez Enter i Space", () => {
+  const document = makeDom();
+  const c = contact("KontaktB");
+  c.machine.state = "niesparowany";
+  c.machine.session.active = false;
+  const contacts = new Map([["KontaktA", contact("KontaktA")], ["KontaktB", c]]);
+  const h = compileContacts(document, contacts);
+  h.renderContactList();
+  const target = document.root.querySelector(".arkszept-pill-sparuj");
+  for (const code of ["Enter", "Space"]) {
+    assert.equal(nativeActivate(target, code), true, `sparuj nie aktywuje sie przez ${code}`);
+  }
+  assert.deepEqual(h.calls.switches, ["KontaktB", "KontaktB"]);
+  assert.equal(h.calls.pairs, 2);
+});
+
+test("6.6 bez szyfr. przywraca szyfrowanie przez Enter i Space", () => {
+  const document = makeDom();
+  const c = contact("KontaktB");
+  c.encryptOut = false;
+  const contacts = new Map([["KontaktA", contact("KontaktA")], ["KontaktB", c]]);
+  const h = compileContacts(document, contacts);
+  for (const code of ["Enter", "Space"]) {
+    c.encryptOut = false;
+    h.renderContactList();
+    const target = document.root.querySelector(".arkszept-pill-plain");
+    assert.equal(nativeActivate(target, code), true, `bez szyfr. nie aktywuje sie przez ${code}`);
+    assert.equal(c.encryptOut, true);
+  }
+  assert.equal(h.calls.statuses.length, 2);
+});
+
+test("6.6 znikajaca wiadomosc odsłania sie przez Enter i Space", () => {
+  const document = makeDom();
+  const c = contact("KontaktA");
+  const entry = { dir: "in", ttlSec: 60, revealed: false, ts: 1, text: "ukryta", plain: false };
+  c.history.push(entry);
+  const h = compileHistory(document, new Map([["KontaktA", c]]), null);
+  h.renderHistory();
+  const target = document.root.querySelector(".arkszept-msg-timed");
+  for (const code of ["Enter", "Space"]) {
+    assert.equal(nativeActivate(target, code), true, `wiadomosc nie odsłania sie przez ${code}`);
+  }
+  assert.deepEqual(h.calls.reveals, [entry, entry]);
+});
+
+test("6.6 miniatura otwiera overlay przez Enter i Space", () => {
+  const document = makeDom();
+  const c = contact("KontaktA");
+  const entry = { dir: "in", ts: 1, text: "podglad", plain: false, image: {} };
+  c.history.push(entry);
+  const h = compileHistory(document, new Map([["KontaktA", c]]), null);
+  h.renderHistory();
+  const thumbnail = document.root.querySelector(".arkszept-img-thumb");
+  const target = thumbnail.parentNode && thumbnail.parentNode.tagName === "BUTTON"
+    ? thumbnail.parentNode
+    : thumbnail;
+  for (const code of ["Enter", "Space"]) {
+    assert.equal(nativeActivate(target, code), true, `miniatura nie otwiera overlayu przez ${code}`);
+  }
+  assert.deepEqual(h.calls.overlays, [entry, entry]);
+});
+
+test("6.6 nowe ponizej przewija historie przez Enter i Space", () => {
+  const h = compileNewBelow();
+  for (const code of ["Enter", "Space"]) {
+    assert.equal(nativeActivate(h.newBelow, code), true, `nowe ponizej nie dziala przez ${code}`);
+  }
+  assert.equal(h.calls.scroll, 2);
+  assert.equal(h.calls.refresh, 2);
+});
+
+
+function compileContactListKeyboard(document) {
+  const code = js(body("onContactListKeydown"), "onContactListKeydown");
+  const contactList = document.createElement("div");
+  const activeRow = document.createElement("div");
+  activeRow.className = "arkszept-contact-row arkszept-row-active";
+  const name = document.createElement("span");
+  name.className = "arkszept-contact-name";
+  name.textContent = "KontaktA";
+  activeRow.appendChild(name);
+  const control = document.createElement("button");
+  control.type = "button";
+  activeRow.appendChild(control);
+  contactList.appendChild(activeRow);
+  document.root.appendChild(contactList);
+  control.focus();
+  const calls = { selected: [] };
+  const factory = new Function("deps", `
+    const { document, contactList, calls } = deps;
+    let ui = { contactList };
+    const isImeKeyboardEvent = () => false;
+    const rowSelect = (name) => { calls.selected.push(name); };
+    ${code}
+    return { onContactListKeydown };
+  `);
+  return { ...factory({ document, contactList, calls }), control, calls };
+}
+
+test("6.6 Enter na przycisku wiersza nie jest przejmowany przez wybor rozmowy", () => {
+  const document = makeDom();
+  const h = compileContactListKeyboard(document);
+  const ev = {
+    key: "Enter",
+    target: h.control,
+    prevented: 0,
+    preventDefault() { this.prevented += 1; },
+    composedPath() { return [this.target]; },
+  };
+  h.onContactListKeydown(ev);
+  assert.equal(ev.prevented, 0, "handler wiersza zablokowal natywne klikniecie przycisku");
+  assert.deepEqual(h.calls.selected, []);
 });

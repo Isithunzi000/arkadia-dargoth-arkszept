@@ -476,6 +476,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** kolejność Tab przez wszystkie kontrolki, Enter/Space na każdej akcji, disabled i ukryte warstwy. Test wykrywa click-only bez odpowiednika klawiatury.
 - **Zakończenie:** `test_przyciski_natywne.py`, `test_kontrolki_natywne.py`, `ui2_*` i nowe pełne przejście UI przechodzą.
 - **Zależności:** 6.3/6.5. K1.
+- **Wykonano 2026-11-07:** znikająca wiadomość, miniatura obrazu, „nowe poniżej”, „sparuj” i „bez szyfr.” są natywnymi przyciskami `type="button"` z obsługą Enter i Space przez platformę, bez własnej emulacji klawiatury. Miniatura zachowuje dotychczasowy selektor i otwiera ten sam overlay przez przycisk-rodzic, a style dziedziczą typografię i motyw. `onContactListKeydown()` rozpoznaje Enter pochodzący z przycisku przez `composedPath()` i nie zamienia go w wybór rozmowy ani nie blokuje natywnego kliknięcia. Dowód RED na bazie 6.5: 6 behawioralnych awarii i 9 zielonych strażników; po implementacji scenariusze 6.5/6.6 mają 15/15, pełny Node 24 ma 654/654 testów w 34 zestawach, Python 350 testów OK (2 pominięte), `tsc --noEmit` przechodzi, a dwa buildy ZIP są bajtowo identyczne.
 
 #### 6.7. Braki ARIA i statusów
 

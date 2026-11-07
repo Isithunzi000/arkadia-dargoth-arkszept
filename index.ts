@@ -2097,6 +2097,11 @@ function onComposerKeydown(ev: KeyboardEvent): void {
 function onContactListKeydown(ev: KeyboardEvent): void {
     if (isImeKeyboardEvent(ev)) return;
     if (!ui) return;
+    const path = typeof ev.composedPath === "function" ? ev.composedPath() : [];
+    const target = (path.length > 0 ? path[0] : ev.target) as HTMLElement | null;
+    // Enter na natywnym przycisku wiersza nalezy do tego przycisku. Handler
+    // listy nie moze go zamienic w wybor aktywnej rozmowy ani zablokowac click.
+    if (ev.key === "Enter" && target && target.tagName === "BUTTON") return;
     const rows = Array.from(ui.contactList.querySelectorAll<HTMLElement>(".arkszept-contact-row"));
     if (!rows.length) return;
     let cur = rows.indexOf(document.activeElement as HTMLElement);
@@ -2653,7 +2658,7 @@ const STYLE_CSS =
     ".arkszept-mini .arkszept-ic{width:calc(14px * var(--window-font-scale, 1));height:calc(14px * var(--window-font-scale, 1));}" +
     // W3e: pigulki tekstowe (male litery); accent = status, danger =
     // ostrzezenie; sparuj/bez szyfr. klikalne (cursor pointer)
-    ".arkszept-pill{display:inline-flex;align-items:center;font-size:calc(9.5px * var(--window-font-scale, 1));line-height:1;padding:calc(2px * var(--window-font-scale, 1)) calc(6px * var(--window-font-scale, 1));border-radius:calc(8px * var(--window-font-scale, 1));border:calc(1px * var(--window-font-scale, 1)) solid var(--arkszept-accent);color:var(--arkszept-accent);white-space:nowrap;}" +
+    ".arkszept-pill{display:inline-flex;align-items:center;font-family:inherit;font-size:calc(9.5px * var(--window-font-scale, 1));line-height:1;padding:calc(2px * var(--window-font-scale, 1)) calc(6px * var(--window-font-scale, 1));border-radius:calc(8px * var(--window-font-scale, 1));border:calc(1px * var(--window-font-scale, 1)) solid var(--arkszept-accent);background:transparent;color:var(--arkszept-accent);white-space:nowrap;}" +
     ".arkszept-pill-sparuj,.arkszept-pill-plain{cursor:pointer;}" +
     ".arkszept-pill-plain{border-color:var(--arkszept-danger);color:var(--arkszept-danger);}" +
     ".arkszept-badge{flex:0 0 auto;min-width:calc(18px * var(--window-font-scale, 1));height:calc(18px * var(--window-font-scale, 1));border-radius:calc(999px * var(--window-font-scale, 1));background-color:var(--arkszept-accent);color:var(--arkszept-bg);font-size:calc(11px * var(--window-font-scale, 1));font-weight:600;display:inline-flex;align-items:center;justify-content:center;padding:0 0.3rem;box-sizing:border-box;}" +
@@ -2724,6 +2729,7 @@ const STYLE_CSS =
     ".arkszept-ios-capcount{font-size:calc(11px * var(--window-font-scale, 1));color:var(--arkszept-text-dim);}" +
     ".arkszept-ios-recipients{font-size:calc(12px * var(--window-font-scale, 1));color:var(--arkszept-text-dim);}" +
     ".arkszept-ios-note{font-size:calc(11px * var(--window-font-scale, 1));color:var(--arkszept-accent);}" +
+    ".arkszept-img-open{display:block;max-width:100%;margin:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;text-align:left;cursor:zoom-in;}" +
     ".arkszept-img-thumb{max-width:100%;max-height:9rem;border-radius:0.35rem;margin-top:0.25rem;cursor:zoom-in;display:block;}" +
     ".arkszept-img-overlay{position:absolute;inset:0;background:rgba(0,0,0,0.85);display:flex;align-items:center;justify-content:center;cursor:zoom-out;z-index:60;}" +
     ".arkszept-img-overlay img{max-width:96%;max-height:96%;border-radius:0.4rem;}" +
@@ -2812,7 +2818,7 @@ const STYLE_CSS =
     // znacznik bledu w meta siedzi na dymku - chip na tle bg trzyma kontrast
     ".arkszept-msg-meta .arkszept-c-error{background-color:var(--arkszept-bg);border-radius:0.25rem;padding:0 0.3rem;}" +
     ".arkszept-msg-body{font-size:calc(13px * var(--window-font-scale, 1));line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere;}" +
-    ".arkszept-newbelow{position:absolute;left:50%;bottom:0.6rem;transform:translateX(-50%);display:inline-flex;align-items:center;gap:0.4rem;background-color:var(--arkszept-accent);color:var(--arkszept-bg);border:calc(1px * var(--window-font-scale, 1)) solid var(--arkszept-accent);border-radius:calc(999px * var(--window-font-scale, 1));padding:0.3rem 0.8rem;font-size:calc(12px * var(--window-font-scale, 1));cursor:pointer;}" +
+    ".arkszept-newbelow{position:absolute;left:50%;bottom:0.6rem;transform:translateX(-50%);display:inline-flex;align-items:center;gap:0.4rem;background-color:var(--arkszept-accent);color:var(--arkszept-bg);border:calc(1px * var(--window-font-scale, 1)) solid var(--arkszept-accent);border-radius:calc(999px * var(--window-font-scale, 1));padding:0.3rem 0.8rem;font-family:inherit;font-size:calc(12px * var(--window-font-scale, 1));cursor:pointer;}" +
     ".arkszept-newbelow-count{background-color:rgba(0,0,0,0.25);border-radius:calc(999px * var(--window-font-scale, 1));padding:0 0.45rem;font-size:calc(11px * var(--window-font-scale, 1));}" +
     // U1: gwiazdka '*' z v2 wygaszona - badge liczbowy na liscie kontaktow
     // F11: status jedna linia z ellipsis - overflow-wrap:anywhere lamal
@@ -2886,7 +2892,7 @@ const STYLE_CSS =
     ".arkszept-empty-cap{color:var(--arkszept-text-dim);font-size:0.75rem;}" +
     // znikajace wiadomosci (fala F9): placeholder do klikniecia z przerywana
     // ramka (odroznienie od zwyklej wiadomosci), podwidok presetow
-    ".arkszept-msg-timed{cursor:pointer;border:calc(1px * var(--window-font-scale, 1)) dashed var(--arkszept-border);border-radius:0.4rem;}" +
+    ".arkszept-msg-timed{display:block;width:100%;font:inherit;color:inherit;text-align:left;cursor:pointer;border:calc(1px * var(--window-font-scale, 1)) dashed var(--arkszept-border);border-radius:0.4rem;}" +
     ".arkszept-msg-timed:hover{border-color:var(--arkszept-accent);}" +
     ".arkszept-msg-timed-body{display:flex;align-items:center;gap:0.4rem;color:var(--arkszept-text-dim);font-style:italic;padding:0.15rem 0.2rem;}" +
     ".arkszept-msg-timed-body .arkszept-ic{width:calc(14px * var(--window-font-scale, 1));height:calc(14px * var(--window-font-scale, 1));flex:0 0 auto;}" +
@@ -3387,8 +3393,9 @@ function renderContactList(): void {
             }
         } else {
             // pigulka zastepuje tarcze i wszystkie inne znaki
-            const sp = document.createElement("span");
+            const sp = document.createElement("button");
             setRenderFocusKey(sp, "contact-pair:" + c.name);
+            sp.type = "button";
             sp.className = "arkszept-pill arkszept-pill-sparuj";
             sp.textContent = "sparuj";
             sp.title = "Brak parowania z " + c.name + " — kliknij, aby sparować";
@@ -3402,8 +3409,9 @@ function renderContactList(): void {
         // W3e: jawny nosnik = realne ryzyko; pigulka KLIKLALNA, ale tylko
         // w kierunku naprawczym (klik wlacza z powrotem szyfrowanie)
         if (!c.encryptOut) {
-            const bp = document.createElement("span");
+            const bp = document.createElement("button");
             setRenderFocusKey(bp, "contact-plain:" + c.name);
+            bp.type = "button";
             bp.className = "arkszept-pill arkszept-pill-plain";
             bp.textContent = "bez szyfr.";
             bp.title = "Szyfrowanie wyłączone — wiadomości do " + c.name + " idą jawnie; kliknij, aby włączyć szyfrowanie";
@@ -3603,7 +3611,9 @@ function renderHistory(): void {
     }
     if (c) {
         for (const e of c.history) {
-            const msg = document.createElement("div");
+            const timedHidden = !!(e.ttlSec && e.dir === "in" && !e.revealed);
+            const msg = document.createElement(timedHidden ? "button" : "div");
+            if (timedHidden) (msg as HTMLButtonElement).type = "button";
             setRenderFocusKey(msg, "history-message:" + historyEntryFocusKey(e));
             msg.className =
                 "arkszept-msg " +
@@ -3698,7 +3708,6 @@ function renderHistory(): void {
             // przychodzaca wiadomosc czasowa przed kliknieciem: placeholder
             // (tresc ukryta, odliczanie startuje od odczytania, placeholder
             // sam nigdy nie wygasa - bezpieczne przy AFK)
-            const timedHidden = !!(e.ttlSec && e.dir === "in" && !e.revealed);
 
             // U6c: przycisk reakcji przy dymkach z biezacej epoki sesji
             // (peer musi rozumiec reakcje - caps bit4); po deklaracji
@@ -3738,16 +3747,22 @@ function renderHistory(): void {
                 // U5: miniatura inline (blob URL, parser przegladarki, zero
                 // interpretacji HTML z payloadu - 15.6 pkt 2); klik = overlay
                 body.textContent = e.text;
+                const openButton = document.createElement("button");
+                setRenderFocusKey(openButton, "history-image:" + historyEntryFocusKey(e));
+                openButton.type = "button";
+                openButton.className = "arkszept-img-open";
+                openButton.title = "Powiększ obraz";
+                openButton.setAttribute("aria-label", "Powiększ obraz");
                 const img = document.createElement("img");
-                setRenderFocusKey(img, "history-image:" + historyEntryFocusKey(e));
                 img.className = "arkszept-img-thumb";
                 img.src = imageUrlFor(e);
                 img.alt = e.text;
-                img.addEventListener("click", (ev) => {
+                openButton.addEventListener("click", (ev) => {
                     ev.stopPropagation();
                     iosOpenOverlay(e);
                 });
-                body.appendChild(img);
+                openButton.appendChild(img);
+                body.appendChild(openButton);
             } else {
                 body.textContent = e.text;
             }
@@ -9070,7 +9085,8 @@ function buildContent(): HTMLElement {
     historyWrap.className = "arkszept-history-wrap";
     historyWrap.appendChild(history);
 
-    const newBelow = document.createElement("div");
+    const newBelow = document.createElement("button");
+    newBelow.type = "button";
     newBelow.className = "arkszept-newbelow";
     newBelow.style.display = "none";
     const newBelowChevron = document.createElement("span");
