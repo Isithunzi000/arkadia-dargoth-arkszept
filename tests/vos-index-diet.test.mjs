@@ -161,6 +161,8 @@ function compileFile(targets, vos) {
     } = deps;
     let vosPreview = null;
     let vosRecording = null;
+    let vosGeneration = 0;
+    let vosProcessingFile = false;
     let settingsOpen = false;
     let helpOpen = false;
     let ttlMenuOpen = false;

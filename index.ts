@@ -2251,6 +2251,24 @@ function onRootKeydown(ev: KeyboardEvent): void {
             ev.stopPropagation();
             return;
         }
+        if (iosEncoding) {
+            iosAbort();
+            renderHistory();
+            applyScrollForActive();
+            setStatus("Przetwarzanie obrazu przerwane", "info");
+            ev.preventDefault();
+            ev.stopPropagation();
+            return;
+        }
+        if (vosProcessingFile) {
+            vosAbort();
+            renderHistory();
+            applyScrollForActive();
+            setStatus("Przetwarzanie pliku audio przerwane", "info");
+            ev.preventDefault();
+            ev.stopPropagation();
+            return;
+        }
         if (iosPreview) {
             iosAbort();
             renderHistory();
@@ -7189,25 +7207,28 @@ async function vosProcessAudioFile(bytes: Uint8Array, name: string): Promise<voi
         setStatus("Wiadomości głosowe wymagają szyfrowania — włącz „Szyfruj szepty”", "error");
         return;
     }
+    // Nowa operacja pliku uniewaznia poprzednia; vosAbort podnosi te sama
+    // generacje, wiec pozny decode/encode nie opublikuje podgladu po anulowaniu.
+    const generation = ++vosGeneration;
     // fala 4.0.21: stan przetwarzania od razu po picku pliku
     vosProcessingFile = true;
     renderHistory();
     await paintYield(); // placeholder musi zdążyć się namalować przed dekodem
-    if (!characterOperationCurrent(operation)) return;
+    if (!characterOperationCurrent(operation) || generation !== vosGeneration) return;
     // fala 4.0.19: dekoder zwraca PCM w oryginalnej probkowaniu — pelne
     // pasmo dla toru Opus; resample 8 k (FIR) dopiero na sciezce Codec2
     let decoded: { pcm: Int16Array; sampleRate: number };
     try {
         decoded = await vos.decodeAudioFile(bytes);
     } catch (err) {
-        if (!characterOperationCurrent(operation)) return;
+        if (!characterOperationCurrent(operation) || generation !== vosGeneration) return;
         console.error("arkszept vos file decode error:", err);
         vosProcessingFile = false;
         renderHistory();
         setStatus("Format nieobsługiwany — nie da się zdekodować pliku audio", "error");
         return;
     }
-    if (!characterOperationCurrent(operation)) return;
+    if (!characterOperationCurrent(operation) || generation !== vosGeneration) return;
     const trimmed = trimSilence(decoded.pcm, decoded.sampleRate);
     if (trimmed.durationMs < 1) {
         vosProcessingFile = false;
@@ -7237,12 +7258,12 @@ async function vosProcessAudioFile(bytes: Uint8Array, name: string): Promise<voi
         try {
             webm = await vos.encodeOpusWebm(capped.pcm, decoded.sampleRate, dietPlan.bitrateBps);
         } catch (err) {
-            if (!characterOperationCurrent(operation)) return;
+            if (!characterOperationCurrent(operation) || generation !== vosGeneration) return;
             console.error("arkszept vos file opus error:", err);
             webm = null; // drabinka spadnie na Codec2
         }
     }
-    if (!characterOperationCurrent(operation)) return;
+    if (!characterOperationCurrent(operation) || generation !== vosGeneration) return;
     vosProcessingFile = false;
     vosPreview = {
         pcm: capped.pcm,

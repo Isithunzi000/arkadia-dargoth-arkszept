@@ -30,6 +30,8 @@ function compile({ ptt = false, layer = "none" } = {}) {
     let pickerOpen = false;
     let iosPreview = null;
     let vosPreview = null;
+    let iosEncoding = false;
+    let vosProcessingFile = false;
     let sasViewOpen = false;
     let ttlMenuOpen = false;
     let settingsOpen = false;

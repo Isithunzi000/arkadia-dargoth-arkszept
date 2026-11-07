@@ -20,6 +20,8 @@ function compile(layer) {
     let pickerOpen = layer === "pickerPreview";
     let iosPreview = null;
     let vosPreview = layer === "pickerPreview" ? {} : null;
+    let iosEncoding = false;
+    let vosProcessingFile = false;
     let sasViewOpen = layer === "sas";
     let ttlMenuOpen = layer === "ttl";
     let settingsOpen = layer === "settings";

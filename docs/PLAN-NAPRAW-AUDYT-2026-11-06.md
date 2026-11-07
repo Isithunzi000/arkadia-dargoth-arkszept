@@ -458,6 +458,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** Escape podczas IME, nagrania, decode, enkodowania, wysyłki, edycji brudnej i wielu modali. Test sprawdza zasoby, szkic i licznik komend.
 - **Zakończenie:** `ui1_escape_layers`, `test_ctrl_discard.py` i nowe stany przetwarzania przechodzą; żaden Escape nie uruchamia komendy gry.
 - **Zależności:** 4.2, E/F i 7.1. K1.
+- **Wykonano 2026-11-07:** Escape obejmuje samotne `iosEncoding` i `vosProcessingFile`, zachowując pierwszeństwo dirty guarda, IME i pozostałych warstw. Anulowanie nie uruchamia komendy gry ani nie przedstawia trwającej wysyłki jako cofniętej. Operacja pliku VoS ma własną generację wspólną z `vosAbort()`, więc późny decode/encode po anulowaniu nie publikuje podglądu; nieanulowane przetwarzanie nadal kończy się poprawnym podglądem. Dowód RED na bazie 6.3: 3 behawioralne awarie i 5 zielonych strażników; po implementacji nowe przypadki 8/8, ukierunkowane testy 22/22, a pełny zestaw Node 24 ma 639/639 testów w 34 zestawach.
 
 #### 6.5. Rerender i fokus
 

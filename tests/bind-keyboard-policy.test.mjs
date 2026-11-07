@@ -28,6 +28,8 @@ function compile({ capturing = false, bind = { code: "KeyV", ctrl: false, alt: f
     let pickerOpen = false;
     let iosPreview = null;
     let vosPreview = null;
+    let iosEncoding = false;
+    let vosProcessingFile = false;
     let sasViewOpen = false;
     let ttlMenuOpen = false;
     let settingsOpen = false;
