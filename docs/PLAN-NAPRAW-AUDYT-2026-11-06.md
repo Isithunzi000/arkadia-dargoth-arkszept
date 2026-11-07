@@ -514,6 +514,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** więcej elementów niż limit, duplikaty, uszkodzony storage, nieznane ID i kolejność ostatnio używanych.
 - **Zakończenie:** `emoji.js`, testy panelu i nowe testy kolekcji przechodzą; rozmiar persist jest ograniczony po każdej operacji.
 - **Zależności:** walidacja storage z 3.11/4.9. K2.
+- **Wykonano 2026-11-07:** wspólna normalizacja odczytu i zapisu ostatnich emoji dopuszcza wyłącznie identyfikatory z aktywnej palety, zachowuje pierwsze wystąpienie w kolejności LRU, deduplikuje i stosuje twardy limit 16. Ten sam limit obowiązuje render panelu oraz persist po każdej operacji, również przy identyfikatorze spoza palety. Uszkodzony JSON i wartość inna niż lista dają pustą historię. Początkowy RED na niezmienionej bazie: 4 awarie behawioralne i 1 przypadek poprawny; panel utworzył 5024 elementy zamiast 16. Końcowy wynik nowych testów: 5/5.
 
 #### 7.3. Codec2 700C — kod i dokumentacja
 
@@ -646,7 +647,7 @@ Plan jest zakończony dopiero, gdy jednocześnie:
 | Wysyłka i storage | 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 4.10 | 10 | zaplanowano |
 | VoS i IoS | 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, 5.10, 5.11, 5.12, 5.13, 5.14, 5.15, 5.16, 5.17, 5.18 | 18 | zaplanowano |
 | Klawiatura i dostępność | 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 6.7, 6.8 | 8 | zaplanowano |
-| Lifecycle i dokumentacja | 7.1, 7.2, 7.3, 7.4 | 4 | 7.1 wykonano; 7.2–7.4 zaplanowano |
+| Lifecycle i dokumentacja | 7.1, 7.2, 7.3, 7.4 | 4 | 7.1–7.2 wykonano; 7.3–7.4 zaplanowano |
 | **Razem** | **wszystkie ustalenia audytu** | **53** | **100% zakresu ma plan** |
 
 ## 11. Decyzje przyjęte 2026-11-06

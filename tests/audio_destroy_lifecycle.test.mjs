@@ -30,7 +30,7 @@ function compileHarness(vos) {
   const start = functionSource("startVosRecording", "finishVosRecording")
     .replace("async function startVosRecording(): Promise<void>", "async function startVosRecording()")
     .replace('const mode: "solo" | "multi" =', "const mode =");
-  const abort = functionSource("vosAbort", "loadEmojiRecent")
+  const abort = functionSource("vosAbort", "normalizeEmojiRecent")
     .replace("function vosAbort(): void", "function vosAbort()");
   const destroyAt = source.indexOf("export async function destroy()");
   assert.ok(destroyAt >= 0);
@@ -40,6 +40,7 @@ function compileHarness(vos) {
   const statuses = [];
   const contact = { encryptOut: true, history: [] };
   const deps = {
+    EMOJI_ALL: [],
     vos,
     statuses,
     apiRef: { aliases: { remove() {} }, triggers: { removeByTag() {} } },
@@ -104,7 +105,7 @@ function compileHarness(vos) {
   };
   const factory = new Function("deps", `
     let {
-      vos, statuses, apiRef, ui, activeContact, setStatus, window, mcVoiceTargets,
+      EMOJI_ALL, vos, statuses, apiRef, ui, activeContact, setStatus, window, mcVoiceTargets,
       VOICE_HARD_STOP_MS, VOICE_HARD_STOP_SOLO_MS, loadVoicePtt,
       aliasId, menuHandle, footerHandle, popup, removeStyle, reassembly, pendingSends,
       controlEcho, noticedEchoes, sweepTimerId, contacts, iosPreviewUrl,

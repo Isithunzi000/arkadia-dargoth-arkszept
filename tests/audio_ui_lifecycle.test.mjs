@@ -32,7 +32,7 @@ function compileUi(vos) {
       .replace("function vosDietLines(n: number, targets: Contact[]): number", "function vosDietLines(n, targets)"),
     functionSource("startVosRecording", "finishVosRecording"),
     functionSource("finishVosRecording", "renderVosRecIndicator"),
-    functionSource("vosAbort", "loadEmojiRecent"),
+    functionSource("vosAbort", "normalizeEmojiRecent"),
   ].join("\n")
     .replaceAll("async function startVosRecording(): Promise<void>", "async function startVosRecording()")
     .replaceAll("async function finishVosRecording(): Promise<void>", "async function finishVosRecording()")
@@ -44,6 +44,7 @@ function compileUi(vos) {
   const statuses = [];
   const contact = { encryptOut: true };
   const deps = {
+    EMOJI_ALL: [],
     vos,
     statuses,
     apiRef: {},
@@ -74,7 +75,7 @@ function compileUi(vos) {
   const factory = new Function("deps", `
     const isImeKeyboardEvent = () => false;
     const {
-      vos, statuses, apiRef, ui, activeContact, setStatus, window, mcVoiceTargets,
+      EMOJI_ALL, vos, statuses, apiRef, ui, activeContact, setStatus, window, mcVoiceTargets,
       VOICE_HARD_STOP_MS, VOICE_HARD_STOP_SOLO_MS, loadVoicePtt,
       loadVoiceBind, isWindowOpen, trimSilence, dietFromWebm,
       voiceDietCapMs, voiceBudgetBytes, voiceTierLines, VOICE_DIET_BITRATE_BPS,

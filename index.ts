@@ -69,7 +69,7 @@ import {
 } from "./vos.js";
 import { demuxOpusWebM, muxOpusWebM, packOpusDiet, unpackOpusDiet } from "./webm.js";
 import { createWebVosAdapter } from "./arkszept_audio.js";
-import { EMOJI_SECTIONS } from "./emoji.js";
+import { EMOJI_ALL, EMOJI_SECTIONS } from "./emoji.js";
 import { createLocalStorageAdapter } from "./storage.js";
 import { createCharacterContext } from "./character_context.js";
 
@@ -7967,20 +7967,34 @@ function vosAbort(): void {
 let emojiOpen = false;
 let emojiQuery = "";
 const LS_EMOJI_RECENT_KEY = "arkszept.emoji_recent";
+// Twardy limit LRU obowiazuje takze dla danych odczytanych z zewnetrznego storage.
 const EMOJI_RECENT_MAX = 16;
+const EMOJI_RECENT_KNOWN = new Set(EMOJI_ALL.map((item) => item.ch));
+
+function normalizeEmojiRecent(value: unknown): string[] {
+    if (!Array.isArray(value)) return [];
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const item of value) {
+        if (typeof item !== "string" || !EMOJI_RECENT_KNOWN.has(item) || seen.has(item)) continue;
+        seen.add(item);
+        result.push(item);
+        if (result.length === EMOJI_RECENT_MAX) break;
+    }
+    return result;
+}
 
 function loadEmojiRecent(): string[] {
     try {
         const raw = localStorage.getItem(LS_EMOJI_RECENT_KEY);
-        const p = raw ? JSON.parse(raw) : [];
-        return Array.isArray(p) ? p.filter((x) => typeof x === "string") : [];
+        return normalizeEmojiRecent(raw ? JSON.parse(raw) : []);
     } catch {
         return [];
     }
 }
 
 async function pushEmojiRecent(ch: string): Promise<boolean> {
-    const list = [ch, ...loadEmojiRecent().filter((x) => x !== ch)].slice(0, EMOJI_RECENT_MAX);
+    const list = normalizeEmojiRecent([ch, ...loadEmojiRecent()]);
     return checkedStorage.set(LS_EMOJI_RECENT_KEY, JSON.stringify(list));
 }
 

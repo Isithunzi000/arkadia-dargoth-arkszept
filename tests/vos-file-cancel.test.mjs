@@ -17,14 +17,14 @@ const processFile = functionSource("vosProcessAudioFile", "renderVosPreview")
   .replace("async function vosProcessAudioFile(bytes: Uint8Array, name: string): Promise<void>", "async function vosProcessAudioFile(bytes, name)")
   .replace("let decoded: { pcm: Int16Array; sampleRate: number };", "let decoded;")
   .replace("let webm: Uint8Array | null = null;", "let webm = null;");
-const abort = functionSource("vosAbort", "loadEmojiRecent")
+const abort = functionSource("vosAbort", "normalizeEmojiRecent")
   .replace("function vosAbort(): void", "function vosAbort()");
 
 function compile(vos) {
   const statuses = [];
   const factory = new Function("deps", `
     const {
-      vos, statuses, apiRef, ui, activeContact, setStatus, mcVoiceTargets,
+      EMOJI_ALL, vos, statuses, apiRef, ui, activeContact, setStatus, mcVoiceTargets,
       VOICE_HARD_STOP_MS, VOICE_HARD_STOP_SOLO_MS,
       trimSilence, cutVoiceCap, dietFromWebm,
       renderPicker, renderHistory, iosAbort, paintYield,
@@ -50,6 +50,7 @@ function compile(vos) {
     };
   `);
   return factory({
+    EMOJI_ALL: [],
     vos, statuses,
     apiRef: {}, ui: {},
     activeContact: () => ({ encryptOut: true }),
