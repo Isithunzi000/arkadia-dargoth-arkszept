@@ -161,6 +161,7 @@ export function makeAudioEnv(opts = {}) {
       this.stopCalls = 0;
       this.ondataavailable = null;
       this.onstop = null;
+      this.onerror = null;
       kit.recorders.push(this);
     }
     start() {
@@ -172,7 +173,15 @@ export function makeAudioEnv(opts = {}) {
       this.stopCalls += 1;
       this.state = "inactive";
       kit.events.push("recorder-stop");
-      queueMicrotask(() => { if (this.onstop) this.onstop(); });
+      queueMicrotask(() => {
+        if (opts.recorderError && this.onerror) {
+          this.onerror({ error: new Error("syntetyczny blad MediaRecorder") });
+        }
+        const suppressStop = opts.noRecorderStop === "first"
+          ? kit.recorders[0] === this
+          : opts.noRecorderStop === true;
+        if (!suppressStop && this.onstop) this.onstop();
+      });
     }
   }
 

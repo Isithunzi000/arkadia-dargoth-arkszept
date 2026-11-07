@@ -337,6 +337,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** brak onstop, onstop po timeoutcie, onerror równoległy, stop podczas zamknięcia i powtórne nagranie. Dokładnie jedno rozstrzygnięcie i zero aktywnych tracków.
 - **Zakończenie:** nowe testy oraz `audio_*lifecycle*`, `test_rec_finish_controls.py` przechodzą na wszystkich docelowych silnikach w końcowej macierzy.
 - **Zależności:** 7.1 i wspólne zasoby E. K1.
+- **Wykonano 2026-11-08:** `stopRecorder()` ma domyślny timeout 2 s oraz wspólne, jednokrotne rozstrzygnięcie przez `onstop`, `onerror`, timeout lub anulowanie. Handlery i timer są zdejmowane przy rozstrzygnięciu, a `cleanupSession()` anuluje oczekiwanie i zatrzymuje tracki także przy zamknięciu. Późne zdarzenie nie ma skutku, błąd nie uruchamia ponownego nagrania ani wysyłki, a użytkownik może świadomie rozpocząć nowe nagranie. Początkowy RED: 3 awarie — brak timeoutu, pominięty `onerror` i zawieszone stop podczas close. Końcowy wynik testu adaptera i powiązanych testów audio/VoS: 71/71. Pełne kontrole: 717/717 Node 24, 350 testów Python z 2 pominiętymi, `tsc --noEmit` bez błędów oraz dwa identyczne buildy ZIP.
 
 #### 5.8. Zasoby WASM i równoległa inicjalizacja
 

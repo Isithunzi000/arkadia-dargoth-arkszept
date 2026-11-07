@@ -19,6 +19,7 @@ function wasmFromB64(b64) {
 
 export function createWebVosAdapter(options = {}) {
   const flushTimeoutMs = options.flushTimeoutMs ?? 2000;
+  const recorderTimeoutMs = options.recorderTimeoutMs ?? 2000;
   let session = null;
   let generation = 0;
   let startPromise = null;
@@ -75,6 +76,7 @@ export function createWebVosAdapter(options = {}) {
     s.closed = true;
     if (session === s) session = null;
     settleFlush(s, abortError());
+    if (s.recorderStopCancel) s.recorderStopCancel();
     try { if (s.recorder && s.recorder.state !== "inactive") s.recorder.stop(); } catch { /* best effort */ }
     try { if (s.source) s.source.disconnect(); } catch { /* best effort */ }
     try { if (s.processor) s.processor.disconnect(); } catch { /* best effort */ }
@@ -127,9 +129,29 @@ export function createWebVosAdapter(options = {}) {
 
   async function stopRecorder(s) {
     if (!s.recorder || s.recorder.state === "inactive") return;
-    const done = new Promise((resolve) => { s.recorder.onstop = () => resolve(); });
-    s.recorder.stop();
-    await done;
+    const recorder = s.recorder;
+    await new Promise((resolve, reject) => {
+      let timer = null;
+      const finish = (error) => {
+        // Jedna operacja ma jedno rozstrzygniecie; pozne zdarzenia sa puste.
+        if (s.recorderStopCancel !== cancel) return;
+        if (timer !== null) clearTimeout(timer);
+        timer = null;
+        s.recorderStopCancel = null;
+        recorder.onstop = null;
+        recorder.onerror = null;
+        if (error) reject(error);
+        else resolve();
+      };
+      const cancel = () => finish(abortError());
+      s.recorderStopCancel = cancel;
+      recorder.onstop = () => finish(null);
+      recorder.onerror = (event) => finish(
+        event && event.error ? event.error : new Error("MediaRecorder onerror"),
+      );
+      timer = setTimeout(() => finish(new Error("MediaRecorder onstop timeout")), recorderTimeoutMs);
+      try { recorder.stop(); } catch (error) { finish(error); }
+    });
   }
 
   async function buildStopResult(s) {
@@ -177,6 +199,7 @@ export function createWebVosAdapter(options = {}) {
       flushTimer: null,
       flushResolve: null,
       flushReject: null,
+      recorderStopCancel: null,
       cleanupPromise: null,
       closed: false,
     };
