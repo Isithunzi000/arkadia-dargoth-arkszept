@@ -218,6 +218,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** seal/persist/transport nieudany w różnych nogach, multipart częściowy w jednej nodze, nowy szkic podczas wysyłki. Oczekiwane wyniki per odbiorca i brak dodatkowych komend.
 - **Zakończenie:** istniejące scenariusze multicast i metadanych nóg pozostają zielone; nowa macierz błędów przechodzi; żaden status nie mówi o odbiorze.
 - **Zależności:** 3.1, 4.1–4.3. K0.
+- **Wykonano 2026-11-06:** każda linia transportu przywraca własną atrybucję operacji bezpośrednio przed komendą, również po przeplataniu niezależnych wysyłek. Tekst i wspólna noga multicastu oraz mediów używają nośnika przechwyconego dla operacji. Rejestracja pending nie nadpisuje aktywnego rekordu: kolizja wygasza oba timery i czasowo blokuje niejednoznaczną korelację bez zatrzymywania świadomego transportu. Notki i tłumienie kolejnych ech są kluczowane przez kontakt oraz `msgId`. Nieoczekiwany błąd jednej nogi daje jej wynik `nie-wyslano`, nie przerywa pozostałych odbiorców i nie czyści szkicu; obejmuje to tekst, VoS i IoS. Nie dodano retry, ACK ani wysyłek w tle. Dowód RED na bazie 4.3 obejmuje 5/5 asercyjnych awarii bez błędów harnessu; po implementacji nowe testy izolacji przechodzą 5/5, a pełny zestaw Node 24 ma 560/560.
 
 #### 4.5. Kolizje form kontaktów
 

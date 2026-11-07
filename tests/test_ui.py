@@ -942,7 +942,7 @@ class TestU3MulticastStatic(unittest.TestCase):
         leg = self.ts.split("function sendMulticastLeg")[1].split("\n}\n")[0]
         self.assertIn("forceBearer", leg,
                       "sendMulticastLeg musi przyjmowac forceBearer (B4.2)")
-        self.assertIn("sendFrameLines(rc, sealed.frame, msgId, forceBearer)",
+        self.assertIn("sendFrameLines(rc, sealed.frame, msgId, bearer, sentRef)",
                       leg, "nogi multicastu: bearer z forceBearer, nie z "
                       "nosnika odbiorcy (B4.2)")
 

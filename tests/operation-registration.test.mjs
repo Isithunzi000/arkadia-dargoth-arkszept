@@ -55,7 +55,7 @@ test("tekst 1:1 ma jedno konto operacji przed pierwszym await obu transportow", 
     const plainTransport = body.indexOf("await sendConsciousCommand(plainOperation");
     assert.ok(plainRegistration >= 0 && plainTransport > plainRegistration);
     const registration = body.indexOf("const sentRef = noteSent(c.name, entry)");
-    const pending = body.indexOf("pendingSends.set(pKey");
+    const pending = body.indexOf("registerPendingSend(pKey");
     const transport = body.indexOf("await sendFrameLines(c, sealed.frame");
     assert.ok(registration >= 0 && pending > registration && transport > pending);
     assert.ok(body.indexOf("lastSentRef = sentRef") < 0, "noteSent jest jedynym miejscem ustawienia referencji tekstu");
@@ -65,7 +65,7 @@ test("tekst 1:1 ma jedno konto operacji przed pierwszym await obu transportow", 
 test("nogi multicastu rejestruja odbiorce przed transportem szyfrowanym i jawnym", OPTS, () => {
     const encrypted = functionSource("sendMulticastLeg");
     const registration = encrypted.indexOf("const sentRef = noteSent(rc.name, entry, leg)");
-    const pending = encrypted.indexOf("pendingSends.set(legKey");
+    const pending = encrypted.indexOf("registerPendingSend(legKey");
     const transport = encrypted.indexOf("await sendFrameLines(rc, sealed.frame");
     assert.ok(registration >= 0 && pending > registration && transport > pending);
     assert.match(encrypted, /if \(sentRef\.failed\)/);
@@ -121,6 +121,7 @@ function sendTextHarness(transport) {
             SEND_ECHO_TIMEOUT_MS, sealErrorMessage, humanizeSealReason,
             captureDraftOperation, claimDraft, releaseDraft, clearDraftIfCurrent,
         } = deps;
+        function registerPendingSend(key, record) { pendingSends.set(key, record); return true; }
         ${body}
         return sendText;
     `);

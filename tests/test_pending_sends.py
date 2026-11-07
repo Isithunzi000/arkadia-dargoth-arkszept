@@ -38,11 +38,17 @@ class TestPendingSendsKeyedByContact(unittest.TestCase):
 
     def test_set_only_keyed_args(self):
         sets_all = re.findall(r"pendingSends\.set\(", SRC)
-        self.assertEqual(len(sets_all), 2, "set: sendText + sendMulticastLeg")
+        self.assertEqual(len(sets_all), 1, "jedyny set: bezkolizyjna rejestracja")
+        register = fn_body("registerPendingSend")
+        self.assertIn("pendingSends.set(key, record)", register)
+        for name in ("sendText", "sendMulticastLeg"):
+            body = fn_body(name)
+            self.assertIn("registerPendingSend(", body)
+            self.assertNotIn("pendingSends.set(", body)
         bare = re.findall(r"pendingSends\.set\(\s*msgId", SRC)
         self.assertEqual(bare, [], "pendingSends.set(msgId, ...) - klucz bez kontaktu")
         self.assertGreaterEqual(SRC.count("pendingKey("), 4,
-                                "pendingKey: definicja + resolvePendingKey + 2 sety")
+                                "pendingKey: definicja + resolvePendingKey + 2 rejestracje")
 
     def test_get_delete_only_with_pendingkey(self):
         bare_get = re.findall(r"pendingSends\.get\(\s*msgId", SRC)

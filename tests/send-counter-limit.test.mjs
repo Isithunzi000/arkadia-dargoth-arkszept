@@ -269,6 +269,7 @@ test("UI pokazuje dokladny komunikat limitu i nie uruchamia transportu", OPTS, a
       pushCapped, noteSent, sendFrameLines, pendingKey, pendingSends, window,
       SEND_ECHO_TIMEOUT_MS, captureDraftOperation, claimDraft, releaseDraft, clearDraftIfCurrent,
     } = deps;
+    function registerPendingSend(key, record) { pendingSends.set(key, record); return true; }
     ${map}
     ${humanize}
     ${formatter}

@@ -157,6 +157,7 @@ test("UI1 destroy resetuje caly stan transient i widokow", async () => {
     const window = { clearInterval() {}, removeEventListener() {} };
     const reassembly = { clear() {} };
     const pendingSends = new Map();
+    const ambiguousPendingSends = { clear() {} };
     const controlEcho = { clear() {} };
     const noticedEchoes = { clear() {} };
     const removeStyle = () => undefined;

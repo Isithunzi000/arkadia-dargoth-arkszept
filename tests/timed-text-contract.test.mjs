@@ -141,6 +141,7 @@ function senderHarness(transportResult = { ok: true, status: "wyslano", sentLine
       pendingSends, window, isWindowOpen, setStatus, humanizeSealReason,
       SEND_ECHO_TIMEOUT_MS, captureDraftOperation, claimDraft, releaseDraft, clearDraftIfCurrent,
     } = deps;
+    function registerPendingSend(key, record) { pendingSends.set(key, record); return true; }
     ${fn}
     return sendText;
   `);

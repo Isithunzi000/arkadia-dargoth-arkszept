@@ -42,7 +42,7 @@ function transportSource() {
 function transportHarness({ lines = ["A", "B", "C"], failAt = null, armorError = false, bearer = "szept" } = {}) {
     const attempts = [];
     const fn = transportSource()
-        .replace(/^async function sendFrameLines\([\s\S]*?\n\): Promise<[\s\S]*?> \{/, "async function sendFrameLines(c, frame, msgId, forceBearer) {")
+        .replace(/^async function sendFrameLines\([\s\S]*?\n\): Promise<[\s\S]*?> \{/, "async function sendFrameLines(c, frame, msgId, forceBearer, sentRef) {")
         .replace("    let lines: string[];", "    let lines;");
     const factory = new Function("deps", `
         const { apiRef, captureCharacterOperation, sendConsciousCommand, armorPayload, bearerCommandFor, TELEPATHY_MAX_LINES } = deps;

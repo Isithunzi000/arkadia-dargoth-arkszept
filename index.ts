@@ -647,11 +647,35 @@ const reassembly = new Reassembler({
     },
 });
 const pendingSends = new Map<string, PendingSend>();
+// Kolizja klucza uniewaznia korelacje echa zamiast nadpisywac rekord innej
+// operacji. Wygaszenie po oknie korelacji pozwala pozniej ponownie uzyc klucza.
+const ambiguousPendingSends = new TtlSet({
+    ttlMs: SEND_ECHO_TIMEOUT_MS,
+    setTimeoutFn: (cb: () => void, ms: number) => window.setTimeout(cb, ms),
+    clearTimeoutFn: (id: number) => window.clearTimeout(id),
+});
 // A1: klucz per kontakt - "nazwa:msgId" (nazwy bez ":", NAME_RE). msgId = 15
 // bitow licznika, wspoldzielone miedzy rozmowami; bez nazwy echo jednej
 // rozmowy kasowaloby oczekujaca wysylke drugiej w tym samym ticku licznika.
 function pendingKey(name: string, msgId: string): string {
     return name + ":" + msgId;
+}
+
+// Rejestracja nigdy nie zastepuje aktywnego rekordu. Przy kolizji oba wpisy
+// traca korelacje echa, ale swiadomy transport obu operacji przebiega dalej.
+function registerPendingSend(key: string, record: PendingSend): boolean {
+    const previous = pendingSends.get(key);
+    if (previous || ambiguousPendingSends.has(key)) {
+        if (previous) {
+            window.clearTimeout(previous.timer);
+            pendingSends.delete(key);
+        }
+        window.clearTimeout(record.timer);
+        ambiguousPendingSends.add(key);
+        return false;
+    }
+    pendingSends.set(key, record);
+    return true;
 }
 // A2: namespace ramek kontrolnych - "ctl:" odcina zderzenie identyfikatora
 // kontrolki z kluczem "nazwa:msgId" pendingSends (te same 3 znaki msgId).
@@ -1010,11 +1034,21 @@ function gateForms(c: Contact, bearer: Bearer, what: string): boolean {
     return false;
 }
 
-async function sendConsciousCommand(operation: CharacterOperation | null, command: string): Promise<boolean> {
+async function sendConsciousCommand(
+    operation: CharacterOperation | null,
+    command: string,
+    sentRef?: SendOperationRef
+): Promise<boolean> {
     if (!characterOperationCurrent(operation)) return false;
     syncCharacterContext();
     if (!apiRef || !characterOperationCurrent(operation)) return false;
     try {
+        // Transporty niezaleznych operacji moga sie przeplatac miedzy awaitami.
+        // Bezposrednio przed kazda komenda przywracamy jej wlasna atrybucje.
+        if (sentRef) {
+            lastSentRef = sentRef;
+            lastSentAt = Date.now();
+        }
         await apiRef.command.send(command, false);
         return characterOperationCurrent(operation);
     } catch (err) {
@@ -1035,7 +1069,8 @@ async function sendFrameLines(
     c: Contact,
     frame: Uint8Array,
     msgId: string,
-    forceBearer?: Bearer
+    forceBearer?: Bearer,
+    sentRef?: SendOperationRef
 ): Promise<FrameSendResult> {
     const operation = captureCharacterOperation(c);
     if (!apiRef || !operation) {
@@ -1067,7 +1102,7 @@ async function sendFrameLines(
     }
     let sentLines = 0;
     for (const line of lines) {
-        const sent = await sendConsciousCommand(operation, bearerCommandFor(bearer, c, line));
+        const sent = await sendConsciousCommand(operation, bearerCommandFor(bearer, c, line), sentRef);
         if (!sent) {
             return {
                 ok: false,
@@ -1802,7 +1837,7 @@ function handleEcho(line: AnsiAwareBuffer, matches: RegExpMatchArray, bearer: Be
             // "ctl:AAA" z "Ktos:AAA" obsluguje matchEcho, zderzenie dwoch
             // rozmow na tym samym msgId obsluguje resolvePendingKey
             const pKey = resolvePendingKey(msgId, echoTarget);
-            const pending = pKey ? pendingSends.get(pKey) : undefined;
+            const pending = pKey && !ambiguousPendingSends.has(pKey) ? pendingSends.get(pKey) : undefined;
             if (pending && pKey) {
                 window.clearTimeout(pending.timer);
                 pendingSends.delete(pKey);
@@ -1815,12 +1850,12 @@ function handleEcho(line: AnsiAwareBuffer, matches: RegExpMatchArray, bearer: Be
                     renderHistory();
                 // notka raz na wiadomosc; echa pozostalych fragmentow tego
                 // msgId znikaja cicho (TtlSet)
-                noticedEchoes.add(msgId);
+                noticedEchoes.add(pKey);
                 const echoTarget = trimEdges(matches && matches[1] ? matches[1] : "");
                 printGame(bearer === "telepatia" ? noticeTelepathyEcho(echoTarget) : noticeEcho(echoTarget));
                 return null;
             }
-            if (noticedEchoes.has(msgId)) return null;
+            if (pKey && noticedEchoes.has(pKey)) return null;
         }
         // obce echo z markerem (nie z tej sesji): zostaje widoczne, pomaranczowo
         return colorWhole(line);
@@ -6046,7 +6081,7 @@ async function sendText(): Promise<void> {
             const plainOperation = captureCharacterOperation(c);
             const plainEntry: HistoryEntry = { ts: Date.now(), dir: "out", text: m, plain: true, bearer: bearer };
             const plainSentRef = noteSent(c.name, plainEntry);
-            const plainSent = await sendConsciousCommand(plainOperation, bearerCommandFor(bearer, c, m));
+            const plainSent = await sendConsciousCommand(plainOperation, bearerCommandFor(bearer, c, m), plainSentRef);
             if (!characterOperationCurrent(plainOperation)) return;
             if (!plainSentRef.failed && plainSent) {
                 pushCapped(c.history, plainEntry, HISTORY_CAP);
@@ -6129,12 +6164,12 @@ async function sendText(): Promise<void> {
         const timer = window.setTimeout(() => {
             if (pendingSends.get(pKey)?.timer === timer) pendingSends.delete(pKey);
         }, SEND_ECHO_TIMEOUT_MS);
-        pendingSends.set(pKey, { contactName: contactName, entry: entry, timer: timer });
+        registerPendingSend(pKey, { contactName: contactName, entry: entry, timer: timer });
         const discardPending = () => {
             window.clearTimeout(timer);
             if (pendingSends.get(pKey)?.timer === timer) pendingSends.delete(pKey);
         };
-        const result = await sendFrameLines(c, sealed.frame, msgId);
+        const result = await sendFrameLines(c, sealed.frame, msgId, bearer, sentRef);
         if (!characterOperationCurrent(operation)) {
             discardPending();
             return;
@@ -6219,8 +6254,12 @@ function sendMulticastLeg(
 ): Promise<void> {
     return new Promise((resolve) => {
         void (async () => {
+            const bearer = forceBearer || bearerOf(rc);
             const operation = captureCharacterOperation(rc);
             if (!apiRef || !operation) {
+                leg.status = "nie-wyslano";
+                leg.reason = "błąd wysyłki";
+                mcAggregate(entry);
                 resolve();
                 return;
             }
@@ -6269,7 +6308,7 @@ function sendMulticastLeg(
             const timer = window.setTimeout(() => {
                 if (pendingSends.get(legKey)?.timer === timer) pendingSends.delete(legKey);
             }, SEND_ECHO_TIMEOUT_MS);
-            pendingSends.set(legKey, {
+            registerPendingSend(legKey, {
                 contactName: rc.name,
                 entry: entry,
                 timer: timer,
@@ -6280,7 +6319,7 @@ function sendMulticastLeg(
                 window.clearTimeout(timer);
                 if (pendingSends.get(legKey)?.timer === timer) pendingSends.delete(legKey);
             };
-            const result = await sendFrameLines(rc, sealed.frame, msgId, forceBearer);
+            const result = await sendFrameLines(rc, sealed.frame, msgId, bearer, sentRef);
             if (!characterOperationCurrent(operation)) {
                 discardPending();
                 resolve();
@@ -6307,7 +6346,15 @@ function sendMulticastLeg(
             mcAggregate(entry);
             if (isWindowOpen() && ui && activeContactName === host.name) renderHistory();
             resolve();
-        })();
+        })().catch((err: unknown) => {
+            // Zadna nieoczekiwana awaria nogi nie moze pozostawic pending ani
+            // odrzucic wspolnej operacji bez ustalenia lokalnego wyniku.
+            console.error("arkszept multicast leg error:", err);
+            leg.status = "nie-wyslano";
+            leg.reason = "błąd wysyłki";
+            mcAggregate(entry);
+            resolve();
+        });
     });
 }
 
@@ -6363,7 +6410,7 @@ async function sendMulticast(host: Contact, m: string, draft: DraftOperation): P
             // noga jawna: encryptOut odbiorcy OFF - jak 1:1, bez sledzenia
             const plainOperation = captureCharacterOperation(rc);
             const plainSentRef = noteSent(rc.name, entry, leg);
-            const plainSent = await sendConsciousCommand(plainOperation, bearerCommandFor("szept", rc, m));
+            const plainSent = await sendConsciousCommand(plainOperation, bearerCommandFor("szept", rc, m), plainSentRef);
             if (!characterOperationCurrent(plainOperation)) return;
             if (plainSentRef.failed) continue;
             if (plainSent) {
@@ -6384,7 +6431,14 @@ async function sendMulticast(host: Contact, m: string, draft: DraftOperation): P
             failed.push({ name: leg.name, reason: leg.reason });
             continue;
         }
-        await sendMulticastLeg(host, rc, entry, leg, mcTextInner(m, ttlSec), "szept");
+        try {
+            await sendMulticastLeg(host, rc, entry, leg, mcTextInner(m, ttlSec), "szept");
+        } catch (err) {
+            console.error("arkszept multicast leg error:", err);
+            leg.status = "nie-wyslano";
+            leg.reason = "błąd wysyłki";
+            mcAggregate(entry);
+        }
         if (leg.status !== "wyslano") failed.push({ name: leg.name, reason: leg.reason || "nie wysłano" });
     }
     mcAggregate(entry);
@@ -6887,7 +6941,14 @@ async function sendVosPreview(): Promise<void> {
             failed.push({ name: leg.name, reason: leg.reason });
             continue;
         }
-        await sendMulticastLeg(host, rc, entry, leg, inner, legsAll.length === 1 ? undefined : "szept");
+        try {
+            await sendMulticastLeg(host, rc, entry, leg, inner, legsAll.length === 1 ? undefined : "szept");
+        } catch (err) {
+            console.error("arkszept voice leg error:", err);
+            leg.status = "nie-wyslano";
+            leg.reason = "błąd wysyłki";
+            mcAggregate(entry);
+        }
         if (!characterOperationCurrent(operation)) return;
         if (leg.status !== "wyslano") failed.push({ name: leg.name, reason: leg.reason || "nie wysłano" });
         // V6: cooldown globalny 120 s — start PO pierwszej udanej nodze
@@ -8024,7 +8085,13 @@ async function sendIosPreview(): Promise<void> {
     }
     // IoS 1-do-1: jedna noga, szeptem (telepatia zakazana - v1.4)
     const leg: McLeg = { name: c.name, status: "pending" };
-    await sendMulticastLeg(c, c, entry, leg, inner, bearerOf(c) === "telepatia" ? undefined : "szept");
+    try {
+        await sendMulticastLeg(c, c, entry, leg, inner, bearerOf(c) === "telepatia" ? undefined : "szept");
+    } catch (err) {
+        console.error("arkszept image leg error:", err);
+        leg.status = "nie-wyslano";
+        leg.reason = "błąd wysyłki";
+    }
     if (!characterOperationCurrent(operation)) return;
     entry.status = leg.status;
     if (leg.status === "wyslano") {
@@ -8077,6 +8144,7 @@ function resetCharacterRuntime(): void {
         window.clearTimeout(p.timer);
     }
     pendingSends.clear();
+    ambiguousPendingSends.clear();
     controlEcho.clear();
     noticedEchoes.clear();
     if (iosCooldownTimer !== null) {
@@ -9194,6 +9262,12 @@ export async function destroy(): Promise<void> {
         }
     }
     pendingSends.clear();
+
+    try {
+        ambiguousPendingSends.clear();
+    } catch {
+        // ignore
+    }
 
     try {
         controlEcho.clear();

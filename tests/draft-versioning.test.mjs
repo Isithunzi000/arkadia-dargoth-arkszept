@@ -203,6 +203,7 @@ function sendTextHarness() {
         let draftContactName = null;
         let draftVersion = 0;
         const claimedDrafts = new Set();
+        function registerPendingSend(key, record) { pendingSends.set(key, record); return true; }
         ${helpers}
         ${body}
         return {
