@@ -7078,7 +7078,40 @@ let vosStopPending: { generation: number; promise: Promise<void> } | null = null
 let vosGeneration = 0;
 // F-4a (audyt W8): id interwalu sweep + URL podgladu obrazu do teardown
 let sweepTimerId: number | null = null;
-let iosPreviewUrl: string | null = null;
+type IosPreviewUrlRecord = { owner: IosPreview; url: string; released: boolean };
+let iosPreviewUrl: IosPreviewUrlRecord | null = null;
+
+// Blob URL należy do konkretnej wersji podglądu. Zwolnienie starej wersji
+// nigdy nie może usunąć ani odwołać zasobu przypisanego nowszemu podglądowi.
+function clearIosPreviewUrl(owner: IosPreview | null = null): void {
+    const held = iosPreviewUrl;
+    if (!held || (owner && held.owner !== owner)) return;
+    iosPreviewUrl = null;
+    if (held.released) return;
+    held.released = true;
+    try { URL.revokeObjectURL(held.url); } catch { /* jsdom: brak revoke */ }
+}
+
+function iosPreviewUrlFor(owner: IosPreview): string | null {
+    if (iosPreview !== owner || iosSt.preview !== owner) return null;
+    if (iosPreviewUrl && iosPreviewUrl.owner !== owner) clearIosPreviewUrl(iosPreviewUrl.owner);
+    if (!iosPreviewUrl) {
+        const held: IosPreviewUrlRecord = {
+            owner,
+            url: ios.createImageUrl(owner.encoded, owner.format),
+            released: false,
+        };
+        // Jeśli właściciel przestał być aktualny, nowy URL pozostaje lokalny
+        // i jest zwalniany bez przypisywania go do globalnego UI.
+        if (iosPreview !== owner || iosSt.preview !== owner) {
+            try { URL.revokeObjectURL(held.url); } catch { /* jsdom: brak revoke */ }
+            return null;
+        }
+        iosPreviewUrl = held;
+    }
+    return iosPreviewUrl.owner === owner && !iosPreviewUrl.released ? iosPreviewUrl.url : null;
+}
+
 // fala 4.0.21: feedback z enkodu/dekodu — stany posrednie renderowane od razu
 let iosEncoding = false; // drabinka AVIF w toku (pick obrazu lub re-enkod szarosci)
 // 7K-B1: sredni czas enkodu per format (pomiar w iosProcessBytes /
@@ -8422,7 +8455,9 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
     // fala B4: nowy pick ZAWSZE wygrywa — stara drabinka uniewazniona
     // (koniec milczacych odrzutow, RED run 41439426331); licznik generacji
     // odrzuci sieroty, gdyby stara drabinka probowala cos opublikowac.
+    const pickedAwayPreview = iosPreview;
     const gen = iosSt.beginPick();
+    clearIosPreviewUrl(pickedAwayPreview);
     iosSyncMirror();
     renderHistory();
     await paintYield(); // placeholder musi zdążyć się namalować przed dekodem
@@ -8542,6 +8577,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
     // a final z pustym captionem ja nadpisywal i kasowal tekst (RED: e2e
     // image 03, lane firefox×firefox CI run 41562347927).
     const capCarry = iosPreview && iosPreview.provisional ? iosPreview.caption : "";
+    const previousPreview = iosPreview;
     const published = iosSt.publishFinal(gen, {
         decoded,
         encoded: chosen.encoded,
@@ -8561,6 +8597,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         setStatus("Błąd kompresji obrazu", "error");
         return;
     }
+    clearIosPreviewUrl(previousPreview);
     iosSyncMirror();
     settingsOpen = false;
     helpOpen = false;
@@ -8658,10 +8695,6 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
         setStatus("W tej skali obraz nie mieści się w limicie linii", "error");
         return;
     }
-    if (iosPreviewUrl) {
-        try { URL.revokeObjectURL(iosPreviewUrl); } catch { /* jsdom: brak revoke */ }
-        iosPreviewUrl = null;
-    }
     const scale = Math.min(1, chosen.maxDim / Math.max(p.decoded.width, p.decoded.height));
     const published = iosSt.publishGray(gen, {
         ...p,
@@ -8681,6 +8714,7 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
         setStatus("Błąd kompresji obrazu", "error");
         return;
     }
+    clearIosPreviewUrl(p);
     iosSyncMirror();
     vosAbort(); // K2: safeguard — update podgladu przy nagrywaniu VoS (nieosiagalny, no-op)
     const graySaved = await saveIosGray(gray);
@@ -8722,9 +8756,23 @@ function renderIosPreview(): void {
 
     const img = document.createElement("img");
     img.className = "arkszept-ios-img";
-    // F-4c: jeden URL na sesje podgladu; revoke w iosAbort/send/destroy
-    if (!iosPreviewUrl) iosPreviewUrl = ios.createImageUrl(iosPreview.encoded, iosPreview.format);
-    img.src = iosPreviewUrl;
+    const urlOwner = iosPreview;
+    const previewUrl = iosPreviewUrlFor(urlOwner);
+    if (!previewUrl) return;
+    img.src = previewUrl;
+    const urlIsCurrent = () => {
+        const held = iosPreviewUrl;
+        return iosPreview === urlOwner && iosSt.preview === urlOwner &&
+            !!held && held.owner === urlOwner && held.url === previewUrl && !held.released;
+    };
+    // Zdarzenie starego elementu może jedynie zwolnić własny, już
+    // nieaktualny zasób. Nie wolno mu zmieniać nowszego podglądu.
+    img.addEventListener("load", () => {
+        if (!urlIsCurrent()) clearIosPreviewUrl(urlOwner);
+    });
+    img.addEventListener("error", () => {
+        if (!urlIsCurrent()) clearIosPreviewUrl(urlOwner);
+    });
     img.alt = "Podgląd obrazu po kompresji";
     view.appendChild(img);
 
@@ -8819,6 +8867,7 @@ function renderIosPreview(): void {
     const cancel = makeButton("popup-btn popup-btn--control popup-btn--ghost arkszept-ios-cancel", "Anuluj", "Porzuć obraz");
     cancel.addEventListener("click", () => {
         iosSt.clear();
+        clearIosPreviewUrl(captionOwner);
         iosSyncMirror();
         renderHistory();
         applyScrollForActive(); // 1c: przywroc pozycje scrolla po modalu
@@ -8889,10 +8938,7 @@ async function sendIosPreview(): Promise<void> {
     c.unseenCount = 0;
     iosSt.clear();
     iosSyncMirror();
-    if (iosPreviewUrl) {
-        try { URL.revokeObjectURL(iosPreviewUrl); } catch { /* jsdom: brak revoke */ }
-        iosPreviewUrl = null;
-    }
+    clearIosPreviewUrl();
     if (isWindowOpen() && ui) {
         renderHistory();
         scrollHistoryToBottom();
@@ -8936,11 +8982,7 @@ async function sendIosPreview(): Promise<void> {
 function iosAbort(): void {
     iosSt.clear(); // fala B4: stan czysty + biezacy enkod uniewazniony
     iosSyncMirror();
-    // F-4c (audyt W8): URL podgladu obrazu do zwolnienia (byl bez revoke)
-    if (iosPreviewUrl) {
-        try { URL.revokeObjectURL(iosPreviewUrl); } catch { /* jsdom: brak revoke */ }
-        iosPreviewUrl = null;
-    }
+    clearIosPreviewUrl();
 }
 
 function iosCloseOverlay(restoreFocus = true): void {
@@ -10177,10 +10219,6 @@ export async function destroy(): Promise<void> {
     try { await ios.close?.(); } catch { /* ignore */ }
     for (const c of contacts.values()) {
         for (const e of c.history) revokeImageUrl(e);
-    }
-    if (iosPreviewUrl) {
-        try { URL.revokeObjectURL(iosPreviewUrl); } catch { /* ignore */ }
-        iosPreviewUrl = null;
     }
     // W9 (audyt): klon URL otwartego overlayu zoomu
     if (iosOverlayUrl) {

@@ -166,6 +166,7 @@ function uiHarness() {
     const history = deps.history;
     const document = deps.document;
     const makeButton = deps.makeButton;
+    const URL = { revokeObjectURL: () => undefined };
     const ui = { history };
     const apiRef = {};
     const iosSt = deps.iosSt;
@@ -187,6 +188,8 @@ function uiHarness() {
     const applyScrollForActive = () => undefined;
     const setStatus = (...args) => { deps.calls.statuses.push(args); };
     const mcMode = "current";
+    ${optionalFunctionSource("clearIosPreviewUrl")}
+    ${optionalFunctionSource("iosPreviewUrlFor")}
     ${optionalFunctionSource("iosSendOperation")}
     ${optionalFunctionSource("iosSendDisabled")}
     ${functionSource("renderIosPreview")}
@@ -214,6 +217,7 @@ function sendHarness() {
     let iosPreviewUrl = null;
     let contact = deps.contact;
     const iosSt = deps.iosSt;
+    const URL = { revokeObjectURL: () => undefined };
     const ui = { history: {} };
     const apiRef = {};
     const activeContactName = contact.name;
@@ -249,6 +253,7 @@ function sendHarness() {
     const renderImgGate = () => undefined;
     const buildImageInner = deps.buildImageInner;
     const assertImageWireFit = deps.assertImageWireFit;
+    ${optionalFunctionSource("clearIosPreviewUrl")}
     ${optionalFunctionSource("iosSendOperation")}
     ${optionalFunctionSource("iosSendDisabled")}
     ${functionSource("sendIosPreview")}

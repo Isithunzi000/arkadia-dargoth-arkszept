@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 
 const source = readFileSync(process.env.ARKSZEPT_INDEX || new URL("../index.ts", import.meta.url), "utf8");
@@ -335,6 +336,8 @@ function compileHistory(document, contacts, mode = "edit") {
   const historyCode = js(body("renderHistory"), "renderHistory");
   const editCode = js(body("buildEditInline"), "buildEditInline");
   const vosCode = js(body("renderVosPreview"), "renderVosPreview");
+  const iosUrlClearCode = stripTypeScriptTypes(body("clearIosPreviewUrl"), { mode: "strip" });
+  const iosUrlForCode = stripTypeScriptTypes(body("iosPreviewUrlFor"), { mode: "strip" });
   const iosCode = js(body("renderIosPreview"), "renderIosPreview");
   const ui = {
     history: document.createElement("div"),
@@ -373,6 +376,7 @@ function compileHistory(document, contacts, mode = "edit") {
     const renderHelpView = () => undefined;
     const buildAddInline = () => undefined;
     const ios = { createImageUrl: () => "blob:ios" };
+    const URL = { revokeObjectURL: () => undefined };
     const iosSt = {
       grayRecalc: false,
       grayTarget: false,
@@ -424,6 +428,8 @@ function compileHistory(document, contacts, mode = "edit") {
     ${helperCode}
     ${editCode}
     ${vosCode}
+    ${iosUrlClearCode}
+    ${iosUrlForCode}
     ${iosCode}
     ${historyCode}
     return {

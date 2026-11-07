@@ -384,6 +384,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** dwa enkody z odwróconym zakończeniem, szybkie zastąpienie obrazu, błąd load starego URL i zamknięcie przed onload.
 - **Zakończenie:** testy generacji i URL przechodzą; podgląd zawsze odpowiada aktualnym bajtom i nigdy nie odwołuje się do odwołanego URL.
 - **Zależności:** 5.13 i 5.18. K1.
+- **Wykonano 2026-11-08:** `iosPreviewUrl` jest rekordem z właścicielem, adresem i znacznikiem zwolnienia. `iosPreviewUrlFor()` zwalnia poprzednią wersję przed utworzeniem nowej, a `clearIosPreviewUrl()` działa idempotentnie i nie dotyka zasobu innego właściciela. Anulowanie, nowy pick, final, przeliczenie szarości, wysyłka i `iosAbort()` zwalniają właściwy adres; zdarzenia `load` oraz `error` sprawdzają właściciela. Początkowy RED: 5 z 7 przypadków; końcowe nowe testy 7/7 i zestaw powiązany 87/87. Pełne kontrole: 747/747 Node 24, 350 testów Python z 2 pominiętymi, `tsc --noEmit` bez błędów oraz dwa identyczne buildy ZIP.
 
 #### 5.13. Globalne skutki starych generacji IoS
 
