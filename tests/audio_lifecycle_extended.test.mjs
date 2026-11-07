@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { deferred, makeAudioEnv } from "./audio_worklet_testkit.mjs";
+import { resampleTo8k } from "../vos.js";
 
 async function withEnv(opts, fn) {
   const kit = makeAudioEnv(opts);
@@ -198,6 +199,37 @@ test("adapter: fallback 16 kHz resampluje dokladnie do polowy probek 8 kHz", asy
     assert.equal(result.sampleRate, 8000);
     assert.equal(result.pcm.length, 64);
   });
+});
+
+test("5.6 adapter: fallback 44,1/48/96 kHz filtruje sygnal powyzej Nyquista", async () => {
+  for (const deviceRate of [44100, 48000, 96000]) {
+    await withEnv({ constructorError: "NotSupportedError", deviceRate }, async (kit) => {
+      const a = await adapter();
+      await a.start();
+      const samples = Float32Array.from(
+        { length: deviceRate },
+        (_, i) => 0.75 * Math.sin(2 * Math.PI * 6000 * i / deviceRate),
+      );
+      kit.pump(samples);
+      const result = await a.stop();
+      const expected = resampleTo8k(samples, deviceRate);
+      assert.equal(result.sampleRate, 8000);
+      assert.equal(result.pcm.length, 8000);
+      assert.deepEqual(result.pcm, expected);
+
+      const ratio = deviceRate / 8000;
+      const aliased = new Int16Array(Math.floor(samples.length / ratio));
+      for (let i = 0; i < aliased.length; i++) {
+        aliased[i] = Math.round(samples[Math.floor(i * ratio)] * 32767);
+      }
+      const rms = (pcm) => {
+        const middle = pcm.slice(64, -64);
+        return Math.sqrt(middle.reduce((sum, value) => sum + value * value, 0) / middle.length);
+      };
+      assert.ok(rms(result.pcm) < rms(aliased) * 0.35,
+        `pozostaly alias przy ${deviceRate} Hz: ${rms(result.pcm)} >= ${rms(aliased) * 0.35}`);
+    });
+  }
 });
 
 test("adapter: MediaRecorder konczy sie przed jedynym flushem workleta", async () => {

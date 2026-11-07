@@ -328,6 +328,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** syntetyczny sygnał powyżej pasma Nyquista przy 44,1/48/96 kHz, pomiar energii aliasu i zgodność długości po resamplingu. Testy urządzeniowe sprawdzają faktyczny stream.
 - **Zakończenie:** nowe testy DSP i istniejące złote wektory audio przechodzą; brak regresji capu i szacowanego czasu.
 - **Zależności:** 5.3; weryfikacja dynamiczna przeglądarek. K1.
+- **Wykonano 2026-11-08:** zapasowy tor mikrofonu, gdy urządzenie nie zapewnia 8 kHz, używa teraz wspólnego `resampleTo8k` z filtrem windowed-sinc zamiast prostej decymacji. Test adaptera dla rzeczywistych wartości 44,1/48/96 kHz sprawdza długość 8000 próbek, zgodność z wynikiem filtra oraz co najmniej 65% redukcji energii aliasu dla tonu 6 kHz; pomiar pomija przejścia brzegowe filtra. Początkowy RED: przy 44,1 kHz adapter zwrócił próbki decymowane zamiast filtrowane. Końcowy wynik testu adaptera i powiązanych testów audio/VoS: 68/68. Pełne kontrole: 714/714 Node 24, 350 testów Python z 2 pominiętymi, `tsc --noEmit` bez błędów oraz dwa identyczne buildy ZIP.
 
 #### 5.7. Brak timeoutu MediaRecorder `onstop`
 

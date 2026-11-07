@@ -6,7 +6,7 @@
 // .__arkszeptVosAdapter — ta sama szew co w rp (twin W5.6).
 import { CODEC2_WASM_B64, OPUS_WASM_B64 } from "./vos_wasm.js";
 import { muxOpusWebM, demuxOpusWebM } from "./webm.js";
-import { downmixToMono, resampleTo48k } from "./vos.js";
+import { downmixToMono, resampleTo8k, resampleTo48k } from "./vos.js";
 import { ARKSZEPT_AUDIO_WORKLET_SOURCE } from "./arkszept_audio_worklet.js";
 
 // binaria WASM z base64 bundle'a (strictny b64 — dane sa nasze)
@@ -151,11 +151,9 @@ export function createWebVosAdapter(options = {}) {
       : null;
     ensureActive(s);
     if (sr !== 8000) {
-      const ratio = sr / 8000;
-      const length = Math.floor(pcm.length / ratio);
-      const downsampled = new Int16Array(length);
-      for (let i = 0; i < length; i++) downsampled[i] = pcm[Math.floor(i * ratio)];
-      return { pcm: downsampled, sampleRate: 8000, webm };
+      // Urzadzenie moze zignorowac zadane 8 kHz. Przed kodekiem stosujemy ten
+      // sam filtr antyaliasingowy co tor plikowy, zamiast prostej decymacji.
+      return { pcm: resampleTo8k(f32, sr), sampleRate: 8000, webm };
     }
     return { pcm, sampleRate: 8000, webm };
   }
