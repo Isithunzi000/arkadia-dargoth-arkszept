@@ -42,6 +42,86 @@ export function validateImageInputBytes(byteLength) {
     return byteLength;
 }
 
+/**
+ * Odczyt wymiarow z naglowka bez dekodowania pikseli. Nieznany lub
+ * niekompletny naglowek zwraca null i pozostawia decyzje dekoderowi.
+ * JPEG z EXIF pomija resize, aby zachowac orientacje wejsciowego obrazu.
+ */
+export function readImageMetadata(bytes) {
+    if (!(bytes instanceof Uint8Array) || bytes.byteLength < 10) return null;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const length = bytes.byteLength;
+    const has = (offset, size) => offset >= 0 && size >= 0 && offset + size <= length;
+    const u16 = (offset, little = false) => view.getUint16(offset, little);
+    const u32 = (offset, little = false) => view.getUint32(offset, little);
+    const text = (offset, value) => {
+        if (!has(offset, value.length)) return false;
+        for (let i = 0; i < value.length; i += 1) {
+            if (bytes[offset + i] !== value.charCodeAt(i)) return false;
+        }
+        return true;
+    };
+    const result = (width, height, allowResize = true) => ({ width, height, allowResize });
+
+    if (text(0, "\x89PNG\r\n\x1a\n")) {
+        if (!has(0, 24) || u32(8) !== 13 || !text(12, "IHDR")) return null;
+        return result(u32(16), u32(20));
+    }
+    if (text(0, "GIF87a") || text(0, "GIF89a")) {
+        return result(u16(6, true), u16(8, true));
+    }
+    if (has(0, 2) && bytes[0] === 0xff && bytes[1] === 0xd8) {
+        let offset = 2;
+        let exif = false;
+        while (offset < length) {
+            if (bytes[offset] !== 0xff) return null;
+            while (offset < length && bytes[offset] === 0xff) offset += 1;
+            if (offset >= length) return null;
+            const marker = bytes[offset++];
+            if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+            if (marker === 0xd9 || marker === 0xda || !has(offset, 2)) return null;
+            const segmentSize = u16(offset);
+            if (segmentSize < 2 || !has(offset, segmentSize)) return null;
+            if (marker === 0xe1 && segmentSize >= 8 && text(offset + 2, "Exif\0\0")) exif = true;
+            const sof = (marker >= 0xc0 && marker <= 0xc3) ||
+                (marker >= 0xc5 && marker <= 0xc7) ||
+                (marker >= 0xc9 && marker <= 0xcb) ||
+                (marker >= 0xcd && marker <= 0xcf);
+            if (sof) {
+                if (segmentSize < 8) return null;
+                return result(u16(offset + 5), u16(offset + 3), !exif);
+            }
+            offset += segmentSize;
+        }
+        return null;
+    }
+    if (text(0, "RIFF") && text(8, "WEBP") && has(0, 20)) {
+        if (u32(4, true) > length - 8) return null;
+        let offset = 12;
+        while (has(offset, 8)) {
+            const chunkSize = u32(offset + 4, true);
+            const data = offset + 8;
+            if (!has(data, chunkSize)) return null;
+            if (text(offset, "VP8X") && chunkSize >= 10) {
+                const width = 1 + bytes[data + 4] + bytes[data + 5] * 256 + bytes[data + 6] * 65536;
+                const height = 1 + bytes[data + 7] + bytes[data + 8] * 256 + bytes[data + 9] * 65536;
+                return result(width, height);
+            }
+            if (text(offset, "VP8 ") && chunkSize >= 10 &&
+                bytes[data + 3] === 0x9d && bytes[data + 4] === 0x01 && bytes[data + 5] === 0x2a) {
+                return result(u16(data + 6, true) & 0x3fff, u16(data + 8, true) & 0x3fff);
+            }
+            if (text(offset, "VP8L") && chunkSize >= 5 && bytes[data] === 0x2f) {
+                const bits = bytes[data + 1] + bytes[data + 2] * 256 +
+                    bytes[data + 3] * 65536 + bytes[data + 4] * 16777216;
+                return result(1 + bits % 16384, 1 + Math.floor(bits / 16384) % 16384);
+            }
+            offset = data + chunkSize + (chunkSize % 2);
+        }
+    }
+    return null;
+}
+
 export function validateImageDimensions(width, height) {
     if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) {
         throw iosLimitError("IOS_DIMENSIONS_INVALID", "Nieprawidlowe wymiary obrazu");

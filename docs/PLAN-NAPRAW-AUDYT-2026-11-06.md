@@ -411,6 +411,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** duże proporcje i wymiary, dekoder bez resize, przekroczenie limitu przed canvas oraz pomiar szczytowych alokacji w dostępnych środowiskach.
 - **Zakończenie:** testy graniczne i dynamiczne Chromium/Firefox/WebKit przechodzą; błąd dekodowania zwalnia bitmapy i nie blokuje kolejnej świadomej próby.
 - **Zależności:** 5.10, weryfikacja dynamiczna. K1.
+- **Wykonano 2026-11-08:** `readImageMetadata()` odczytuje wymiary PNG, JPEG, GIF oraz WebP VP8/VP8L/VP8X bez dekodowania pikseli i sprawdza limity przed `createImageBitmap` oraz canvas. Duże obrazy są preferencyjnie dekodowane z resize do najwyżej 1024 px na dłuższej krawędzi; zignorowane lub odrzucone opcje mają kontrolowany fallback do canvas o docelowych wymiarach, a nieznane nagłówki zachowują walidację po dekodzie. JPEG z wykrytym EXIF nie korzysta z resize, aby zachować orientację. Bitmapa jest zamykana także po błędzie, a kolejna świadoma próba działa. Ostateczny RED na bazie 5.14: 13 z 16 przypadków, po implementacji nowe testy 16/16 i zestaw powiązany 96/96. Dynamiczny scenariusz w `e2e/media.spec.ts` mierzy opcje resize oraz alokacje RGBA i sprawdza odrzucenie nagłówka przed dekoderem; pełna macierz pozostaje jednorazową kontrolą przed wydaniem. Pełne kontrole: 780/780 Node 24 w 34 zestawach, 350 testów Python z 2 pominiętymi, `tsc --noEmit` bez błędów oraz dwa identyczne buildy ZIP.
 
 #### 5.16. Warunkowe `bytes.buffer`
 

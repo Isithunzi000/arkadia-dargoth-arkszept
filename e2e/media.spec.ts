@@ -99,6 +99,36 @@ function makePng(size: number): Buffer {
     ]);
 }
 
+function makeSolidPng(width: number, height: number): Buffer {
+    const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(width, 0);
+    ihdr.writeUInt32BE(height, 4);
+    ihdr[8] = 8;
+    ihdr[9] = 6;
+    const raw = Buffer.alloc(height * (width * 4 + 1));
+    for (let y = 0; y < height; y++) {
+        const row = y * (width * 4 + 1);
+        for (let x = 0; x < width; x++) raw[row + 4 + x * 4] = 255;
+    }
+    return Buffer.concat([
+        sig,
+        pngChunk('IHDR', ihdr),
+        pngChunk('IDAT', zlib.deflateSync(raw)),
+        pngChunk('IEND', Buffer.alloc(0)),
+    ]);
+}
+
+function makeHeaderOnlyPng(width: number, height: number): Buffer {
+    const sig = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(width, 0);
+    ihdr.writeUInt32BE(height, 4);
+    ihdr[8] = 8;
+    ihdr[9] = 6;
+    return Buffer.concat([sig, pngChunk('IHDR', ihdr), pngChunk('IEND', Buffer.alloc(0))]);
+}
+
 // pseudo-fotka: gradient z domieszka blokowego szumu (mulberry32) — ten
 // sam charakter materiału co fixture vitest (amp 0.6, block 6, seed 42):
 // kompresuje sie na tyle dobrze, ze na starej 7-rungowej drabince
@@ -268,6 +298,59 @@ test.describe('arkszept e2e: glos i obraz na zywym kliencie (fake mic)', () => {
         const src = await thumb.getAttribute('src');
         expect(src?.startsWith('blob:'), 'miniatura z blob: URL (createObjectURL)').toBe(true);
         await P.B.page.screenshot({path: path.join(AUDIT_DIR, 'media-image-received.png')});
+    });
+
+    test('obraz: resize dekodera ogranicza RGBA, a limit naglowka poprzedza dekoder', async () => {
+        await openConversation(P.A.page, 'Bartek');
+        await P.A.page.evaluate(() => localStorage.removeItem('arkszept.v3.ios.cooldown'));
+        await P.A.page.evaluate(() => {
+            const w = window as any;
+            w.__iosDecode515 = {bitmapCalls: [], reads: []};
+            w.createImageBitmap = new Proxy(w.createImageBitmap, {
+                apply(target: typeof createImageBitmap, thisArg: unknown, args: unknown[]) {
+                    w.__iosDecode515.bitmapCalls.push({options: args[1] ?? null});
+                    return Reflect.apply(target, thisArg, args);
+                },
+            });
+            const proto = CanvasRenderingContext2D.prototype;
+            proto.getImageData = new Proxy(proto.getImageData, {
+                apply(target: typeof proto.getImageData, thisArg: unknown, args: unknown[]) {
+                    w.__iosDecode515.reads.push({width: args[2], height: args[3]});
+                    return Reflect.apply(target, thisArg, args);
+                },
+            });
+        });
+        const widePath = path.join(os.tmpdir(), 'arkszept-e2e-decode-wide.png');
+        fs.writeFileSync(widePath, makeSolidPng(2048, 64));
+        await P.A.page.locator(`${POPUP} .arkszept-tool-img`).click({timeout: 15000});
+        await P.A.page.setInputFiles(`${POPUP} input.arkszept-img-input`, widePath);
+        const prev = P.A.page.locator(`${POPUP} .arkszept-ios-preview`);
+        await prev.waitFor({state: 'visible', timeout: 60000});
+        await expect(prev).toContainText('AVIF', {timeout: 60000});
+        await expect(prev.locator('.arkszept-ios-meta')).toContainText('1024×32');
+        const measured = await P.A.page.evaluate(() => (window as any).__iosDecode515);
+        expect(measured.bitmapCalls[0].options).toEqual({
+            resizeWidth: 1024,
+            resizeHeight: 32,
+            resizeQuality: 'high',
+        });
+        expect(measured.reads).toContainEqual({width: 1024, height: 32});
+        expect(measured.reads).not.toContainEqual({width: 2048, height: 64});
+
+        const oversizedPath = path.join(os.tmpdir(), 'arkszept-e2e-decode-oversized.png');
+        fs.writeFileSync(oversizedPath, makeHeaderOnlyPng(16385, 1));
+        await P.A.page.evaluate(() => {
+            const audit = (window as any).__iosDecode515;
+            audit.bitmapCalls.length = 0;
+            audit.reads.length = 0;
+            localStorage.removeItem('arkszept.v3.ios.cooldown');
+        });
+        await P.A.page.setInputFiles(`${POPUP} input.arkszept-img-input`, oversizedPath);
+        await expect(P.A.page.locator(`${POPUP} .arkszept-status`))
+            .toContainText('Obraz ma zbyt duże wymiary', {timeout: 15000});
+        const rejected = await P.A.page.evaluate(() => (window as any).__iosDecode515);
+        expect(rejected.bitmapCalls, 'limit naglowka przed natywnym dekoderem').toEqual([]);
+        expect(rejected.reads, 'brak alokacji RGBA po odrzuceniu naglowka').toEqual([]);
     });
 
     test('obraz: checkbox skali szarosci — wyzszy rung niz kolor + persist (A3/1a)', async () => {

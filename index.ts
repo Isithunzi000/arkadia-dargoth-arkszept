@@ -41,6 +41,7 @@ import {
 import {
     IMAGE_FORMAT_AVIF,
     IMAGE_FORMAT_WEBP,
+    IMAGE_MAX_DIM,
     IOS_COOLDOWN_LS_KEY,
     IOS_DECODE_TIMEOUT_MS,
     IOS_PRESETS,
@@ -48,6 +49,7 @@ import {
     assertImageWireFit,
     cooldownRemaining,
     imageWireLines,
+    readImageMetadata,
     runIosLadder,
     validateDecodedImage,
     validateImageDimensions,
@@ -560,24 +562,62 @@ function createWebIosAdapter(): IosAdapter {
     return {
         async decodeImage(bytes) {
             validateImageInputBytes(bytes.byteLength);
+            const metadata = readImageMetadata(bytes);
+            // Znane naglowki odrzucaja bombe wymiarow przed wywolaniem dekodera.
+            if (metadata) validateImageDimensions(metadata.width, metadata.height);
             const blob = new Blob([bytes.buffer as ArrayBuffer]);
-            const bmp = await createImageBitmap(blob);
+            const targetFor = (width: number, height: number) => {
+                validateImageDimensions(width, height);
+                const scale = Math.min(1, IMAGE_MAX_DIM / Math.max(width, height));
+                return {
+                    width: Math.max(1, Math.round(width * scale)),
+                    height: Math.max(1, Math.round(height * scale)),
+                };
+            };
+            const sourceTarget = metadata && metadata.allowResize
+                ? targetFor(metadata.width, metadata.height)
+                : null;
+            const resize = sourceTarget !== null &&
+                (sourceTarget.width !== metadata.width || sourceTarget.height !== metadata.height);
+            let bmp: ImageBitmap;
+            if (resize && sourceTarget) {
+                try {
+                    bmp = await createImageBitmap(blob, {
+                        resizeWidth: sourceTarget.width,
+                        resizeHeight: sourceTarget.height,
+                        resizeQuality: "high",
+                    });
+                } catch (err) {
+                    // TypeError oznacza brak obslugi opcji. Blad samego obrazu
+                    // nie uzasadnia ponownego, pelnego dekodowania.
+                    if (!(err instanceof TypeError)) throw err;
+                    bmp = await createImageBitmap(blob);
+                }
+            } else {
+                bmp = await createImageBitmap(blob);
+            }
             try {
-                // Wymiary i limit pikseli sprawdzamy przed alokacja canvas/RGBA.
                 const bmpW = bmp.width;
                 const bmpH = bmp.height;
-                validateImageDimensions(bmpW, bmpH);
+                const target = targetFor(bmpW, bmpH);
+                // Silnik moze zignorowac resize. Canvas ma wtedy od razu
+                // docelowe wymiary; pelny bitmapowy dekod nie jest dodatkowo
+                // kopiowany do canvas o rozmiarze zrodla.
                 const canvas = document.createElement("canvas");
-                canvas.width = bmpW;
-                canvas.height = bmpH;
+                canvas.width = target.width;
+                canvas.height = target.height;
                 const g = canvas.getContext("2d");
                 if (!g) throw new Error("brak canvas 2d");
-                g.drawImage(bmp, 0, 0);
-                const data = g.getImageData(0, 0, bmpW, bmpH);
+                if (target.width === bmpW && target.height === bmpH) {
+                    g.drawImage(bmp, 0, 0);
+                } else {
+                    g.drawImage(bmp, 0, 0, target.width, target.height);
+                }
+                const data = g.getImageData(0, 0, target.width, target.height);
                 const decoded = {
                     rgba: new Uint8Array(data.data.buffer.slice(0)),
-                    width: bmpW,
-                    height: bmpH,
+                    width: target.width,
+                    height: target.height,
                 };
                 validateDecodedImage(decoded);
                 return decoded;
