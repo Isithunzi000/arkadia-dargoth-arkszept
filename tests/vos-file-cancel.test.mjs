@@ -14,7 +14,7 @@ function functionSource(name, nextName) {
 }
 
 const processFile = functionSource("vosProcessAudioFile", "renderVosPreview")
-  .replace("async function vosProcessAudioFile(bytes: Uint8Array, name: string): Promise<void>", "async function vosProcessAudioFile(bytes, name)")
+  .replace("async function vosProcessAudioFile(bytes: Uint8Array, name: string, fileGeneration: number | null = null): Promise<void>", "async function vosProcessAudioFile(bytes, name, fileGeneration = null)")
   .replace("let decoded: { pcm: Int16Array; sampleRate: number };", "let decoded;")
   .replace("let webm: Uint8Array | null = null;", "let webm = null;");
 const abort = functionSource("vosAbort", "normalizeEmojiRecent")

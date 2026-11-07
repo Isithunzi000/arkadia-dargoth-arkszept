@@ -7606,13 +7606,17 @@ async function readFileForCharacter(file: Blob): Promise<Uint8Array | null> {
 }
 
 async function vosProcessPickedFile(file: File): Promise<void> {
+    // Tozsamosc operacji powstaje przy wyborze, nie po await arrayBuffer():
+    // starszy odczyt konczacy sie pozniej nie moze wyprzedzic nowszego pliku.
+    const generation = ++vosGeneration;
     const bytes = await readFileForCharacter(file);
-    if (!bytes) return;
-    await vosProcessAudioFile(bytes, file.name);
+    if (!bytes || generation !== vosGeneration) return;
+    await vosProcessAudioFile(bytes, file.name, generation);
 }
 
-async function vosProcessAudioFile(bytes: Uint8Array, name: string): Promise<void> {
-    if (!apiRef || !ui || vosPreview || vosRecording) return;
+async function vosProcessAudioFile(bytes: Uint8Array, name: string, fileGeneration: number | null = null): Promise<void> {
+    const generation = fileGeneration ?? ++vosGeneration;
+    if (generation !== vosGeneration || !apiRef || !ui || vosRecording) return;
     const c = activeContact();
     if (!c) return;
     const operation = captureCharacterOperation(c);
@@ -7623,7 +7627,6 @@ async function vosProcessAudioFile(bytes: Uint8Array, name: string): Promise<voi
     }
     // Nowa operacja pliku uniewaznia poprzednia; vosAbort podnosi te sama
     // generacje, wiec pozny decode/encode nie opublikuje podgladu po anulowaniu.
-    const generation = ++vosGeneration;
     // fala 4.0.21: stan przetwarzania od razu po picku pliku
     vosProcessingFile = true;
     renderHistory();

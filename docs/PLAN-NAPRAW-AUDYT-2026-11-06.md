@@ -283,6 +283,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** dwa pliki z odwróconą kolejnością zakończeń, błąd starszego po sukcesie nowszego, zmiana kontaktu/postaci i zamknięcie podczas decode.
 - **Zakończenie:** nowe testy toru pliku oraz istniejące `vos-file-tor.test.mjs` przechodzą; wyświetlany i wysyłany jest wyłącznie aktualny plik.
 - **Zależności:** wspólne wersje UI z C/D. K1.
+- **Wykonano 2026-11-07:** tożsamość operacji pliku powstaje przy wyborze, przed `arrayBuffer()`, i jest przekazywana przez odczyt do decode/transcode. Starszy wybór kończący odczyt później nie może unieważnić nowszego przetwarzania. Istniejący podgląd nie blokuje nowszego pliku. Dotychczasowe kontrole generacji po awaitach, zmiany postaci i destroy pozostają zachowane; stary błąd nie publikuje statusu ani podglądu. Początkowy RED: 2 awarie behawioralne i 3 przypadki poprawne, bez błędów harnessu. Końcowy wynik nowych i powiązanych testów toru: 16/16.
 
 #### 5.2. `sendVosPreview()` na globalnym podglądzie
 

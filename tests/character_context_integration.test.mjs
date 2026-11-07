@@ -309,6 +309,7 @@ async function vosProcessPickedFile(file) {
       captureCharacterOperation, characterOperationCurrent,
       iosProcessBytes, vosProcessAudioFile,
     } = deps;
+    let vosGeneration = 0;
     ${readFile}
     ${iosFile}
     ${vosFile}
