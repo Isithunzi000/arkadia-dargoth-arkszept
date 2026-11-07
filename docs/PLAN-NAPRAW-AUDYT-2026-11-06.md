@@ -485,6 +485,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** automatyczne kontrole nazw i relacji, otwarcie/zamknięcie każdego dialogu, błąd formularza i wynik multipart. Testy nie mogą dopuszczać delivered/read jako stanu odbiorcy.
 - **Zakończenie:** kontrole dostępności i końcowa macierz przechodzą; live region nie ogłasza stale starych operacji.
 - **Zależności:** C/D/G. K1.
+- **Wykonano 2026-11-07:** pola dodawania i edycji kontaktu mają dostępne nazwy, stałe powiązanie z komunikatem błędu oraz `aria-invalid` tylko na niepoprawnych polach; błędy są ogłaszane jako `alert`, a poprawna walidacja usuwa stary komunikat. Główny status jest jednym regionem `status` z `aria-live="polite"` i nie zapisuje ponownie niezmienionego tekstu. Oba menu mają role pozycji, jeden aktywny punkt Tab, obsługę strzałek/Home/End, fokus początkowy przy otwarciu oraz poprawne zawijanie i pomijanie pozycji wyłączonych. Dialogi mają nazwy, opisy i zgodną z zachowaniem wartość `aria-modal`; przetwarzanie VoS/IoS ustawia `aria-busy` i osobny umiarkowany status. Wyszukiwarka emoji oraz przełącznik wyciszenia mają dostępne nazwy, a wyniki multipart nadal opisują wyłącznie lokalny transport, bez odbioru i przeczytania. Dowód RED na bazie 6.6: 16 awarii i 1 zielony strażnik; po implementacji scenariusze 6.7 mają 17/17, pełny Node 24 ma 671/671 testów w 34 zestawach, Python 350 testów OK (2 pominięte), `tsc --noEmit` przechodzi, a dwa buildy ZIP są bajtowo identyczne.
 
 #### 6.8. Końcowe białe znaki przy telepatii
 

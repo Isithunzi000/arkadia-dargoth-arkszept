@@ -2642,6 +2642,7 @@ const STYLE_CSS =
     ".arkszept-conv-pane>div:empty{display:none}" +
     ".arkszept-conv-pane>*{flex:0 0 auto;}" +
     ".arkszept-hidden{display:none!important;}" +
+    ".arkszept-sr-only{position:absolute;width:calc(1px * var(--window-font-scale, 1));height:calc(1px * var(--window-font-scale, 1));padding:0;margin:calc(-1px * var(--window-font-scale, 1));overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;}" +
     // U1: lista kontaktow (UI-v3 pkt 3) - awatar, podglad, mini-ikony, badge
     ".arkszept-search{width:100%;box-sizing:border-box;}" +
     ".arkszept-contact-list{display:flex;flex-direction:column;gap:0.15rem;flex:1 1 auto;min-height:0;overflow-y:auto;outline:none;}" +
@@ -2988,7 +2989,8 @@ const MSG_CRYPTO_ON = "Szyfrowanie szeptów włączone";
 
 function setStatus(text: string, kind: StatusKind = "info"): void {
     if (!ui) return;
-    ui.status.textContent = text;
+    // Nie powtarzaj niezmienionego komunikatu w regionie na zywo.
+    if (ui.status.textContent !== text) ui.status.textContent = text;
     // W2: status ma ellipsis (nowrap + overflow:hidden) - pelny tekst
     // musi byc w title, inaczej uciety status jest nieczytelny (regula
     // W1: ellipsis-by-design tylko z title==pelny tekst, jak banner).
@@ -3353,6 +3355,7 @@ function renderContactList(): void {
             mt.title = c.voiceMuted
                 ? "Automatyczne odtwarzanie wiadomości głosowych od " + c.name + " wyciszone — kliknij, aby włączyć"
                 : "Automatyczne odtwarzanie wiadomości głosowych od " + c.name + " — kliknij, aby wyciszyć";
+            mt.setAttribute("aria-label", mt.title);
             mt.innerHTML = swIcon(c.voiceMuted ? "speaker-off" : "speaker");
             mt.addEventListener("click", (ev) => {
                 ev.stopPropagation();
@@ -4372,6 +4375,7 @@ function toggleMenu(): void {
             menuOpen = true;
             pendingConfirm = null;
             renderMenu();
+            focusFirstMenuItem();
         });
         return;
     }
@@ -4385,12 +4389,54 @@ function toggleMenu(): void {
         renderPicker();
     }
     renderMenu();
+    if (menuOpen) focusFirstMenuItem();
 }
 
 function menuItem(label: string, title: string, cls: string, onClick: () => void): HTMLButtonElement {
     const b = makeButton("arkszept-menu-item" + (cls ? " " + cls : ""), label, title);
+    b.setAttribute("role", "menuitem");
     b.addEventListener("click", onClick);
     return b;
+}
+
+// Wzorcowa nawigacja menu: jedna pozycja w kolejnosci Tab, strzalki oraz
+// Home/End przenosza fokus bez emulowania aktywacji przycisku.
+function wireMenuKeyboard(menu: HTMLElement): void {
+    const allItems = () => Array.from(
+        menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"], [role="menuitemradio"]')
+    );
+    const enabledItems = () => allItems().filter((item) => !item.disabled);
+    const items = enabledItems();
+    for (const item of allItems()) item.tabIndex = -1;
+    if (items.length > 0) items[0].tabIndex = 0;
+    for (const item of allItems()) {
+        item.addEventListener("focus", () => {
+            for (const other of allItems()) other.tabIndex = other === item && !item.disabled ? 0 : -1;
+        });
+    }
+    menu.addEventListener("keydown", (ev: KeyboardEvent) => {
+        const currentItems = enabledItems();
+        if (currentItems.length === 0) return;
+        const target = ev.target as HTMLButtonElement | null;
+        const current = target ? currentItems.indexOf(target) : -1;
+        let next = -1;
+        if (ev.key === "ArrowDown" || ev.key === "ArrowRight") next = (current + 1 + currentItems.length) % currentItems.length;
+        else if (ev.key === "ArrowUp" || ev.key === "ArrowLeft") next = current < 0 ? currentItems.length - 1 : (current - 1 + currentItems.length) % currentItems.length;
+        else if (ev.key === "Home") next = 0;
+        else if (ev.key === "End") next = currentItems.length - 1;
+        else return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        for (const item of allItems()) item.tabIndex = -1;
+        currentItems[next].tabIndex = 0;
+        currentItems[next].focus();
+    });
+}
+
+function focusFirstMenuItem(): void {
+    if (!ui) return;
+    const first = ui.menuHost.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled), [role="menuitemradio"]:not(:disabled)');
+    if (first) first.focus();
 }
 
 // W3b: bez aktywnego kontaktu menu trojkropkowe bylo martwe (same
@@ -4468,6 +4514,7 @@ function renderMenu(): void {
                 item.setAttribute("aria-checked", c.bearer === b ? "true" : "false");
                 bm.appendChild(item);
             }
+            wireMenuKeyboard(bm);
             ui.menuHost.appendChild(bm);
             return;
         }
@@ -4479,9 +4526,13 @@ function renderMenu(): void {
     menu.setAttribute("role", pendingConfirm ? "alertdialog" : "menu");
 
     if (pendingConfirm) {
+        menu.setAttribute("aria-modal", "false");
+        menu.setAttribute("aria-label", "Potwierdzenie akcji");
         const q = document.createElement("span");
         q.className = "arkszept-menu-q";
+        q.id = "arkszept-menu-confirm-description";
         q.textContent = "Na pewno?";
+        menu.setAttribute("aria-describedby", q.id);
         const yes = makeButton("popup-btn popup-btn--control popup-btn--ghost popup-btn--danger arkszept-wipe-yes", "Tak", "Potwierdź akcję");
         const no = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost", "Nie", "Anuluj");
         yes.addEventListener("click", () => {
@@ -4597,6 +4648,7 @@ function renderMenu(): void {
             renderHistory();
         })
     );
+    wireMenuKeyboard(menu);
     ui.menuHost.appendChild(menu);
 }
 
@@ -5233,6 +5285,7 @@ function toggleBearerMenu(): void {
         pendingConfirm = null;
     }
     renderMenu();
+    if (bearerMenuOpen) focusFirstMenuItem();
     renderBearerChip();
 }
 
@@ -5832,9 +5885,12 @@ function showInlineGuard(after: () => void): void {
     bar.className = "arkszept-inline arkszept-inline-guard";
     bar.setAttribute("role", "alertdialog");
     bar.setAttribute("aria-label", "Niezapisane zmiany");
+    bar.setAttribute("aria-modal", "false");
     const text = document.createElement("span");
     text.className = "arkszept-inline-text arkszept-grow arkszept-c-info";
+    text.id = "arkszept-inline-guard-description";
     text.textContent = "Masz niezapisane zmiany.";
+    bar.setAttribute("aria-describedby", text.id);
     const save = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost", "Zapisz");
     const discard = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost", "Odrzuć");
     const back = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost", "Wróć");
@@ -5878,14 +5934,25 @@ function removeInlineGuard(): void {
 
 // Wspolna walidacja zbiorcza pol formularza: wypisuje WSZYSTKIE braki
 // i niepoprawne wartosci naraz (nie pierwszy z brzegu).
-function validateFormFields(fields: { label: string; value: string }[], errEl: HTMLElement): boolean {
+function validateFormFields(fields: { label: string; value: string; input?: HTMLInputElement }[], errEl: HTMLElement): boolean {
     const missing: string[] = [];
     const invalid: string[] = [];
+    if (!errEl.id) errEl.id = "arkszept-contact-form-error";
+    errEl.setAttribute("role", "alert");
+    errEl.setAttribute("aria-atomic", "true");
     for (const f of fields) {
-        if (f.value === "") missing.push(f.label);
-        else if (!NAME_RE.test(f.value)) invalid.push(f.label);
+        if (f.input) f.input.setAttribute("aria-describedby", errEl.id);
+        const isMissing = f.value === "";
+        const isInvalid = !isMissing && !NAME_RE.test(f.value);
+        if (f.input) f.input.setAttribute("aria-invalid", isMissing || isInvalid ? "true" : "false");
+        if (isMissing) missing.push(f.label);
+        else if (isInvalid) invalid.push(f.label);
     }
-    if (missing.length === 0 && invalid.length === 0) return true;
+    if (missing.length === 0 && invalid.length === 0) {
+        errEl.textContent = "";
+        errEl.style.display = "none";
+        return true;
+    }
     const parts: string[] = [];
     if (missing.length > 0) parts.push("Uzupełnij: " + missing.join(", "));
     for (const l of invalid) parts.push(l + ": tylko litery, bez polskich znaków i spacji (a–z)");
@@ -5907,6 +5974,8 @@ function buildAddInline(host: HTMLElement): void {
     nameInput.type = "text";
     nameInput.className = "popup-input popup-input--control";
     nameInput.placeholder = "Imię";
+    nameInput.setAttribute("aria-label", "Imię");
+    nameInput.setAttribute("aria-describedby", "arkszept-contact-form-error");
     nameInput.autocomplete = "off";
 
     const genitiveInput = document.createElement("input");
@@ -5914,6 +5983,8 @@ function buildAddInline(host: HTMLElement): void {
     genitiveInput.type = "text";
     genitiveInput.className = "popup-input popup-input--control";
     genitiveInput.placeholder = "Dopełniacz (kogo? czego?)";
+    genitiveInput.setAttribute("aria-label", "Dopełniacz (kogo? czego?)");
+    genitiveInput.setAttribute("aria-describedby", "arkszept-contact-form-error");
     genitiveInput.autocomplete = "off";
 
     const dativeInput = document.createElement("input");
@@ -5921,6 +5992,8 @@ function buildAddInline(host: HTMLElement): void {
     dativeInput.type = "text";
     dativeInput.className = "popup-input popup-input--control";
     dativeInput.placeholder = "Celownik (komu? czemu?)";
+    dativeInput.setAttribute("aria-label", "Celownik (komu? czemu?)");
+    dativeInput.setAttribute("aria-describedby", "arkszept-contact-form-error");
     dativeInput.autocomplete = "off";
 
     inputs.appendChild(nameInput);
@@ -5938,10 +6011,13 @@ function buildAddInline(host: HTMLElement): void {
 
     const err = document.createElement("div");
     err.className = "arkszept-inline-text arkszept-c-error";
+    err.id = "arkszept-contact-form-error";
+    err.setAttribute("role", "alert");
+    err.setAttribute("aria-atomic", "true");
     err.style.display = "none";
 
     const submit = () => {
-        void confirmAddContact(nameInput.value, genitiveInput.value, dativeInput.value, err);
+        void confirmAddContact(nameInput.value, genitiveInput.value, dativeInput.value, err, nameInput, genitiveInput, dativeInput);
     };
     const onKey = (ev: KeyboardEvent) => {
         if (isImeKeyboardEvent(ev)) return;
@@ -6004,6 +6080,8 @@ function buildEditInline(host: HTMLElement): void {
     genitiveInput.type = "text";
     genitiveInput.className = "popup-input popup-input--control";
     genitiveInput.placeholder = "Dopełniacz (kogo? czego?)";
+    genitiveInput.setAttribute("aria-label", "Dopełniacz (kogo? czego?)");
+    genitiveInput.setAttribute("aria-describedby", "arkszept-contact-form-error");
     genitiveInput.autocomplete = "off";
     genitiveInput.value = c.genitive;
 
@@ -6012,6 +6090,8 @@ function buildEditInline(host: HTMLElement): void {
     dativeInput.type = "text";
     dativeInput.className = "popup-input popup-input--control";
     dativeInput.placeholder = "Celownik (komu? czemu?)";
+    dativeInput.setAttribute("aria-label", "Celownik (komu? czemu?)");
+    dativeInput.setAttribute("aria-describedby", "arkszept-contact-form-error");
     dativeInput.autocomplete = "off";
     dativeInput.value = c.dative;
 
@@ -6029,10 +6109,13 @@ function buildEditInline(host: HTMLElement): void {
 
     const err = document.createElement("div");
     err.className = "arkszept-inline-text arkszept-c-error";
+    err.id = "arkszept-contact-form-error";
+    err.setAttribute("role", "alert");
+    err.setAttribute("aria-atomic", "true");
     err.style.display = "none";
 
     const submit = () => {
-        void confirmEditContact(c, genitiveInput.value, dativeInput.value, err);
+        void confirmEditContact(c, genitiveInput.value, dativeInput.value, err, genitiveInput, dativeInput);
     };
     const onKey = (ev: KeyboardEvent) => {
         if (isImeKeyboardEvent(ev)) return;
@@ -6097,16 +6180,16 @@ function normalizeName(s: string): string {
     return lower.charAt(0).toUpperCase() + lower.slice(1);
 }
 
-async function confirmAddContact(rawName: string, rawGenitive: string, rawDative: string, errEl: HTMLElement): Promise<void> {
+async function confirmAddContact(rawName: string, rawGenitive: string, rawDative: string, errEl: HTMLElement, nameInput?: HTMLInputElement, genitiveInput?: HTMLInputElement, dativeInput?: HTMLInputElement): Promise<void> {
     const name = trimEdges(rawName);
     const genitive = trimEdges(rawGenitive);
     const dative = trimEdges(rawDative);
     // wszystkie trzy formy wymagane przy dodawaniu - gracz wpisuje raz
     // i ma z glowy; gating w funkcjach to tylko dodatkowe bezpieczenstwo
     const ok = validateFormFields([
-        { label: "Imię", value: name },
-        { label: "Dopełniacz", value: genitive },
-        { label: "Celownik", value: dative },
+        { label: "Imię", value: name, input: nameInput },
+        { label: "Dopełniacz", value: genitive, input: genitiveInput },
+        { label: "Celownik", value: dative, input: dativeInput },
     ], errEl);
     if (!ok) return;
     const normName = normalizeName(name);
@@ -6138,12 +6221,12 @@ async function confirmAddContact(rawName: string, rawGenitive: string, rawDative
 }
 
 // Zapis edycji: tylko dopelniacz + celownik (mianownik read-only).
-async function confirmEditContact(c: Contact, rawGenitive: string, rawDative: string, errEl: HTMLElement): Promise<void> {
+async function confirmEditContact(c: Contact, rawGenitive: string, rawDative: string, errEl: HTMLElement, genitiveInput?: HTMLInputElement, dativeInput?: HTMLInputElement): Promise<void> {
     const genitive = trimEdges(rawGenitive);
     const dative = trimEdges(rawDative);
     const ok = validateFormFields([
-        { label: "Dopełniacz", value: genitive },
-        { label: "Celownik", value: dative },
+        { label: "Dopełniacz", value: genitive, input: genitiveInput },
+        { label: "Celownik", value: dative, input: dativeInput },
     ], errEl);
     if (!ok) return;
     const nextGenitive = genitive.toLowerCase();
@@ -7541,11 +7624,15 @@ function renderVosPreview(): void {
     if (vosProcessingFile) {
         const pv = document.createElement("div");
         pv.className = "arkszept-vos-preview";
+        pv.setAttribute("aria-busy", "true");
         const ph = document.createElement("h3");
         ph.textContent = "Wiadomość głosowa — podgląd";
         pv.appendChild(ph);
         const note = document.createElement("div");
         note.className = "arkszept-vos-processing";
+        note.setAttribute("role", "status");
+        note.setAttribute("aria-live", "polite");
+        note.setAttribute("aria-atomic", "true");
         note.textContent = "Przetwarzanie pliku audio…";
         pv.appendChild(note);
         ui.history.appendChild(pv);
@@ -7845,11 +7932,19 @@ function renderEmojiPanel(): void {
     panel.className = "arkszept-emoji-panel";
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-label", "Wstaw emoji");
+    panel.setAttribute("aria-modal", "false");
+    const description = document.createElement("div");
+    description.className = "arkszept-sr-only";
+    description.id = "arkszept-emoji-description";
+    description.textContent = "Wyszukaj lub wybierz emoji do wstawienia do wiadomości.";
+    panel.setAttribute("aria-describedby", description.id);
+    panel.appendChild(description);
 
     const search = document.createElement("input");
     setRenderFocusKey(search, "emoji-search");
     search.className = "popup-input popup-input--control arkszept-emoji-search";
     search.placeholder = "Szukaj emoji…";
+    search.setAttribute("aria-label", "Szukaj emoji");
     search.value = emojiQuery;
     search.addEventListener("input", () => {
         emojiQuery = search.value;
@@ -8302,6 +8397,7 @@ function renderIosPreview(): void {
     if (!c) return;
     const view = document.createElement("div");
     view.className = "arkszept-ios-preview";
+    view.setAttribute("aria-busy", String(iosEncoding));
     // fala 4.0.21: podglad progresywny — stan enkodowania od razu po picku
     // (drabinka AVIF do 10 rungow, na firefoxie nawet minuty dla szumu).
     // 7K-B1: prowizorka WebP (rung-0) wygrywa z placeholderem — pokazujemy
@@ -8313,6 +8409,9 @@ function renderIosPreview(): void {
         view.appendChild(eh);
         const note = document.createElement("div");
         note.className = "arkszept-ios-encoding-note";
+        note.setAttribute("role", "status");
+        note.setAttribute("aria-live", "polite");
+        note.setAttribute("aria-atomic", "true");
         note.textContent = IMG_NOTE_PROCESSING; // kontrakt B4 (po ludzku)
         view.appendChild(note);
         ui.history.appendChild(view);
@@ -8346,6 +8445,9 @@ function renderIosPreview(): void {
     if (iosEncoding) {
         const note = document.createElement("div");
         note.className = "arkszept-ios-encoding-note";
+        note.setAttribute("role", "status");
+        note.setAttribute("aria-live", "polite");
+        note.setAttribute("aria-atomic", "true");
         note.textContent = iosSt.grayRecalc ? IMG_NOTE_GRAY : IMG_NOTE_PROCESSING;
         view.appendChild(note);
     }
@@ -8664,6 +8766,12 @@ function iosOpenOverlay(e: HistoryEntry): void {
     ov.setAttribute("aria-modal", "true");
     ov.setAttribute("aria-label", "Podgląd obrazu");
     ov.tabIndex = 0;
+    const description = document.createElement("div");
+    description.className = "arkszept-sr-only";
+    description.id = "arkszept-img-overlay-description";
+    description.textContent = "Kliknij podgląd lub naciśnij Escape, aby zamknąć.";
+    ov.setAttribute("aria-describedby", description.id);
+    ov.appendChild(description);
     const img = document.createElement("img");
     // W9 (audyt): klon URL na czas zycia overlayu — stary kod dzielil URL
     // z wpisem i sweep TTL/ewiccja zabieral obraz spod otwartego zoomu
@@ -9229,6 +9337,9 @@ function buildContent(): HTMLElement {
 
     const status = document.createElement("div");
     status.className = "arkszept-status arkszept-grow";
+    status.setAttribute("role", "status");
+    status.setAttribute("aria-live", "polite");
+    status.setAttribute("aria-atomic", "true");
     status.textContent = "";
 
     // Footer
