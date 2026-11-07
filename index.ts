@@ -1005,11 +1005,19 @@ function bearerOf(c: Contact): Bearer {
     return c.bearer;
 }
 
+// Jedna wartosc dla estymaty, guardu i rzeczywistej wysylki. Usuwamy wylacznie
+// koncowe biale znaki; poczatek i wnetrze wiadomosci pozostaja nietkniete.
+function normalizeComposerText(value: string): string {
+    return value.replace(/\s+$/, "");
+}
+
 // Komenda gry dla nosnika: szept = celownik, telepatia = dopelniacz.
 function bearerCommandFor(bearer: Bearer, c: Contact, payload: string): string {
+    const body = normalizeComposerText(payload);
+    if (body.trim() === "") throw new Error("pusty payload nosnika");
     return bearer === "telepatia"
-        ? telepathyCommand(c.genitive, payload)
-        : whisperCommand(c.dative, payload);
+        ? telepathyCommand(c.genitive, body)
+        : whisperCommand(c.dative, body);
 }
 
 // Brakujace formy dla nosnika (gating: funkcja zalezna od przypadka
@@ -2897,7 +2905,7 @@ function updateControlsEnabled(): void {
     // F4 na opancerzonych ramkach zostaje ostatecznym straznikiem
     let overCap = false;
     if (c && canSend && bearerOf(c) === "telepatia") {
-        const bytes = new TextEncoder().encode(ui.textarea.value).length;
+        const bytes = new TextEncoder().encode(normalizeComposerText(ui.textarea.value)).length;
         overCap = estimateMsgLines(bytes, loadTtlSec(c.name) !== null) > TELEPATHY_MAX_LINES;
     }
     ui.sendBtn.disabled = !canSend || overCap;
@@ -4941,7 +4949,7 @@ function renderComposerMeta(): void {
     ui.lineCounter.classList.toggle("arkszept-hidden", !tele);
     renderDoBtn();
     if (!tele || !c) return;
-    const bytes = new TextEncoder().encode(ui.textarea.value).length;
+    const bytes = new TextEncoder().encode(normalizeComposerText(ui.textarea.value)).length;
     const lines = estimateMsgLines(bytes, loadTtlSec(c.name) !== null);
     ui.lineCounter.textContent = "linie: " + lines + "/" + TELEPATHY_MAX_LINES;
     ui.lineCounter.classList.toggle("arkszept-accent-text", lines === TELEPATHY_MAX_LINES);
@@ -6114,7 +6122,7 @@ async function sendText(): Promise<void> {
     if (!apiRef || !ui || activeContactName === null) return;
     const c = contacts.get(activeContactName);
     if (!c) return;
-    const m = ui.textarea.value.replace(/\s+$/, "");
+    const m = normalizeComposerText(ui.textarea.value);
     if (m === "") return;
     const draft = captureDraftOperation(c.name);
     if (!claimDraft(draft)) return;

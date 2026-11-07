@@ -92,6 +92,7 @@ function senderHarness(transportResult = { ok: true, status: "wyslano", sentLine
     captureDraftOperation: (contactName) => ({ contactName, value: "test", version: 1 }),
     claimDraft: () => true,
     releaseDraft: () => {},
+    normalizeComposerText: (value) => value.replace(/\s+$/, ""),
     clearDraftIfCurrent: () => { clearCount += 1; return true; },
     ui: { textarea: { value: "czasowa" } },
     activeContactName: "KontaktA",
@@ -140,6 +141,7 @@ function senderHarness(transportResult = { ok: true, status: "wyslano", sentLine
       HISTORY_CAP, pushCapped, noteSent, sendFrameLines, pendingKey,
       pendingSends, window, isWindowOpen, setStatus, humanizeSealReason,
       SEND_ECHO_TIMEOUT_MS, captureDraftOperation, claimDraft, releaseDraft, clearDraftIfCurrent,
+      normalizeComposerText,
     } = deps;
     function registerPendingSend(key, record) { pendingSends.set(key, record); return true; }
     ${fn}

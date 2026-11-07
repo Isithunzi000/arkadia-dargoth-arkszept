@@ -487,6 +487,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** pusty payload, same białe znaki, pojedyncza/wiele linii, celownik z wieloma wyrazami i granica długości komendy.
 - **Zakończenie:** testy komend szeptu/telepatii i nowe przypadki brzegowe przechodzą; żadna niepoprawna komenda nie opuszcza klienta.
 - **Zależności:** C, wspólny transport 4.1–4.4. K1.
+- **Wykonano 2026-11-07:** `normalizeComposerText()` usuwa wyłącznie końcowe białe znaki i jest wspólnym źródłem treści dla estymaty linii, blokady przycisku oraz rzeczywistej wysyłki. Granica dwóch linii z końcowymi spacjami, Enterami i sekwencjami whitespace nie jest już błędnie blokowana; początek i wnętrze tekstu pozostają nietknięte. Wspólny `bearerCommandFor()` kanonizuje payload dla szeptu i telepatii, odrzuca pustą treść, zachowuje wielowyrazowe formy adresata i nie zmienia base32. Dowód RED na bazie 4.8: 3/3 awarie, w tym wynik `linie: 3/2` zamiast `2/2` oraz końcowe separatory w komendzie; po implementacji nowe przypadki 3/3, a pełny zestaw Node 24 ma 599/599 testów w 34 zestawach.
 
 ### F. Lifecycle, kolekcje i dokumentacja — 7.1–7.4
 

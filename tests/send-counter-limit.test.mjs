@@ -219,6 +219,7 @@ test("UI pokazuje dokladny komunikat limitu i nie uruchamia transportu", OPTS, a
     captureDraftOperation: (contactName) => ({ contactName, value: "test", version: 1 }),
     claimDraft: () => true,
     releaseDraft: () => {},
+    normalizeComposerText: (value) => value.replace(/\s+$/, ""),
     clearDraftIfCurrent: () => true,
     ui: { textarea: { value: "nie wyslac" } },
     activeContactName: contact.name,
@@ -268,6 +269,7 @@ test("UI pokazuje dokladny komunikat limitu i nie uruchamia transportu", OPTS, a
       isWindowOpen, setStatus, msgIdOfMsgFrame, parseFrame2, fp8Hex, HISTORY_CAP,
       pushCapped, noteSent, sendFrameLines, pendingKey, pendingSends, window,
       SEND_ECHO_TIMEOUT_MS, captureDraftOperation, claimDraft, releaseDraft, clearDraftIfCurrent,
+      normalizeComposerText,
     } = deps;
     function registerPendingSend(key, record) { pendingSends.set(key, record); return true; }
     ${map}

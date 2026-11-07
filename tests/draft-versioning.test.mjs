@@ -27,7 +27,7 @@ function functionSource(name) {
 function compileDraftHelpers() {
     const names = [
         "draftKey", "captureDraftOperation", "claimDraft", "releaseDraft",
-        "noteDraftInput", "noteDraftContact", "clearDraftIfCurrent",
+        "noteDraftInput", "noteDraftContact", "clearDraftIfCurrent", "normalizeComposerText",
     ];
     const snippet = names.map(functionSource).join("\n")
         .replaceAll(": DraftOperation", "")
@@ -150,7 +150,7 @@ test("blad operacji zwalnia wersje bez kasowania niezmienionego szkicu", OPTS, (
 function sendTextHarness() {
     const helperNames = [
         "draftKey", "captureDraftOperation", "claimDraft", "releaseDraft",
-        "noteDraftInput", "noteDraftContact", "clearDraftIfCurrent",
+        "noteDraftInput", "noteDraftContact", "clearDraftIfCurrent", "normalizeComposerText",
     ];
     const helpers = helperNames.map(functionSource).join("\n")
         .replaceAll(": DraftOperation", "")

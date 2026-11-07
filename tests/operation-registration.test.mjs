@@ -120,6 +120,7 @@ function sendTextHarness(transport) {
             pushCapped, noteSent, sendFrameLines, pendingKey, pendingSends, window,
             SEND_ECHO_TIMEOUT_MS, sealErrorMessage, humanizeSealReason,
             captureDraftOperation, claimDraft, releaseDraft, clearDraftIfCurrent,
+            normalizeComposerText,
         } = deps;
         function registerPendingSend(key, record) { pendingSends.set(key, record); return true; }
         ${body}
@@ -127,6 +128,7 @@ function sendTextHarness(transport) {
     `);
     const run = factory({
         apiRef: {},
+        normalizeComposerText: (value) => value.replace(/\s+$/, ""),
         captureDraftOperation: (contactName) => ({ contactName, value: "test", version: 1 }),
         claimDraft: () => true,
         releaseDraft: () => {},
