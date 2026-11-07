@@ -346,6 +346,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** N równoległych wywołań init, pierwszy init błędem, ponowienie po błędzie i destroy podczas init. Oczekiwana jedna inicjalizacja naraz, brak zawieszonych Promise i brak komend automatycznych.
 - **Zakończenie:** testy inicjalizacji kodeków i pełne złote wektory przechodzą; kod każdego modułu ma ten sam kontrakt lifecycle.
 - **Zależności:** 7.1; odrębna obsługa AVIF w 5.14. K1.
+- **Wykonano 2026-11-08:** inicjalizacja Codec2 i Opus ma wspólny `moduleSlot`: jeden Promise na moduł, zapis dopiero po pełnym sukcesie, reset po błędzie oraz anulowanie przez `close()`. Osiem równoległych wywołań każdego kodeka uruchamia jeden inicjalizator. Zamknięcie podczas init natychmiast kończy oczekiwanie błędem przerwania, uniewaznia późno załadowany moduł i pozwala wykonać nową inicjalizację; częściowo zainicjalizowany moduł nie jest używany. Obsługa workera AVIF pozostaje w odrębnym 5.14. Początkowy RED: 3 awarie — 8 inicjalizacji Codec2, 8 inicjalizacji Opus i zawieszenie close podczas init; ponowienie po błędzie było już zielone. Końcowy wynik nowych oraz powiązanych testów audio i złotych wektorów: 85/85. Pełne kontrole: 721/721 Node 24, 350 testów Python z 2 pominiętymi, `tsc --noEmit` bez błędów oraz dwa identyczne buildy ZIP.
 
 ### D. IoS — budżet, podgląd, workery i pamięć — 5.9–5.18
 

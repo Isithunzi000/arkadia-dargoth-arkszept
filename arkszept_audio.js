@@ -24,30 +24,88 @@ export function createWebVosAdapter(options = {}) {
   let generation = 0;
   let startPromise = null;
   let stopPromise = null;
-  let c2Mod = null;
-  let opusMod = null;
   let playCtx = null;
 
-  async function c2() {
-    if (!c2Mod) {
-      const mod = await import("./arkszept_codec2.js");
-      c2Mod = await mod.default({
-        wasmBinary: wasmFromB64(CODEC2_WASM_B64),
-        locateFile: (path) => path,
-      });
+  // Jeden inicjalizator na modul. Blad zwalnia Promise do ponowienia, a close
+  // natychmiast odrzuca oczekujacych i uniewaznia pozno zaladowany modul.
+  function moduleSlot(load) {
+    let value = null;
+    let pending = null;
+    let cancel = null;
+    let epoch = 0;
+    function get() {
+      if (value !== null) return Promise.resolve(value);
+      if (pending) return pending;
+      const ticket = ++epoch;
+      let rejectCancelled;
+      const cancelled = new Promise((_, reject) => { rejectCancelled = reject; });
+      const loading = (async () => {
+        const loaded = await load();
+        if (ticket !== epoch) throw abortError();
+        return loaded;
+      })();
+      const tracked = Promise.race([loading, cancelled]).then(
+        (loaded) => {
+          if (ticket !== epoch) throw abortError();
+          if (pending === tracked) {
+            pending = null;
+            cancel = null;
+          }
+          value = loaded;
+          return loaded;
+        },
+        (error) => {
+          if (pending === tracked) {
+            pending = null;
+            cancel = null;
+          }
+          throw error;
+        },
+      );
+      pending = tracked;
+      cancel = () => {
+        if (ticket !== epoch) return;
+        epoch += 1;
+        value = null;
+        pending = null;
+        cancel = null;
+        rejectCancelled(abortError());
+      };
+      return tracked;
     }
-    return c2Mod;
+    return {
+      get,
+      close() {
+        if (cancel) cancel();
+        else {
+          epoch += 1;
+          value = null;
+        }
+      },
+    };
+  }
+
+  const c2Slot = moduleSlot(async () => {
+    const mod = await import("./arkszept_codec2.js");
+    return mod.default({
+      wasmBinary: wasmFromB64(CODEC2_WASM_B64),
+      locateFile: (path) => path,
+    });
+  });
+  const opusSlot = moduleSlot(async () => {
+    const mod = await import("./arkszept_opus.js");
+    return mod.default({
+      wasmBinary: wasmFromB64(OPUS_WASM_B64),
+      locateFile: (path) => path,
+    });
+  });
+
+  async function c2() {
+    return c2Slot.get();
   }
 
   async function opus() {
-    if (!opusMod) {
-      const mod = await import("./arkszept_opus.js");
-      opusMod = await mod.default({
-        wasmBinary: wasmFromB64(OPUS_WASM_B64),
-        locateFile: (path) => path,
-      });
-    }
-    return opusMod;
+    return opusSlot.get();
   }
 
   function abortError() {
@@ -317,6 +375,8 @@ export function createWebVosAdapter(options = {}) {
   }
 
   async function close() {
+    c2Slot.close();
+    opusSlot.close();
     const tasks = [abort()];
     if (playCtx) {
       const ctx = playCtx;
