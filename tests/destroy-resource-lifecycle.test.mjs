@@ -11,8 +11,9 @@ const sourcePath = process.env.ARKSZEPT_TEST_INDEX
   : new URL("../index.ts", import.meta.url);
 const source = readFileSync(sourcePath, "utf8");
 
-function functionSource(name) {
+function functionSource(name, required = true) {
   const match = new RegExp("(?:async )?function " + name + "\\(").exec(source);
+  if (!match && !required) return "";
   assert.ok(match, `brak funkcji ${name}`);
   const open = source.indexOf("{", match.index);
   let depth = 0;
@@ -432,6 +433,7 @@ function iosWorkerHarness({ fetchGate = null } = {}) {
       AVIF_WASM_B64, wasmFromB64, IMAGE_FORMAT_AVIF, IMAGE_FORMAT_WEBP, WORKER_DISPATCH,
       validateImageRungGeometry, withIosTimeout, IOS_RUNG_TIMEOUT_MS,
     } = deps;
+    ${functionSource("exactArrayBuffer", false)}
     ${adapterSource}
     return createWebIosAdapter();
   `;

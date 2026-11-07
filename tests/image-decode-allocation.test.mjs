@@ -119,11 +119,23 @@ function createHarness(t) {
   const decodeCalls = [];
   const bitmaps = [];
   const canvases = [];
+  const blobs = [];
+  const objectUrls = [];
   const queue = [];
   let failNextRead = false;
 
   class FakeBlob {
-    constructor(parts) { this.parts = parts; }
+    constructor(parts, options) {
+      this.parts = parts;
+      this.options = options;
+      blobs.push(this);
+    }
+    bytes() {
+      assert.equal(this.parts.length, 1);
+      const part = this.parts[0];
+      assert.ok(part instanceof ArrayBuffer);
+      return new Uint8Array(part);
+    }
   }
   class FakeWorker {
     terminate() {}
@@ -201,6 +213,7 @@ function createHarness(t) {
       const IMAGE_MAX_DIM = ${IMAGE_MAX_DIM};
       const WORKER_DISPATCH = deps.WORKER_DISPATCH;
       ${functionSource("wasmFromB64")}
+      ${functionSource("exactArrayBuffer", source, false)}
       ${functionSource("iosLimitError", iosSource)}
       ${functionSource("withIosTimeout", iosSource)}
       ${functionSource("readImageMetadata", iosSource, false)}
@@ -213,7 +226,10 @@ function createHarness(t) {
     Blob: FakeBlob,
     Worker: FakeWorker,
     fetch: async () => { throw new Error("fetch nieuzywany"); },
-    URL: { createObjectURL: () => "blob:test", revokeObjectURL() {} },
+    URL: {
+      createObjectURL(blob) { objectUrls.push(blob); return `blob:test-${objectUrls.length}`; },
+      revokeObjectURL() {},
+    },
     document,
     ImageData: FakeImageData,
     createImageBitmap,
@@ -229,7 +245,7 @@ function createHarness(t) {
   });
   t.after(() => adapter.close());
   return {
-    adapter, decodeCalls, bitmaps, canvases, queue,
+    adapter, decodeCalls, bitmaps, canvases, blobs, objectUrls, queue,
     failNextCanvasRead() { failNextRead = true; },
     prepare(step) { queue.push(step); },
     decode(bytes) { return adapter.decodeImage(bytes); },
@@ -364,4 +380,40 @@ test("5.15 nieznany format z blednymi wymiarami jest odrzucany przed canvas", OP
   assert.equal(h.decodeCalls.length, 1);
   assert.equal(h.canvases.length, 0);
   assert.equal(h.bitmaps[0].closeCalls, 1);
+});
+
+test("5.16 decodeImage tworzy Blob wylacznie z zakresu subarray", OPTS, async (t) => {
+  const h = createHarness(t);
+  const png = imageBytes("png", 2, 1);
+  const wrapped = new Uint8Array(png.length + 11).fill(0x5a);
+  wrapped.set(png, 5);
+  const view = wrapped.subarray(5, 5 + png.length);
+  h.prepare({ width: 2, height: 1 });
+  const decoded = await h.decode(view);
+  assert.equal(decoded.width, 2);
+  assert.equal(decoded.height, 1);
+  assert.equal(h.blobs.length, 1);
+  assert.deepEqual([...h.blobs[0].bytes()], [...png]);
+});
+
+test("5.16 createImageUrl tworzy Blob wylacznie z zakresu subarray", OPTS, async (t) => {
+  const h = createHarness(t);
+  const payload = new Uint8Array([10, 20, 30, 40]);
+  const wrapped = new Uint8Array([99, 98, 97, ...payload, 89, 88]);
+  const view = wrapped.subarray(3, 3 + payload.length);
+  assert.equal(h.adapter.createImageUrl(view, 0), "blob:test-1");
+  assert.equal(h.adapter.createImageUrl(view, 3), "blob:test-2");
+  assert.equal(h.objectUrls.length, 2);
+  assert.deepEqual([...h.objectUrls[0].bytes()], [...payload]);
+  assert.deepEqual([...h.objectUrls[1].bytes()], [...payload]);
+  assert.deepEqual(h.objectUrls[0].options, { type: "image/webp" });
+  assert.deepEqual(h.objectUrls[1].options, { type: "image/avif" });
+});
+
+test("5.16 pelny widok zachowuje identyczna zawartosc Blob", OPTS, async (t) => {
+  const h = createHarness(t);
+  const png = imageBytes("png", 2, 1);
+  h.prepare({ width: 2, height: 1 });
+  await h.decode(png);
+  assert.deepEqual([...h.blobs[0].bytes()], [...png]);
 });

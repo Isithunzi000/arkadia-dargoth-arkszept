@@ -372,6 +372,14 @@ function wasmFromB64(b64: string): Uint8Array {
     return out;
 }
 
+// Jedna kopia dokladnego widoku chroni Blob, WASM i transfer przed bajtami
+// spoza subarray. Nie zwracamy calego bazowego ArrayBuffer.
+function exactArrayBuffer(bytes: Uint8Array): ArrayBuffer {
+    const copy = new Uint8Array(bytes.byteLength);
+    copy.set(bytes);
+    return copy.buffer;
+}
+
 const vos: VosAdapter =
     (globalThis as unknown as { __arkszeptVosAdapter?: VosAdapter }).__arkszeptVosAdapter ||
     createWebVosAdapter();
@@ -517,7 +525,7 @@ function createWebIosAdapter(): IosAdapter {
                 if (!avifWorkerBootCurrent(generation, boot) || avifWorker !== w) return;
                 avifWorkerTeardown(new Error("worker onerror: " + (e && e.message)));
             };
-            const wasm = wasmFromB64(AVIF_WASM_B64).buffer.slice(0);
+            const wasm = exactArrayBuffer(wasmFromB64(AVIF_WASM_B64));
             w.postMessage({ type: "init", wasm }, [wasm]);
         })().catch((err) => {
             if (avifWorkerBootCurrent(generation, boot)) {
@@ -534,7 +542,7 @@ function createWebIosAdapter(): IosAdapter {
                 const worker = await avifWorkerBoot();
                 if (avifClosed) throw avifClosedError();
                 const id = String(++avifWorkerSeq);
-                const buf = pxU8.buffer.slice(pxU8.byteOffset, pxU8.byteOffset + pxU8.byteLength);
+                const buf = exactArrayBuffer(pxU8);
                 return await new Promise<Uint8Array>((resolve, reject) => {
                     avifWorkerPending.set(id, { resolve, reject });
                     try {
@@ -565,7 +573,7 @@ function createWebIosAdapter(): IosAdapter {
             const metadata = readImageMetadata(bytes);
             // Znane naglowki odrzucaja bombe wymiarow przed wywolaniem dekodera.
             if (metadata) validateImageDimensions(metadata.width, metadata.height);
-            const blob = new Blob([bytes.buffer as ArrayBuffer]);
+            const blob = new Blob([exactArrayBuffer(bytes)]);
             const targetFor = (width: number, height: number) => {
                 validateImageDimensions(width, height);
                 const scale = Math.min(1, IMAGE_MAX_DIM / Math.max(width, height));
@@ -697,7 +705,7 @@ function createWebIosAdapter(): IosAdapter {
         },
         createImageUrl(bytes, format) {
             const mime = format === IMAGE_FORMAT_AVIF ? "image/avif" : "image/webp";
-            return URL.createObjectURL(new Blob([bytes.buffer as ArrayBuffer], { type: mime }));
+            return URL.createObjectURL(new Blob([exactArrayBuffer(bytes)], { type: mime }));
         },
         close() {
             if (avifClosed) return;

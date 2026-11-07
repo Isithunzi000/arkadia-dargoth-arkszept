@@ -13,8 +13,9 @@ const sourcePath = process.env.ARKSZEPT_TEST_INDEX
 const source = readFileSync(sourcePath, "utf8");
 const iosSource = readFileSync(new URL("../ios.js", import.meta.url), "utf8");
 
-function functionSource(name, text = source) {
+function functionSource(name, text = source, required = true) {
   const match = new RegExp("(?:async )?function " + name + "\\(").exec(text);
+  if (!match && !required) return "";
   assert.ok(match, `brak funkcji ${name}`);
   const open = text.indexOf("{", match.index);
   let depth = 0;
@@ -65,7 +66,11 @@ function createHarness(t, { holdFetch = false } = {}) {
       this.onerror = null;
       workers.push(this);
     }
-    postMessage(message) { this.messages.push(message); }
+    postMessage(message, transfer) {
+      this.messages.push(message);
+      this.transfers ||= [];
+      this.transfers.push(transfer || []);
+    }
     terminate() { this.terminateCalls += 1; }
     emit(data) { if (this.onmessage) this.onmessage({ data }); }
     fail(message) { if (this.onerror) this.onerror({ message }); }
@@ -113,7 +118,9 @@ function createHarness(t, { holdFetch = false } = {}) {
   assert.ok(dispatch, "brak WORKER_DISPATCH");
   const adapterSource = functionSource("createWebIosAdapter")
     .replace('await import("./avif_enc.js")', "await deps.loadAvifModule()")
-    .replace('new URL("./avif_enc.js", import.meta.url)', '"https://test.local/avif_enc.js"');
+    .replace('new URL("./avif_enc.js", import.meta.url)', '"https://test.local/avif_enc.js"')
+    .replace("return {\n        async decodeImage", "return {\n        __encodeAvif: encodeAvif,\n        async decodeImage");
+  assert.match(adapterSource, /__encodeAvif: encodeAvif/);
   const wasmSource = functionSource("wasmFromB64");
   const timeoutSource = functionSource("iosLimitError", iosSource) + "\n" +
     functionSource("withIosTimeout", iosSource);
@@ -130,6 +137,7 @@ function createHarness(t, { holdFetch = false } = {}) {
       const IMAGE_FORMAT_WEBP = 0;
       const WORKER_DISPATCH = deps.WORKER_DISPATCH;
       ${wasmSource}
+      ${functionSource("exactArrayBuffer", source, false)}
       ${timeoutSource}
       ${adapterSource}
       return createWebIosAdapter();
@@ -154,6 +162,9 @@ function createHarness(t, { holdFetch = false } = {}) {
   function encode() {
     return track(adapter.encodeImage({ rgba: new Uint8Array([1, 2, 3, 4]), width: 1, height: 1 }, 1, 40, 3, false));
   }
+  function encodeRaw(bytes, width = 1, height = 1) {
+    return track(adapter.__encodeAvif(bytes, width, height, {}));
+  }
   async function ready(worker) {
     worker.emit({ type: "ready" });
     await flush();
@@ -167,7 +178,7 @@ function createHarness(t, { holdFetch = false } = {}) {
   }
   return {
     adapter, workers, revoked, timers, fallbackEncodes, fetchGate,
-    encode, ready, fireNextTimer,
+    encode, encodeRaw, ready, fireNextTimer,
     async finishFetch() {
       fetchGate.resolve({ text: async () => "export default Module;\nimport.meta.url" });
       await flush();
@@ -346,4 +357,29 @@ test("5.14 timeout jednego zadania rozstrzyga cala kolejke dokladnie raz", OPTS,
   await flush();
   assert.equal(h.fallbackEncodes.length, 2);
   assert.equal(h.timers.size, 0);
+});
+
+test("5.16 worker otrzymuje dokladny zakres WASM i subarray RGBA", OPTS, async (t) => {
+  const h = createHarness(t);
+  const wrapped = new Uint8Array([90, 91, 1, 2, 3, 4, 92, 93]);
+  const pending = h.encodeRaw(wrapped.subarray(2, 6));
+  await flush();
+  const worker = h.workers[0];
+  await h.ready(worker);
+  const init = worker.messages.find((message) => message.type === "init");
+  assert.ok(init);
+  assert.deepEqual([...new Uint8Array(init.wasm)], [1, 2, 3]);
+  const initIndex = worker.messages.indexOf(init);
+  assert.deepEqual(worker.transfers[initIndex], [init.wasm]);
+
+  const request = worker.messages.find((message) => message.type === "encode");
+  assert.ok(request);
+  assert.equal(request.rgba.byteLength, 4);
+  assert.deepEqual([...new Uint8Array(request.rgba)], [1, 2, 3, 4]);
+  const requestIndex = worker.messages.indexOf(request);
+  assert.deepEqual(worker.transfers[requestIndex], [request.rgba]);
+  worker.emit(encodedMessage(request.id, 70));
+  const result = await pending.outcome;
+  assert.equal(result.status, "fulfilled");
+  assert.deepEqual([...result.value], [70, 2, 3]);
 });

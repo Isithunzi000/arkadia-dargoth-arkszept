@@ -420,6 +420,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** Uint8Array będący subarray z niezerowym offsetem, bufor z dodatkowymi bajtami przed/po i zwykły pełny widok. Oczekiwana identyczna treść wyjściowa i brak dodatkowych bajtów.
 - **Zakończenie:** nowe testy kontraktu i istniejące złote enkody przechodzą; przyszły subarray nie zmienia wyniku.
 - **Zależności:** F, przed zmianami workerów. K2.
+- **Wykonano 2026-11-08:** wspólna `exactArrayBuffer()` kopiuje dokładny zakres `Uint8Array` z uwzględnieniem `byteOffset` i `byteLength`. Korzystają z niej Blob dekodera, Blob URL, wejście WASM oraz transfer RGBA do workera; wynik workera zachowuje wcześniejszy dokładny slice. Ostateczny RED na bazie 5.15: 2 z 28 przypadków, oba dotyczyły dodatkowych bajtów w Blob dla subarray; strażnik workera i pełnego widoku przeszedł. Po implementacji nowe przypadki 28/28, a zestaw powiązany po utwardzeniu harnessu lifecycle bez zmiany asercji: 39/39. Pełne kontrole: 784/784 Node 24 w 34 zestawach, 350 testów Python z 2 pominiętymi, `tsc --noEmit` bez błędów oraz dwa identyczne buildy ZIP.
 
 #### 5.17. Nieobsłużone `arrayBuffer()`
 
