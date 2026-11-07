@@ -541,6 +541,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** enkod/dekod poprawnego C2_FRAME, niepoprawna długość, caps i zachowanie starszego klienta zgodnie z aktualną specyfikacją; test dokumentów wykrywa sprzeczne „odrzucone”.
 - **Zakończenie:** `vos-codec*`, `opus-golden` i nowe/zaktualizowane wektory Codec2 przechodzą; `ARKSZEPT-v1`, WIRE/UI i README są zgodne z kodem.
 - **Zależności:** G po testach VoS; decyzja usunięcia kodeka nie jest częścią tego planu. K1.
+- **Wykonano 2026-11-08:** kontrakt został doprecyzowany bez zmiany drutu i bez zmiany zachowania odbiorcy: `codec_id 3` pozostaje znanym identyfikatorem VOICE, parser go akceptuje, a złote wektory potwierdzają dekodowanie 700C bajtowo. Nadawcza drabinka nadal wybiera wyłącznie 6/0/1/2; gdy żaden wariant się nie mieści, zwraca `null` zamiast 700C. `voiceBitstreamComplete()` jest opisane jako walidator wyłącznie nadawczy, nie odbiorczy. Caps bit0/bit5 i stary bit3 zachowują dotychczasowe znaczenie. Początkowy RED na niezmienionej bazie: 3 testy dokumentacji, 5 awarii; cztery testy kontraktu przeszły na bazie 4/4 jako charakteryzacja istniejącego kodu. Po korekcie: 68/68 testów kontraktu, VoS, caps i złotych kodeków oraz 22/22 strażników dokumentacji. Pełne kontrole: 806/806 Node 24, 353 testy Python z 2 pominiętymi, `tsc --noEmit` bez błędów. Dwa identyczne buildy ZIP: 6 080 505 B, SHA-256 `82bd18c19769d128ab4de680547e0e18e29ce607081b158c0b89a6a348927d71`.
 
 #### 7.4. README starego UI
 
@@ -665,7 +666,7 @@ Plan jest zakończony dopiero, gdy jednocześnie:
 | Wysyłka i storage | 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 4.10 | 10 | zaplanowano |
 | VoS i IoS | 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, 5.10, 5.11, 5.12, 5.13, 5.14, 5.15, 5.16, 5.17, 5.18 | 18 | zaplanowano |
 | Klawiatura i dostępność | 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 6.7, 6.8 | 8 | zaplanowano |
-| Lifecycle i dokumentacja | 7.1, 7.2, 7.3, 7.4 | 4 | 7.1–7.2 wykonano; 7.3–7.4 zaplanowano |
+| Lifecycle i dokumentacja | 7.1, 7.2, 7.3, 7.4 | 4 | 7.1–7.3 wykonano; 7.4 zaplanowano |
 | **Razem** | **wszystkie ustalenia audytu** | **53** | **100% zakresu ma plan** |
 
 ## 11. Decyzje przyjęte 2026-11-06

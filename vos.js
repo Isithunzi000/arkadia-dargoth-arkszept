@@ -59,7 +59,8 @@ export const CODEC_LABELS = {
 };
 
 // parametry ramek Codec2 (zmierzone 2026-09-18/19, spec pkt. 16.2):
-// [frame_ms, bytes_per_frame]; 700C (3) poza drabinka (16.5)
+// [frame_ms, bytes_per_frame]; 700C (3) ma odbior i dekodowanie,
+// ale nadawcza drabinka go nie wybiera (16.5)
 const C2_FRAME = { 0: [20, 8], 1: [20, 6], 2: [40, 7], 3: [40, 4] };
 
 /** Minimalny PCM dla jednej pelnej ramki wybranego kodeka. */
@@ -69,7 +70,11 @@ export function voiceMinimumSamples(sampleRate, codecId = 6) {
     return Math.ceil(sampleRate * frameMs / 1000);
 }
 
-/** Zero bajtow, ulamkowa ramka Codec2 i uszkodzony diet nie sa wiadomoscia. */
+/**
+ * Walidacja swiezo zakodowanego wariantu nadawczego: zero bajtow,
+ * ulamkowa ramka Codec2 i uszkodzony diet nie sa gotowa wysylka.
+ * ID 3 jest poza drabinka nadawcy; ta funkcja nie klasyfikuje odbioru.
+ */
 export function voiceBitstreamComplete(codecId, bitstream) {
     if (!(bitstream instanceof Uint8Array) || bitstream.length === 0) return false;
     if (codecId === 6) return unpackOpusDiet(bitstream) !== null;
@@ -140,9 +145,10 @@ export function codec2Bytes(codecId, durationMs) {
  * peer ma bit5 (0x20) i bitstream diet istnieje i miesci sie w budzecie;
  * potem Codec2 3200 -> 2400 -> 1300. Ponad 30 s -> null (V2 v1.8);
  * multicast pilnuje capu 10 s wyzej (VOICE_HARD_STOP_MS, guard V5).
- * 700C (id 3) odrzucone na zawsze decyzja ownera 2026-09-26: nawet przy
- * capie 10 s multicastu 1300 zawsze wystarcza (10 s ~ 1760 B <= 2305 B),
- * wiec 700C pozostaje martwe we wszystkich tierach.
+ * 700C (id 3) pozostaje poza drabinka nadawcy, natomiast odbiorca
+ * akceptuje go i dekoduje. Nawet przy capie 10 s multicastu 1300
+ * zawsze wystarcza (10 s ~ 1760 B <= 2305 B); gdy 0/1/2 nie miesci
+ * sie w budzecie, wynikiem jest null zamiast wariantu 700C.
  * W7 (3.8.0): legacy Opus/WebM (codec 4, caps bit3) wyciety - zero
  * kompatybilnosci wstecznej (decyzja ownera 2026-09-27, brak userow);
  * peer ze starym caps 0x08 dostaje po prostu Codec2.

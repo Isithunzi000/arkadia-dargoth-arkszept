@@ -13,11 +13,15 @@ Kazdy test tu odpowiada jednemu znalezisku audytu:
    MAX_SKIP = 4096, dup klasyfikowany wylacznie po liczniku, brak
    negocjacji/fallbacku, grace wspolpracujacy z ratchetem.
 """
+import os
 import pathlib
 import re
 import unittest
 
-ROOT = pathlib.Path(__file__).resolve().parent.parent
+ROOT = pathlib.Path(os.environ.get(
+    "ARKSZEPT_TEST_ROOT",
+    pathlib.Path(__file__).resolve().parent.parent,
+)).resolve()
 
 
 def read(rel):
@@ -172,6 +176,50 @@ class TestVersion262(unittest.TestCase):
 
     def test_index_ts_version(self):
         self.assertIn('PLUGIN_VERSION = "4.1.0"', read("index.ts"))
+
+
+class TestCodec700CDocumentation(unittest.TestCase):
+    """ID 3: odbior i dekodowanie tak, nadawczy auto-dobor nie."""
+
+    current_docs = (
+        "docs/ARKSZEPT-v1.md",
+        "docs/WIRE-v2.md",
+        "docs/UI-v3.md",
+        "README.md",
+    )
+    forbidden = (
+        re.compile(r"\b700C\b[\s\S]{0,180}\breserved\b|\breserved\b[\s\S]{0,180}\b700C\b", re.I),
+        re.compile(r"\b700C\b[\s\S]{0,180}\bodrzucone na zawsze\b|\bodrzucone na zawsze\b[\s\S]{0,180}\b700C\b", re.I),
+        re.compile(r"\b700C\b[\s\S]{0,180}\bmartw(?:e|a|y)\b|\bmartw(?:e|a|y)\b[\s\S]{0,180}\b700C\b", re.I),
+    )
+
+    def assert_no_contradiction(self, rel):
+        text = read(rel)
+        for block in re.split(r"\n\s*\n", text):
+            if "700C" not in block:
+                continue
+            for pattern in self.forbidden:
+                self.assertIsNone(
+                    pattern.search(block),
+                    f"{rel}: sprzeczny opis 700C: {block.strip()}",
+                )
+
+    def test_docs_do_not_reject_or_reserve_700c(self):
+        for rel in self.current_docs:
+            with self.subTest(rel=rel):
+                self.assert_no_contradiction(rel)
+
+    def test_source_comments_match_700c_contract(self):
+        for rel in ("wire.js", "vos.js", "tests/vos-diet.test.mjs"):
+            with self.subTest(rel=rel):
+                self.assert_no_contradiction(rel)
+
+    def test_receiving_scope_is_normative(self):
+        self.assertIn(
+            "Odbiorca akceptuje i dekoduje Codec2 700C (`codec_id 3`), "
+            "ale nadawcza drabinka nigdy go nie wybiera.",
+            read("docs/ARKSZEPT-v1.md"),
+        )
 
 
 if __name__ == "__main__":

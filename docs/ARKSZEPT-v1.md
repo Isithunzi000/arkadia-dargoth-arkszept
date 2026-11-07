@@ -26,7 +26,7 @@ kompatybilności wstecznej); wysyłka Opus wyłącznie jako diet
 Zmiany v1.6 (2026-09-26, fala W6):
 kontener diet (codec_id 6) + caps bit5 — suchy opakowanie pakietów
 Opus zamiast WebM, pełny interop wsteczny z v3.6.0 (legacy codec 4);
-Codec2 700C (codec_id 3) odrzucone na zawsze decyzją ownera.
+Codec2 700C (codec_id 3) poza drabinką nadawcy; zakres odbiorczy opisuje pkt. 16.5.
 Zmiany v1.1 (2026-09-19): wektory TV-6a/6b
 przeliczone i wpisane; korekta narzutu w budżetach 15.3/16.1 (tag GCM
 raz na wiadomość + bajt typu MSG); multicast z doborem kodeka per
@@ -763,7 +763,7 @@ codec_id:
 | 0 | Codec2 3200 | 64 b / 20 ms | ~402 |
 | 1 | Codec2 2400 | 48 b / 20 ms | ~302 |
 | 2 | Codec2 1300 | 52 b / 40 ms | ~176 |
-| 3 | Codec2 700C | 28 b / 40 ms | ~102 (reserved — odrzucone na zawsze decyzją ownera 2026-09-26, pkt. 16.5) |
+| 3 | Codec2 700C | 28 b / 40 ms | ~102 (odbiór i dekodowanie; nadawca poza drabinką — pkt. 16.5) |
 | 4 | (wycięty w v1.7 — legacy Opus w WebM, plugin ≤ 3.7.0) | — | — |
 | 5 | zarezerwowane (MELP — przyszłe porty cross-client) | — | — |
 | 6 | Opus SILK voip CBR per tier (12k/8k/6,4k N=1/2/3) w kontenerze diet | strumień | ramka 20 ms = bitrate/400 B (30/20/16 B) + narzut diet 2 B/pakiet |
@@ -878,15 +878,22 @@ wyjątek per odbiorca: kontakt z caps bit5 = 0 (nie dekoduje diet) →
   z <= 4.0.18 (VBR ~6 kbps) znika — dieta liczy się dla każdej
   długości do cap_ms z budżetu. VBR 6 kbps zostaje na wektorze
   złotym enkodera (kompatybilność toolchainu, pkt. 18).
-- **Codec2 700C poza drabinką** (codec_id 3 reserved, odrzucone
-  na zawsze decyzją ownera 2026-09-26 po odsłuchu próbek): przy
-  budżecie 2305 B nawet 10 s mieści się w 1300 z zapasem ~545 B,
-  więc 700C kupuje tylko mniejszy bitstream w tej samej jednej linii
-  — martwa przewaga za realną utratę jakości. Po v1.8 bez zmian:
-  cap 10 s dla multicastu sprawia, że 1300C zawsze wystarcza
-  (10 s ≈ 1760 B ≤ 2305 B nawet w tierze L = 1), więc 700C
-  pozostaje martwe we wszystkich tierach. Rezygnacja zamknięta,
-  nie zawieszona.
+- **Codec2 700C — odbiór bez nadawczego auto-doboru.**
+  Odbiorca akceptuje i dekoduje Codec2 700C (`codec_id 3`), ale nadawcza drabinka nigdy go nie wybiera.
+  ID 3 jest znanym identyfikatorem
+  drutu, z ramką 4 B / 40 ms; nie jest rezerwacją ani nieznanym
+  kodekiem. Nadawca dobiera wyłącznie Opus-diet (6) albo Codec2
+  3200/2400/1300 (0/1/2). Jeżeli żaden z tych wariantów nie mieści
+  się w budżecie, wynikiem jest brak wariantu, a nie przejście na
+  700C. Osobny bit caps dla 700C nie istnieje: bit0 oznacza VoS,
+  a bit5 Opus-diet. Starszy klient z bit0, ale bez bit5, otrzymuje
+  wariant Codec2 0/1/2 według tej samej drabinki.
+  `voiceBitstreamComplete()` sprawdza wyłącznie świeżo zakodowane
+  warianty nadawcze, dlatego odrzuca ID 3; nie klasyfikuje ramek
+  odbiorczych. Decyzja o niewybieraniu 700C przez nadawcę pozostaje
+  zmotywowana jakością: przy capie 10 s multicastu 1300C zawsze
+  wystarcza (10 s ≈ 1760 B ≤ 2305 B nawet w tierze L = 1), więc
+  mniejszy bitstream 700C nie zmniejsza liczby linii.
 - Caption pochłania ten sam budżet (100 B podpisu ≈ 0,12 s mowy przy
   Opus, ≈0,25 s przy 3200) — dobór liczy budżet_audio po odjęciu
   caption. Kolejność: trim → caption → wybór kodeka.
@@ -1012,8 +1019,8 @@ do Ciebie tajemniczą wiadomość" — celowo bez rozróżniania modułu
   **w bundle'u plugina — bez CDN, bez lazy-loadu** (decyzja 24):
   c2enc.wasm 54 KB + c2dec.wasm 68 KB już zbudowane i zweryfikowane
   bajt-w-bajt vs native (binaria: `docs/arkszept-wasm/codec2/`);
-  NOTICE licencyjny LGPL w paczce. Codec2 700C = codec_id 3
-  reserved (pkt. 16.5).
+  NOTICE licencyjny LGPL w paczce. Ten sam moduł dekoduje Codec2
+  700C (`codec_id 3`) na odbiorze; nadawca go nie wybiera (pkt. 16.5).
 - **Wyjątek od zasady cross-client** (decyzja ownera 2026-09-18):
   kodek VoS nie jest implementowalny w czystym Lua 5.1. VoS jest
   capability (caps bit0) — klient bez kodeka pozostaje pełnoprawnym
@@ -1229,7 +1236,7 @@ odrzucana (twarda cesura, pkt. 0).
 | kompatybilność z v2 | — | brak (twarda cesura, decyzja ownera) |
 | fragmentacja | dowolna | ToS: dowolna; VoS: zakazana (V1) |
 | stan kontaktu | — | + caps rozmówcy (persistowane) |
-| audio | — | hybryda: Opus 6k natywny ≤2,5 s + Codec2 WASM 3200/2400/1300 ≤10 s; 700C reserved |
+| audio | — | hybryda: Opus-diet + Codec2 WASM 3200/2400/1300 w nadawczej drabince; 700C obsługiwane na odbiorze |
 | UI | UI-v2.md | + Szeptofon: podgląd, jakość, multicast; + „Załącz obraz" |
 | wektory | TV-1…TV-7 | TV-6a/6b przeliczone (caps 0x0F); + TV-V1 |
 
@@ -1278,9 +1285,10 @@ odrzucana (twarda cesura, pkt. 0).
     (2335 B/linia). Zaokrąglanie w dół, margines ~296 B.
 16. VoS (2026-09-19): drabinka hybrydowa — Opus 6k voip (natywny,
     WebM) dla ≤2,5 s, Codec2 3200/2400/1300 (WASM) dla ≤5,7/7,6/10 s.
-    Codec2 700C = codec_id reserved, poza drabinką. Odrzucone: Lyra/
-    EnCodec, MELPe, Speex, AMR-NB (pkt. 16.9). Próbki odsłuchowe w
-    deliverables.
+    Codec2 700C (`codec_id 3`) poza drabinką nadawcy; odbiór i
+    dekodowanie pozostają obsługiwane (doprecyzowanie 2026-11-08).
+    Odrzucone alternatywy: Lyra/EnCodec, MELPe, Speex, AMR-NB
+    (pkt. 16.9). Próbki odsłuchowe w deliverables.
 17. IoS (2026-09-19): AVIF jako format podstawowy (enkoder WASM
     libaom u nadawcy, dekodowanie natywne u odbiorcy), WebP jako
     fallback negocjowany caps bit2 — drabinka dopasowana do formatu
@@ -1341,8 +1349,9 @@ odrzucana (twarda cesura, pkt. 0).
     cap czasu 30 s solo / 10 s multicast (V5), cooldown globalny
     120 s obejmujący mikrofon i plik (V6), cesura twarda bez bitu
     caps (peer < 4.0.0 = błąd protokołu z notką; precedens W7).
-    700C (codec_id 3) pozostaje martwe we wszystkich tierach —
-    limit 10 s multicastu sprawia, że 1300C zawsze wystarcza.
+    700C (`codec_id 3`) pozostaje poza drabinką nadawcy we
+    wszystkich tierach — limit 10 s multicastu sprawia, że 1300C
+    zawsze wystarcza. Odbiór i dekodowanie 700C pozostają bez zmian.
 
 ## 21. Otwarte punkty spike'owe (fala 0, przed kodem)
 

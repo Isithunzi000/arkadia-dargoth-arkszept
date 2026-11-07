@@ -542,11 +542,11 @@ export function voiceBudgetBytes(lines) {
     }
     return lines * 2335 - 30;
 }
-// 0-2 Codec2 (3 = 700C reserved, odrzucone na zawsze decyzja ownera
-// 2026-09-26), 6 = Opus/diet; 4 = legacy Opus/WebM WYCIETY w 3.8.0
-// (decyzja ownera 2026-09-27: zero kompatybilnosci wstecznej, brak
-// userow) - ramki codec_id 4 traktowane jak nieznany kodek;
-// 5 zarezerwowane pod MELP (nie wdrozone)
+// 0-3 = Codec2 (3 = 700C, obslugiwany na drucie i przy dekodowaniu;
+// nadawcza drabinka w vos.js wybiera wylacznie 0/1/2), 6 = Opus/diet;
+// 4 = legacy Opus/WebM WYCIETY w 3.8.0 (decyzja ownera 2026-09-27:
+// zero kompatybilnosci wstecznej, brak userow) - ramki codec_id 4
+// traktowane jak nieznany kodek; 5 zarezerwowane pod MELP (nie wdrozone)
 export const VOICE_KNOWN_CODECS = [0, 1, 2, 3, 6];
 
 /**
@@ -926,7 +926,7 @@ export function buildDeleteInner(counters) {
  * Reguly twarde (pkt. 16.3): V2 duration <= 10 000 ms, V3 caption +
  * bitstream <= 2305 B - nadawca gwarantuje konstrukcyjnie (drabinka 16.5);
  * V1 (partCount = 1) i V4 (caps bit0) pilnowane poza ta funkcja.
- * @param {number} codecId 0-2 Codec2 (3 reserved), 6 Opus/diet
+ * @param {number} codecId 0-3 Codec2, 6 Opus/diet
  * @param {number} durationMs dlugosc mowy po trimie (1..30000; multicast
  *   10 s pilnuje vos.js / guard V5)
  * @param {Uint8Array} caption UTF-8, <= 100 B (0 = brak podpisu)
@@ -936,7 +936,7 @@ export function buildDeleteInner(counters) {
  */
 export function buildVoiceInner(codecId, durationMs, caption, bitstream, budgetBytes = VOICE_MAX_BODY) {
     if (!VOICE_KNOWN_CODECS.includes(codecId)) {
-        throw new Error("VOICE: codec_id nieznany (0-2 Codec2, 6 Opus/diet)");
+        throw new Error("VOICE: codec_id nieznany (0-3 Codec2, 6 Opus/diet)");
     }
     if (!Number.isInteger(durationMs) || durationMs < 1 || durationMs > VOICE_MAX_DURATION_MS) {
         throw new Error("VOICE: duration_ms poza zakresem 1..30000 (V2)");
