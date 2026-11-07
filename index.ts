@@ -64,7 +64,9 @@ import {
     planMulticastVariants,
     resampleTo8k,
     trimSilence,
+    voiceBitstreamComplete,
     voiceDietCapMs,
+    voiceMinimumSamples,
     voiceTierLines,
 } from "./vos.js";
 import { demuxOpusWebM, muxOpusWebM, packOpusDiet, unpackOpusDiet } from "./webm.js";
@@ -7124,6 +7126,8 @@ async function playDietBits(diet: Uint8Array): Promise<void> {
     await vos.playWebm(muxOpusWebM(d.packets));
 }
 
+const VOICE_SHORT_OR_INCOMPLETE = "Nagranie jest za krótkie lub niekompletne — spróbuj ponownie";
+
 type VosPreview = {
     pcm: Int16Array;
     sampleRate: number; // fala 4.0.19: nagrywanie 8000; plik = oryginalna
@@ -7318,11 +7322,17 @@ async function finishVosRecording(): Promise<void> {
         // mono Int16; wspolny cap przytnie go przed kazdym kodekiem.
         const capped = cutVoiceCap(trimmed.pcm, res.sampleRate, "solo", recCapMs);
         const cappedDurationMs = Math.floor(capped.pcm.length * 1000 / res.sampleRate);
+        const micDiet = dietFromWebm(res.webm);
+        if (capped.pcm.length < voiceMinimumSamples(res.sampleRate) || (res.webm !== null && !micDiet)) {
+            setStatus(VOICE_SHORT_OR_INCOMPLETE, "error");
+            updateControlsEnabled();
+            return;
+        }
         vosPreview = {
             pcm: capped.pcm,
             sampleRate: res.sampleRate, // nagrywanie zawsze 8000 (adapter)
             durationMs: cappedDurationMs,
-            diet: dietFromWebm(res.webm),
+            diet: micDiet,
             caption: "",
             revision: 0,
         };
@@ -7483,11 +7493,25 @@ async function sendVosPreview(): Promise<void> {
         if (!snapshotCurrent()) return;
         for (const v of plan.variants) {
             if (!snapshotCurrent()) return;
+            if (snapshot.preview.pcm.length < voiceMinimumSamples(snapshot.preview.sampleRate, v.codecId)) {
+                setStatus(VOICE_SHORT_OR_INCOMPLETE, "error");
+                return;
+            }
             if (v.codecId === 6) {
-                if (snapshot.preview.diet) bitsByCodec.set(6, snapshot.preview.diet);
+                const diet = snapshot.preview.diet;
+                if (!voiceBitstreamComplete(6, diet)) {
+                    setStatus(VOICE_SHORT_OR_INCOMPLETE, "error");
+                    return;
+                }
+                bitsByCodec.set(6, diet as Uint8Array);
             } else {
-                bitsByCodec.set(v.codecId, await vos.encodeCodec2(vosPreviewPcm8k(snapshot.preview), v.codecId));
+                const bits = await vos.encodeCodec2(vosPreviewPcm8k(snapshot.preview), v.codecId);
                 if (!snapshotCurrent()) return;
+                if (!voiceBitstreamComplete(v.codecId, bits)) {
+                    setStatus(VOICE_SHORT_OR_INCOMPLETE, "error");
+                    return;
+                }
+                bitsByCodec.set(v.codecId, bits);
             }
         }
     } catch (err) {
@@ -7715,6 +7739,12 @@ async function vosProcessAudioFile(bytes: Uint8Array, name: string, fileGenerati
     const dietPlan = dietN > 0 ? vosDietPlan(dietN, voiceBudgetBytes(vosDietLines(dietN, voiceTargets))) : null;
     const vosCapMs = dietPlan ? dietPlan.capMs : vosMode === "multi" ? VOICE_HARD_STOP_MS : VOICE_HARD_STOP_SOLO_MS;
     const capped = cutVoiceCap(trimmed.pcm, decoded.sampleRate, vosMode, vosCapMs);
+    if (capped.pcm.length < voiceMinimumSamples(decoded.sampleRate)) {
+        vosProcessingFile = false;
+        renderHistory();
+        setStatus(VOICE_SHORT_OR_INCOMPLETE, "error");
+        return;
+    }
     const durationMs = Math.min(
         Math.round((capped.pcm.length / decoded.sampleRate) * 1000),
         vosCapMs
@@ -7724,13 +7754,23 @@ async function vosProcessAudioFile(bytes: Uint8Array, name: string, fileGenerati
     // pliki od Opusa i pchał je w Codec2 — glowna przyczyna "fatalnej
     // jakosci"); awaria enkodera = diet null i drabinka spada na Codec2
     let webm: Uint8Array | null = null;
+    let encodedDiet: Uint8Array | null = null;
     if (dietPlan) {
         try {
             webm = await vos.encodeOpusWebm(capped.pcm, decoded.sampleRate, dietPlan.bitrateBps);
+            encodedDiet = dietFromWebm(webm);
+            if (!encodedDiet) {
+                if (!characterOperationCurrent(operation) || generation !== vosGeneration) return;
+                vosProcessingFile = false;
+                renderHistory();
+                setStatus(VOICE_SHORT_OR_INCOMPLETE, "error");
+                return;
+            }
         } catch (err) {
             if (!characterOperationCurrent(operation) || generation !== vosGeneration) return;
             console.error("arkszept vos file opus error:", err);
             webm = null; // drabinka spadnie na Codec2
+            encodedDiet = null;
         }
     }
     if (!characterOperationCurrent(operation) || generation !== vosGeneration) return;
@@ -7739,7 +7779,7 @@ async function vosProcessAudioFile(bytes: Uint8Array, name: string, fileGenerati
         pcm: capped.pcm,
         sampleRate: decoded.sampleRate,
         durationMs,
-        diet: dietFromWebm(webm),
+        diet: encodedDiet,
         caption: "",
         revision: 0,
         sourceName: "z pliku: " + name,

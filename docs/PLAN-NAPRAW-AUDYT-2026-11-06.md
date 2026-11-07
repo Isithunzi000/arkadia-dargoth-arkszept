@@ -310,6 +310,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** zero próbek, cisza poniżej progu, jedna ramka, mniej niż ramka i granice Codec2/Opus/diet. Żadna ścieżka nie wysyła pustego VoS.
 - **Zakończenie:** testy kodeków i diet oraz złote wektory przechodzą; UI pokazuje „za krótkie” i zachowuje możliwość nowej świadomej próby.
 - **Zależności:** 5.3, kodeki E. K1.
+- **Wykonano 2026-11-08:** wspólne `voiceMinimumSamples` wymaga 20 ms PCM dla Opus oraz Codec2 3200/2400 i 40 ms dla Codec2 1300. `voiceBitstreamComplete` odrzuca pusty wynik, niepełne ramki Codec2 oraz pusty lub uszkodzony kontener diety Opus. Mikrofon i plik są sprawdzane przed utworzeniem podglądu, a każdy wariant jest ponownie walidowany po kodowaniu, przed seal i transportem. Błąd pokazuje komunikat o zbyt krótkim lub niekompletnym nagraniu, zachowuje szkic wysyłki i pozwala wykonać nową świadomą próbę. Początkowy RED: 7 awarii behawioralnych i 1 poprawna granica 20 ms. Końcowy wynik nowych i powiązanych testów VoS, audio, kontekstu postaci i multipart: 187/187. Pełne kontrole: 711/711 Node 24, 350 testów Python z 2 pominiętymi, `tsc --noEmit` bez błędów oraz dwa identyczne buildy ZIP.
 
 #### 5.5. Utrata fokusu podpisu VoS
 

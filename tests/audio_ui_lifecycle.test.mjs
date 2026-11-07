@@ -60,6 +60,7 @@ function compileUi(vos, trim = null) {
     mcVoiceTargets: () => ({ targets: [contact] }),
     VOICE_HARD_STOP_MS: 10000,
     VOICE_HARD_STOP_SOLO_MS: 30000,
+    VOICE_SHORT_OR_INCOMPLETE: "Nagranie jest za krótkie lub niekompletne — spróbuj ponownie",
     loadVoicePtt: () => true,
     loadVoiceBind: () => ({ code: "KeyV", ctrl: false, alt: false, shift: false }),
     isWindowOpen: () => true,
@@ -67,6 +68,7 @@ function compileUi(vos, trim = null) {
     dietFromWebm: () => null,
     voiceDietCapMs,
     cutVoiceCap,
+    voiceMinimumSamples: (sampleRate, codecId = 6) => Math.ceil(sampleRate * (codecId === 2 ? 40 : 20) / 1000),
     voiceBudgetBytes,
     voiceTierLines,
     VOICE_DIET_BITRATE_BPS,
@@ -77,9 +79,9 @@ function compileUi(vos, trim = null) {
     const isImeKeyboardEvent = () => false;
     const {
       EMOJI_ALL, vos, statuses, apiRef, ui, activeContact, setStatus, window, mcVoiceTargets,
-      VOICE_HARD_STOP_MS, VOICE_HARD_STOP_SOLO_MS, loadVoicePtt,
+      VOICE_HARD_STOP_MS, VOICE_HARD_STOP_SOLO_MS, VOICE_SHORT_OR_INCOMPLETE, loadVoicePtt,
       loadVoiceBind, isWindowOpen, trimSilence, dietFromWebm,
-      voiceDietCapMs, cutVoiceCap, voiceBudgetBytes, voiceTierLines, VOICE_DIET_BITRATE_BPS,
+      voiceDietCapMs, cutVoiceCap, voiceMinimumSamples, voiceBudgetBytes, voiceTierLines, VOICE_DIET_BITRATE_BPS,
       bearerOf, TELEPATHY_MAX_LINES,
     } = deps;
     let vosRecording = null;
@@ -112,7 +114,10 @@ function compileUi(vos, trim = null) {
 }
 
 function voiceResult() {
-  return { pcm: new Int16Array([100, 200, 300]), sampleRate: 8000, webm: null };
+  const pcm = new Int16Array(160).fill(100);
+  pcm[1] = 200;
+  pcm[2] = 300;
+  return { pcm, sampleRate: 8000, webm: null };
 }
 
 test("UI audio: podwojny start ma jeden gate i jedno wywolanie adaptera", async () => {
@@ -310,4 +315,23 @@ test("UI audio: cap przy 16 kHz uzywa liczby probek i wylicza czas po cieciu", a
   const preview = await microphoneCapCase(24001, 16000, 1500);
   assert.equal(preview.pcm.length, 24000);
   assert.equal(preview.durationMs, 1500);
+});
+
+
+test("UI audio: PCM krotszy niz 20 ms nie tworzy pustego podgladu", async () => {
+  const pcm = new Int16Array(159).fill(1000);
+  const h = compileUi(
+    { stop: async () => ({ pcm, sampleRate: 8000, webm: null }) },
+    (input, rate) => ({ pcm: input, durationMs: Math.ceil(input.length * 1000 / rate) }),
+  );
+  h.setRecording({ tickTimer: 1, stopTimer: 2, startedAt: 0, mode: "solo", capMs: 1000 });
+  await h.finishVosRecording();
+  assert.equal(h.state().vosPreview, null);
+  assert.match(h.statuses.at(-1).text, /za krótkie|niekompletne/);
+});
+
+test("UI audio: dokladnie 20 ms PCM tworzy poprawny podglad", async () => {
+  const preview = await microphoneCapCase(160, 8000, 1000);
+  assert.equal(preview.pcm.length, 160);
+  assert.equal(preview.durationMs, 20);
 });

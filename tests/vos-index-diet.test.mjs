@@ -18,6 +18,7 @@ import {
     cutVoiceCap,
     trimSilence,
     voiceDietCapMs,
+    voiceMinimumSamples,
     voiceTierLines,
 } from "../vos.js";
 import { voiceBudgetBytes } from "../wire.js";
@@ -50,9 +51,18 @@ const FINISH_SNIPPET = functionSource("finishVosRecording", "renderVosRecIndicat
 const FILE_SNIPPET = functionSource("vosProcessAudioFile", "renderVosPreview")
     .replace("async function vosProcessAudioFile(bytes: Uint8Array, name: string, fileGeneration: number | null = null): Promise<void>", "async function vosProcessAudioFile(bytes, name, fileGeneration = null)")
     .replace("let decoded: { pcm: Int16Array; sampleRate: number };", "let decoded;")
-    .replace("let webm: Uint8Array | null = null;", "let webm = null;");
+    .replace("let webm: Uint8Array | null = null;", "let webm = null;")
+    .replace("let encodedDiet: Uint8Array | null = null;", "let encodedDiet = null;");
 
-const REAL_PLAN = { voiceDietCapMs, cutVoiceCap, voiceBudgetBytes, voiceTierLines, VOICE_DIET_BITRATE_BPS };
+const REAL_PLAN = {
+    voiceDietCapMs,
+    cutVoiceCap,
+    voiceBudgetBytes,
+    voiceMinimumSamples,
+    voiceTierLines,
+    VOICE_DIET_BITRATE_BPS,
+    VOICE_SHORT_OR_INCOMPLETE: "Nagranie jest za krótkie lub niekompletne — spróbuj ponownie",
+};
 
 function compileStart(targets, vos) {
     const statuses = [];
@@ -92,7 +102,8 @@ function compileStart(targets, vos) {
     };
     const factory = new Function("deps", `
     const {
-      voiceDietCapMs, cutVoiceCap, voiceBudgetBytes, voiceTierLines, VOICE_DIET_BITRATE_BPS,
+      voiceDietCapMs, cutVoiceCap, voiceBudgetBytes, voiceMinimumSamples, voiceTierLines,
+      VOICE_DIET_BITRATE_BPS, VOICE_SHORT_OR_INCOMPLETE,
       bearerOf, TELEPATHY_MAX_LINES,
       vos, statuses, apiRef, ui, activeContact, setStatus, window, mcVoiceTargets,
       VOICE_HARD_STOP_MS, VOICE_HARD_STOP_SOLO_MS, loadVoicePtt,
@@ -151,7 +162,8 @@ function compileFile(targets, vos) {
     };
     const factory = new Function("deps", `
     const {
-      voiceDietCapMs, cutVoiceCap, voiceBudgetBytes, voiceTierLines, VOICE_DIET_BITRATE_BPS,
+      voiceDietCapMs, cutVoiceCap, voiceBudgetBytes, voiceMinimumSamples, voiceTierLines,
+      VOICE_DIET_BITRATE_BPS, VOICE_SHORT_OR_INCOMPLETE,
       bearerOf, TELEPATHY_MAX_LINES,
       vos, statuses, apiRef, ui, activeContact, setStatus, mcVoiceTargets,
       VOICE_HARD_STOP_MS, VOICE_HARD_STOP_SOLO_MS,

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { voiceMinimumSamples } from "../vos.js";
 
 const source = readFileSync(process.env.ARKSZEPT_TEST_INDEX || new URL("../index.ts", import.meta.url), "utf8");
 
@@ -16,7 +17,8 @@ function functionSource(name, nextName) {
 const processFile = functionSource("vosProcessAudioFile", "renderVosPreview")
   .replace("async function vosProcessAudioFile(bytes: Uint8Array, name: string, fileGeneration: number | null = null): Promise<void>", "async function vosProcessAudioFile(bytes, name, fileGeneration = null)")
   .replace("let decoded: { pcm: Int16Array; sampleRate: number };", "let decoded;")
-  .replace("let webm: Uint8Array | null = null;", "let webm = null;");
+  .replace("let webm: Uint8Array | null = null;", "let webm = null;")
+  .replace("let encodedDiet: Uint8Array | null = null;", "let encodedDiet = null;");
 const abort = functionSource("vosAbort", "normalizeEmojiRecent")
   .replace("function vosAbort(): void", "function vosAbort()");
 
@@ -26,7 +28,8 @@ function compile(vos) {
     const {
       EMOJI_ALL, vos, statuses, apiRef, ui, activeContact, setStatus, mcVoiceTargets,
       VOICE_HARD_STOP_MS, VOICE_HARD_STOP_SOLO_MS,
-      trimSilence, cutVoiceCap, dietFromWebm,
+      trimSilence, cutVoiceCap, dietFromWebm, voiceMinimumSamples,
+      VOICE_SHORT_OR_INCOMPLETE,
       renderPicker, renderHistory, iosAbort, paintYield,
       captureCharacterOperation, characterOperationCurrent,
       window, renderVosRecIndicator, updateControlsEnabled,
@@ -61,6 +64,8 @@ function compile(vos) {
     trimSilence: (pcm) => ({ pcm, durationMs: 1000 }),
     cutVoiceCap: (pcm) => ({ pcm, cut: false }),
     dietFromWebm: () => null,
+    voiceMinimumSamples,
+    VOICE_SHORT_OR_INCOMPLETE: "Nagranie jest za krótkie lub niekompletne — spróbuj ponownie",
     renderPicker: () => undefined,
     renderHistory: () => undefined,
     iosAbort: () => undefined,
@@ -99,7 +104,7 @@ test("6.4 pozny decode po anulowaniu nie publikuje podgladu ani nie wysyla", asy
 
 test("6.4 nieanulowane przetwarzanie pliku nadal tworzy podglad", async () => {
   const h = compile({
-    decodeAudioFile: async () => ({ pcm: new Int16Array([100, -100]), sampleRate: 8000 }),
+    decodeAudioFile: async () => ({ pcm: new Int16Array(160).fill(100), sampleRate: 8000 }),
     encodeOpusWebm: async () => new Uint8Array([1]),
     abort: async () => undefined,
   });

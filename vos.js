@@ -6,6 +6,7 @@
 // ---------------------------------------------------------------------------
 
 import { VOICE_MAX_BODY, voiceBudgetBytes } from "./wire.js";
+import { unpackOpusDiet } from "./webm.js";
 
 export const VOICE_HARD_STOP_MS = 10000; // V5: cap czasu multicastu (N >= 2)
 export const VOICE_HARD_STOP_SOLO_MS = 30000; // V2 v1.8: cap czasu solo (N = 1)
@@ -60,6 +61,22 @@ export const CODEC_LABELS = {
 // parametry ramek Codec2 (zmierzone 2026-09-18/19, spec pkt. 16.2):
 // [frame_ms, bytes_per_frame]; 700C (3) poza drabinka (16.5)
 const C2_FRAME = { 0: [20, 8], 1: [20, 6], 2: [40, 7], 3: [40, 4] };
+
+/** Minimalny PCM dla jednej pelnej ramki wybranego kodeka. */
+export function voiceMinimumSamples(sampleRate, codecId = 6) {
+    if (!Number.isFinite(sampleRate) || sampleRate <= 0) return Number.POSITIVE_INFINITY;
+    const frameMs = codecId === 2 ? 40 : 20;
+    return Math.ceil(sampleRate * frameMs / 1000);
+}
+
+/** Zero bajtow, ulamkowa ramka Codec2 i uszkodzony diet nie sa wiadomoscia. */
+export function voiceBitstreamComplete(codecId, bitstream) {
+    if (!(bitstream instanceof Uint8Array) || bitstream.length === 0) return false;
+    if (codecId === 6) return unpackOpusDiet(bitstream) !== null;
+    const frame = C2_FRAME[codecId];
+    if (!frame || codecId === 3) return false;
+    return bitstream.length % frame[1] === 0;
+}
 
 // trim ciszy (16.6 pkt 2): energy-gate z hiszterza czasowa ~150 ms -
 // krotka pauza w mowie nie jest cieta, szeptany poczatek slowa zostaje

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
+import { packOpusDiet, unpackOpusDiet } from "../webm.js";
 
 const source = readFileSync(process.env.ARKSZEPT_INDEX || new URL("../index.ts", import.meta.url), "utf8");
 
@@ -24,7 +25,7 @@ function contact(name = "Odbiorca") {
 
 function preview(overrides = {}) {
   return {
-    pcm: new Int16Array([100, -100]),
+    pcm: new Int16Array(160).fill(100),
     sampleRate: 8000,
     durationMs: 1000,
     diet: new Uint8Array([3, 4]),
@@ -53,8 +54,16 @@ function compile(initial, hooks = {}) {
     characterOperationCurrent: hooks.isCurrent || (() => true),
     vosPreviewPlan: (p) => ({ targets: [rc], skipped: [], lines: 6, variants: [{ codecId: hooks.codecId ?? 0, names: [rc.name] }] }),
     vosPreviewPcm8k: (p) => (p || initial).pcm,
+    voiceMinimumSamples: (sampleRate, codecId = 6) => Math.ceil(sampleRate * (codecId === 2 ? 40 : 20) / 1000),
+    voiceBitstreamComplete: (codecId, bits) => {
+      if (!(bits instanceof Uint8Array) || bits.length === 0) return false;
+      if (codecId === 6) return unpackOpusDiet(bits) !== null;
+      const frameBytes = { 0: 8, 1: 6, 2: 7 }[codecId];
+      return Number.isInteger(frameBytes) && bits.length % frameBytes === 0;
+    },
     TextEncoder,
     VOICE_HARD_STOP_MS: 10000,
+    VOICE_SHORT_OR_INCOMPLETE: "Nagranie jest za krótkie lub niekompletne — spróbuj ponownie",
     TELEPATHY_MAX_LINES: 2,
     setStatus: (text, kind) => statuses.push({ text, kind }),
     paintYield: hooks.paintYield || (() => Promise.resolve()),
@@ -97,7 +106,7 @@ function compile(initial, hooks = {}) {
 
 test("wysylka uzywa niezmiennej kopii PCM i diety przechwyconej przy kliknieciu", async () => {
   const paint = deferred();
-  const p = preview();
+  const p = preview({ diet: packOpusDiet([new Uint8Array([3, 4])]) });
   const x = compile(p, { codecId: 6, paintYield: () => paint.promise });
   const operation = x.h.sendVosPreview();
   p.pcm[0] = 999;
@@ -105,7 +114,7 @@ test("wysylka uzywa niezmiennej kopii PCM i diety przechwyconej przy kliknieciu"
   paint.resolve();
   await operation;
   assert.equal(x.sent.length, 1);
-  assert.deepEqual(Array.from(x.inners[0].bits), [3, 4]);
+  assert.deepEqual(Array.from(unpackOpusDiet(x.inners[0].bits).packets[0]), [3, 4]);
 });
 
 test("nowszy podglad podczas kodowania uniewaznia stara wysylke przed transportem", async () => {
@@ -176,7 +185,7 @@ test("podwojne klikniecie tego samego podgladu ma jedna operacje i jeden transpo
   const x = compile(preview(), { encode: () => { calls += 1; return encode.promise; } });
   const first = x.h.sendVosPreview();
   const second = x.h.sendVosPreview();
-  encode.resolve(new Uint8Array([7]));
+  encode.resolve(new Uint8Array(8));
   await Promise.all([first, second]);
   assert.equal(calls, 1);
   assert.equal(x.sent.length, 1);
@@ -196,4 +205,41 @@ test("pozny blad starego kodowania nie nadpisuje statusu nowszego podgladu", asy
   assert.equal(x.sent.length, 0);
   assert.equal(x.statuses.length, 0);
   assert.equal(x.h.state().vosPreview, newer);
+});
+
+
+test("pusty bitstream Codec2 zachowuje szkic i nie wykonuje transportu", async () => {
+  const p = preview();
+  const x = compile(p, { encode: async () => new Uint8Array(0) });
+  await x.h.sendVosPreview();
+  assert.equal(x.sent.length, 0);
+  assert.equal(x.h.state().vosPreview, p);
+  assert.match(x.statuses.at(-1).text, /za krótkie|niekompletne/);
+});
+
+test("ucieta ramka Codec2 jest odrzucana przed szyfrowaniem", async () => {
+  const p = preview();
+  const x = compile(p, { encode: async () => new Uint8Array(7) });
+  await x.h.sendVosPreview();
+  assert.equal(x.sent.length, 0);
+  assert.equal(x.h.state().vosPreview, p);
+  assert.match(x.statuses.at(-1).text, /za krótkie|niekompletne/);
+});
+
+test("tryb 1300 odrzuca PCM krotszy niz jego ramka 40 ms", async () => {
+  const p = preview({ pcm: new Int16Array(160), durationMs: 20 });
+  const x = compile(p, { codecId: 2 });
+  await x.h.sendVosPreview();
+  assert.equal(x.sent.length, 0);
+  assert.equal(x.h.state().vosPreview, p);
+  assert.match(x.statuses.at(-1).text, /za krótkie|niekompletne/);
+});
+
+test("pusty lub uszkodzony kontener Opus nie trafia do transportu", async () => {
+  const p = preview({ diet: new Uint8Array([0, 0]) });
+  const x = compile(p, { codecId: 6 });
+  await x.h.sendVosPreview();
+  assert.equal(x.sent.length, 0);
+  assert.equal(x.h.state().vosPreview, p);
+  assert.match(x.statuses.at(-1).text, /za krótkie|niekompletne/);
 });

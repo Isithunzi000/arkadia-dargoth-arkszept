@@ -23,12 +23,17 @@ function compile(vos, hooks = {}) {
     ui: {},
     activeContact: () => ({ encryptOut: true }),
     setStatus: (text, kind) => statuses.push({ text, kind }),
-    mcVoiceTargets: () => ({ targets: [] }),
+    mcVoiceTargets: () => ({ targets: hooks.targets || [] }),
     VOICE_HARD_STOP_MS: 10000,
     VOICE_HARD_STOP_SOLO_MS: 30000,
+    VOICE_SHORT_OR_INCOMPLETE: "Nagranie jest za krótkie lub niekompletne — spróbuj ponownie",
+    vosDietPlan: () => ({ bitrateBps: 12000, capMs: 8720 }),
+    voiceBudgetBytes: () => 13980,
+    vosDietLines: () => 6,
     trimSilence: (pcm) => ({ pcm, durationMs: 1000 }),
     cutVoiceCap: (pcm) => ({ pcm, cut: false }),
-    dietFromWebm: () => null,
+    voiceMinimumSamples: (sampleRate, codecId = 6) => Math.ceil(sampleRate * (codecId === 2 ? 40 : 20) / 1000),
+    dietFromWebm: hooks.dietFromWebm || ((webm) => webm && webm.length > 1 ? new Uint8Array([1]) : null),
     renderPicker: () => undefined,
     renderHistory: () => undefined,
     iosAbort: () => undefined,
@@ -60,6 +65,12 @@ function file(id, name, arrayBuffer) {
   return { name, arrayBuffer: () => arrayBuffer.then((buffer) => buffer || new Uint8Array([id]).buffer) };
 }
 
+function fullFrame(first, second = -first) {
+  const pcm = new Int16Array(160).fill(first);
+  pcm[1] = second;
+  return pcm;
+}
+
 test("starszy wybor konczacy odczyt pozniej nie wyprzedza nowszego decode", async () => {
   const readA = deferred();
   const readB = deferred();
@@ -73,7 +84,7 @@ test("starszy wybor konczacy odczyt pozniej nie wyprzedza nowszego decode", asyn
         decodeBStarted.resolve();
         return decodeB.promise;
       }
-      return Promise.resolve({ pcm: new Int16Array([100, -100]), sampleRate: 8000 });
+      return Promise.resolve({ pcm: fullFrame(100), sampleRate: 8000 });
     },
     encodeOpusWebm: async () => new Uint8Array([1]),
   });
@@ -83,7 +94,7 @@ test("starszy wybor konczacy odczyt pozniej nie wyprzedza nowszego decode", asyn
   await decodeBStarted.promise;
   readA.resolve(new Uint8Array([1]).buffer);
   await operationA;
-  decodeB.resolve({ pcm: new Int16Array([200, -200]), sampleRate: 8000 });
+  decodeB.resolve({ pcm: fullFrame(200), sampleRate: 8000 });
   await operationB;
   assert.deepEqual(decodeCalls, [2]);
   assert.equal(h.state().vosPreview.sourceName, "z pliku: nowszy.mp3");
@@ -92,13 +103,14 @@ test("starszy wybor konczacy odczyt pozniej nie wyprzedza nowszego decode", asyn
 
 test("nowszy plik zastepuje istniejacy podglad", async () => {
   const h = compile({
-    decodeAudioFile: async (bytes) => ({ pcm: new Int16Array([bytes[0], -bytes[0]]), sampleRate: 8000 }),
+    decodeAudioFile: async (bytes) => ({ pcm: fullFrame(bytes[0]), sampleRate: 8000 }),
     encodeOpusWebm: async () => new Uint8Array([1]),
   });
   await h.vosProcessAudioFile(new Uint8Array([1]), "pierwszy.mp3");
   await h.vosProcessAudioFile(new Uint8Array([2]), "drugi.mp3");
   assert.equal(h.state().vosPreview.sourceName, "z pliku: drugi.mp3");
-  assert.deepEqual(Array.from(h.state().vosPreview.pcm), [2, -2]);
+  assert.deepEqual(Array.from(h.state().vosPreview.pcm.slice(0, 2)), [2, -2]);
+  assert.equal(h.state().vosPreview.pcm.length, 160);
 });
 
 test("blad starszego decode po sukcesie nowszego nie zmienia podgladu ani statusu", async () => {
@@ -118,7 +130,7 @@ test("blad starszego decode po sukcesie nowszego nie zmienia podgladu ani status
   const operationA = h.vosProcessAudioFile(new Uint8Array([1]), "starszy.mp3");
   await decodeAStarted.promise;
   const operationB = h.vosProcessAudioFile(new Uint8Array([2]), "nowszy.mp3");
-  decodeB.resolve({ pcm: new Int16Array([200, -200]), sampleRate: 8000 });
+  decodeB.resolve({ pcm: fullFrame(200), sampleRate: 8000 });
   await operationB;
   const statusCount = h.state().statuses.length;
   decodeA.reject(new Error("kontrolowany blad"));
@@ -158,4 +170,28 @@ test("destroy podczas decode nie publikuje podgladu", async () => {
   decode.resolve({ pcm: new Int16Array([1]), sampleRate: 8000 });
   await operation;
   assert.equal(h.state().vosPreview, null);
+});
+
+
+test("plik z PCM krotszym niz 20 ms jest odrzucany przed kodowaniem", async () => {
+  let encodeCalls = 0;
+  const h = compile({
+    decodeAudioFile: async () => ({ pcm: new Int16Array(159).fill(1000), sampleRate: 8000 }),
+    encodeOpusWebm: async () => { encodeCalls += 1; return new Uint8Array([1, 2]); },
+  });
+  await h.vosProcessAudioFile(new Uint8Array([1]), "krotki.webm");
+  assert.equal(h.state().vosPreview, null);
+  assert.equal(encodeCalls, 0);
+  assert.match(h.state().statuses.at(-1).text, /za krótkie|niekompletne/);
+});
+
+test("pusty wynik Opus dla pliku nie tworzy podgladu ani kandydata do wysylki", async () => {
+  const h = compile({
+    decodeAudioFile: async () => ({ pcm: new Int16Array(320).fill(1000), sampleRate: 8000 }),
+    encodeOpusWebm: async () => new Uint8Array(0),
+  }, { targets: [{ name: "Odbiorca" }], dietFromWebm: () => null });
+  await h.vosProcessAudioFile(new Uint8Array([1]), "pusty.webm");
+  assert.equal(h.state().vosPreview, null);
+  assert.equal(h.state().vosProcessingFile, false);
+  assert.match(h.state().statuses.at(-1).text, /za krótkie|niekompletne/);
 });
