@@ -42,12 +42,18 @@ import {
     IMAGE_FORMAT_AVIF,
     IMAGE_FORMAT_WEBP,
     IOS_COOLDOWN_LS_KEY,
+    IOS_DECODE_TIMEOUT_MS,
     IOS_PRESETS,
+    IOS_RUNG_TIMEOUT_MS,
+    assertImageWireFit,
     cooldownRemaining,
-    imageFits,
-    imageInnerBytes,
-    imageLines,
     imageWireLines,
+    runIosLadder,
+    validateDecodedImage,
+    validateImageDimensions,
+    validateImageInputBytes,
+    validateImageRungGeometry,
+    withIosTimeout,
 } from "./ios.js";
 import { AVIF_WASM_B64 } from "./avif_wasm.js";
 import {
@@ -513,31 +519,38 @@ function createWebIosAdapter(): IosAdapter {
     }
     return {
         async decodeImage(bytes) {
+            validateImageInputBytes(bytes.byteLength);
             const blob = new Blob([bytes.buffer as ArrayBuffer]);
             const bmp = await createImageBitmap(blob);
-            // close() zeruje wymiary ImageBitmap (HTML spec; Chromium) -
-            // wymiary czytamy PRZED close, inaczej encode dostaje 0x0
-            const bmpW = bmp.width;
-            const bmpH = bmp.height;
-            const canvas = document.createElement("canvas");
-            canvas.width = bmpW;
-            canvas.height = bmpH;
-            const g = canvas.getContext("2d");
-            if (!g) throw new Error("brak canvas 2d");
-            g.drawImage(bmp, 0, 0);
-            const data = g.getImageData(0, 0, bmpW, bmpH);
-            bmp.close();
-            return {
-                rgba: new Uint8Array(data.data.buffer.slice(0)),
-                width: bmpW,
-                height: bmpH,
-            };
+            try {
+                // Wymiary i limit pikseli sprawdzamy przed alokacja canvas/RGBA.
+                const bmpW = bmp.width;
+                const bmpH = bmp.height;
+                validateImageDimensions(bmpW, bmpH);
+                const canvas = document.createElement("canvas");
+                canvas.width = bmpW;
+                canvas.height = bmpH;
+                const g = canvas.getContext("2d");
+                if (!g) throw new Error("brak canvas 2d");
+                g.drawImage(bmp, 0, 0);
+                const data = g.getImageData(0, 0, bmpW, bmpH);
+                const decoded = {
+                    rgba: new Uint8Array(data.data.buffer.slice(0)),
+                    width: bmpW,
+                    height: bmpH,
+                };
+                validateDecodedImage(decoded);
+                return decoded;
+            } finally {
+                bmp.close();
+            }
         },
         async encodeImage(d, maxDim, quality, format, gray) {
             // downscale do maxDim (dluzsza krawedz), potem re-encode
+            const geometry = validateImageRungGeometry(d, maxDim);
             const scale = Math.min(1, maxDim / Math.max(d.width, d.height));
-            const w = Math.max(1, Math.round(d.width * scale));
-            const h = Math.max(1, Math.round(d.height * scale));
+            const w = geometry.width;
+            const h = geometry.height;
             const canvas = document.createElement("canvas");
             canvas.width = d.width;
             canvas.height = d.height;
@@ -8358,10 +8371,27 @@ function renderImgGate(): void {
 }
 
 // wejscie z pliku albo schowka: dekodowanie -> drabinka -> podglad
+function iosLimitStatus(err: unknown): string | null {
+    const code = (err as { code?: string } | null)?.code;
+    if (code === "IOS_INPUT_EMPTY") return "Plik obrazu jest pusty";
+    if (code === "IOS_INPUT_TOO_LARGE") return "Obraz jest za duży — maksymalny rozmiar pliku to 32 MiB";
+    if (code === "IOS_DIMENSIONS_TOO_LARGE" || code === "IOS_PIXELS_TOO_LARGE") {
+        return "Obraz ma zbyt duże wymiary — maksymalnie 16 Mpx";
+    }
+    if (code === "IOS_RUNG_TIMEOUT") return "Przetwarzanie obrazu trwało zbyt długo — wybierz mniejszy obraz";
+    return null;
+}
+
 async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
     if (!apiRef || !ui) return;
     const c = activeContact();
     if (!c) return;
+    try {
+        validateImageInputBytes(bytes.byteLength);
+    } catch (err) {
+        setStatus(iosLimitStatus(err) || "Nieprawidłowy plik obrazu", "error");
+        return;
+    }
     const operation = captureCharacterOperation(c);
     if (!operation) return;
     if (!c.encryptOut) {
@@ -8379,14 +8409,15 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
     if (!characterOperationCurrent(operation)) return;
     let decoded: IosDecoded;
     try {
-        decoded = await ios.decodeImage(bytes);
+        decoded = await withIosTimeout(ios.decodeImage(bytes), IOS_DECODE_TIMEOUT_MS);
+        validateDecodedImage(decoded);
     } catch (err) {
         if (!characterOperationCurrent(operation)) return;
         console.error("arkszept ios decode error:", err);
         iosSt.fail(gen);
         iosSyncMirror();
         renderHistory();
-        setStatus("Format nieobsługiwany — nie da się zdekodować obrazu", "error");
+        setStatus(iosLimitStatus(err) || "Format nieobsługiwany — nie da się zdekodować obrazu", "error");
         return;
     }
     if (!characterOperationCurrent(operation)) return;
@@ -8402,7 +8433,8 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
     // wysylka zablokowana guardem iosEncoding do konca enkodu (sendIosPreview).
     if (format === IMAGE_FORMAT_AVIF) {
         try {
-            const quick = await ios.encodeImage(decoded, 480, 30, IMAGE_FORMAT_WEBP, gray);
+            const quick = await withIosTimeout(
+                ios.encodeImage(decoded, 480, 30, IMAGE_FORMAT_WEBP, gray), IOS_RUNG_TIMEOUT_MS);
             if (!characterOperationCurrent(operation)) return;
             const qScale = Math.min(1, 480 / Math.max(decoded.width, decoded.height));
             iosSt.publishProvisional(gen, {
@@ -8421,8 +8453,18 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
             iosSyncMirror();
             vosAbort(); // K2: prowizorka IoS tez wzajemnie rozlaczna z VoS (lustro www)
             renderHistory(); // prowizorka widoczna od razu
-        } catch {
-            // prowizorka best-effort — brak nie blokuje wlasciwej drabinki
+        } catch (err) {
+            // Timeout konczy cala operacje: nie wolno uruchomic kolejnego enkodu
+            // rownolegle z nadal rozstrzyganym szybkim podgladem.
+            if ((err as { code?: string } | null)?.code === "IOS_RUNG_TIMEOUT") {
+                if (!characterOperationCurrent(operation)) return;
+                iosSt.fail(gen);
+                iosSyncMirror();
+                renderHistory();
+                setStatus(iosLimitStatus(err) || "Przetwarzanie obrazu trwało zbyt długo", "error");
+                return;
+            }
+            // Inny blad prowizorki nie blokuje wlasciwej drabinki.
         }
     }
     // 7K-B1: adaptacyjny start — wolny enkoder (avg > 1200 ms) pomija
@@ -8436,32 +8478,34 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
     const capLen = 0; // caption dopiero w podgladzie; budzet liczony z zapasem
     const timed = loadTtlSec(c.name) !== null;
     const teleCap = bearerOf(c) === "telepatia"; // 1f: IoS tele dozwolony, cap 2 linie
+    const lineCap = teleCap ? TELEPATHY_MAX_LINES : 6;
     let chosen: { encoded: Uint8Array; maxDim: number; quality: number } | null = null;
     try {
-        for (const [maxDim, quality] of presets) {
-            // oddech między rungami: stan widoczny, wątek nie zamrożony
-            await paintYield();
-            if (!characterOperationCurrent(operation)) return;
-            const t0 = Date.now();
-            const encoded = await ios.encodeImage(decoded, maxDim, quality, format, gray);
-            if (!characterOperationCurrent(operation)) return;
-            const dt = Date.now() - t0;
-            speed.avg = (speed.avg * speed.n + dt) / (speed.n + 1);
-            speed.n += 1;
-            // Wspolny budzet liczy inner, MSG i tag GCM dokladnie raz.
-            const innerBytes = imageInnerBytes(encoded.length, capLen, timed);
-            if (imageFits(innerBytes) && (!teleCap || imageLines(innerBytes) <= TELEPATHY_MAX_LINES)) {
-                chosen = { encoded, maxDim, quality };
-                break;
-            }
-        }
+        chosen = await runIosLadder({
+            presets,
+            captionBytes: capLen,
+            timed,
+            lineCap,
+            encodeRung: async (maxDim, quality) => {
+                // oddech między rungami: stan widoczny, wątek nie zamrożony
+                await paintYield();
+                if (!characterOperationCurrent(operation)) throw new Error("Operacja obrazu nieaktualna");
+                const t0 = Date.now();
+                const encoded = await ios.encodeImage(decoded, maxDim, quality, format, gray);
+                if (!characterOperationCurrent(operation)) throw new Error("Operacja obrazu nieaktualna");
+                const dt = Date.now() - t0;
+                speed.avg = (speed.avg * speed.n + dt) / (speed.n + 1);
+                speed.n += 1;
+                return encoded;
+            },
+        });
     } catch (err) {
         if (!characterOperationCurrent(operation)) return;
         console.error("arkszept ios encode error:", err);
         iosSt.fail(gen);
         iosSyncMirror();
         renderHistory();
-        setStatus("Błąd kompresji obrazu", "error");
+        setStatus(iosLimitStatus(err) || "Błąd kompresji obrazu", "error");
         return;
     }
     if (!chosen) {
@@ -8553,27 +8597,31 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
         const idx = allPresets.findIndex((preset: number[]) => preset[0] <= 640);
         if (idx > 0) presets = allPresets.slice(idx);
     }
+    const lineCap = bearerOf(c) === "telepatia" ? TELEPATHY_MAX_LINES : 6;
     let chosen: { encoded: Uint8Array; maxDim: number; quality: number } | null = null;
     try {
-        for (const [maxDim, quality] of presets) {
-            // oddech między rungami: stan widoczny, wątek nie zamrożony
-            await paintYield();
-            const t0 = Date.now();
-            const encoded = await ios.encodeImage(p.decoded, maxDim, quality, p.format, gray);
-            const dt = Date.now() - t0;
-            speed.avg = (speed.avg * speed.n + dt) / (speed.n + 1);
-            speed.n += 1;
-            if (imageFits(imageInnerBytes(encoded.length, captionBytes, timed))) {
-                chosen = { encoded, maxDim, quality };
-                break;
-            }
-        }
+        chosen = await runIosLadder({
+            presets,
+            captionBytes,
+            timed,
+            lineCap,
+            encodeRung: async (maxDim, quality) => {
+                // oddech między rungami: stan widoczny, wątek nie zamrożony
+                await paintYield();
+                const t0 = Date.now();
+                const encoded = await ios.encodeImage(p.decoded, maxDim, quality, p.format, gray);
+                const dt = Date.now() - t0;
+                speed.avg = (speed.avg * speed.n + dt) / (speed.n + 1);
+                speed.n += 1;
+                return encoded;
+            },
+        });
     } catch (err) {
         console.error("arkszept ios reencode error:", err);
         iosSt.fail(gen);
         iosSyncMirror();
         renderHistory();
-        setStatus("Błąd kompresji obrazu", "error");
+        setStatus(iosLimitStatus(err) || "Błąd kompresji obrazu", "error");
         return;
     }
     if (!chosen) {
@@ -8792,9 +8840,11 @@ async function sendIosPreview(): Promise<void> {
         setStatus("Błąd przygotowania obrazu", "error");
         return;
     }
-    // F-1 (audyt W8): estymator identyczny z odbiorca; cap zalezy od nosnika
+    // Koncowa kontrola uzywa tych samych bajtow co serializer i limit nosnika.
     const lineCap = bearerOf(c) === "telepatia" ? TELEPATHY_MAX_LINES : 6;
-    if (imageLines(inner.length) > lineCap) {
+    try {
+        assertImageWireFit(p.encoded, capBytes.length, ttlSec !== null, lineCap);
+    } catch {
         setStatus("Obraz z podpisem przekracza limit " + lineCap + " linii" + (lineCap === TELEPATHY_MAX_LINES ? " na telepatię" : "") + " — zmniejsz obraz lub usuń podpis", "error");
         return;
     }

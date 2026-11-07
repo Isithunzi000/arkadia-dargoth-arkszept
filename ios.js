@@ -16,6 +16,79 @@ export const IOS_COOLDOWN_LS_KEY = "arkszept.v3.ios.cooldown"; // pkt. 12
 export const IMAGE_FORMAT_WEBP = 0;
 export const IMAGE_FORMAT_AVIF = 3;
 
+// Limity dotycza jednej swiadomie wybranej operacji. RGBA 16 Mpx zajmuje 64 MiB;
+// rung docelowy ma najwyzej 1024x1024 piksele i jest liczony przed alokacja.
+export const IMAGE_INPUT_MAX_BYTES = 32 * 1024 * 1024;
+export const IMAGE_SOURCE_MAX_DIM = 16384;
+export const IMAGE_SOURCE_MAX_PIXELS = 16 * 1024 * 1024;
+export const IMAGE_SOURCE_MAX_RGBA_BYTES = IMAGE_SOURCE_MAX_PIXELS * 4;
+export const IOS_DECODE_TIMEOUT_MS = 15000;
+export const IOS_RUNG_TIMEOUT_MS = 30000;
+
+function iosLimitError(code, message) {
+    const error = new Error(message);
+    error.code = code;
+    return error;
+}
+
+export function validateImageInputBytes(byteLength) {
+    if (!Number.isSafeInteger(byteLength) || byteLength < 0) {
+        throw iosLimitError("IOS_INPUT_LENGTH", "Nieprawidlowa dlugosc pliku obrazu");
+    }
+    if (byteLength === 0) throw iosLimitError("IOS_INPUT_EMPTY", "Plik obrazu jest pusty");
+    if (byteLength > IMAGE_INPUT_MAX_BYTES) {
+        throw iosLimitError("IOS_INPUT_TOO_LARGE", "Plik obrazu przekracza limit 32 MiB");
+    }
+    return byteLength;
+}
+
+export function validateImageDimensions(width, height) {
+    if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1) {
+        throw iosLimitError("IOS_DIMENSIONS_INVALID", "Nieprawidlowe wymiary obrazu");
+    }
+    if (width > IMAGE_SOURCE_MAX_DIM || height > IMAGE_SOURCE_MAX_DIM) {
+        throw iosLimitError("IOS_DIMENSIONS_TOO_LARGE", "Wymiary obrazu przekraczaja limit");
+    }
+    if (width * height > IMAGE_SOURCE_MAX_PIXELS) {
+        throw iosLimitError("IOS_PIXELS_TOO_LARGE", "Obraz przekracza limit 16 Mpx");
+    }
+    return width * height;
+}
+
+export function validateDecodedImage(d) {
+    if (!d) throw iosLimitError("IOS_DIMENSIONS_INVALID", "Nieprawidlowe wymiary obrazu");
+    const pixels = validateImageDimensions(d.width, d.height);
+    if (!(d.rgba instanceof Uint8Array) || d.rgba.length !== pixels * 4) {
+        throw iosLimitError("IOS_RGBA_LENGTH", "Nieprawidlowa dlugosc danych RGBA");
+    }
+    return true;
+}
+
+export function validateImageRungGeometry(d, maxDim) {
+    validateDecodedImage(d);
+    if (!Number.isSafeInteger(maxDim) || maxDim < 1 || maxDim > IMAGE_MAX_DIM) {
+        throw iosLimitError("IOS_RUNG_DIMENSION", "Nieprawidlowy wymiar rungu obrazu");
+    }
+    const scale = Math.min(1, maxDim / Math.max(d.width, d.height));
+    const width = Math.max(1, Math.round(d.width * scale));
+    const height = Math.max(1, Math.round(d.height * scale));
+    return { width, height, rgbaBytes: width * height * 4 };
+}
+
+export function withIosTimeout(value, timeoutMs) {
+    if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1) {
+        throw iosLimitError("IOS_TIMEOUT_INVALID", "Nieprawidlowy limit czasu obrazu");
+    }
+    let timer = null;
+    const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(iosLimitError(
+            "IOS_RUNG_TIMEOUT", "Przekroczono limit czasu przetwarzania obrazu")), timeoutMs);
+    });
+    return Promise.race([Promise.resolve(value), timeout]).finally(() => {
+        if (timer !== null) clearTimeout(timer);
+    });
+}
+
 // Ramka MSG i tag GCM sa liczone dokladnie raz przez estimateInnerLines.
 // inner IMAGE zawiera 8 B stalego naglowka, opcjonalne 4 B TTL, podpis i obraz.
 const IMAGE_MSG_OVERHEAD = 25;
@@ -40,6 +113,41 @@ export function imageLines(innerBytesLen) {
 /** I1: obraz miesci sie w capie 6 linii. */
 export function imageFits(innerBytesLen) {
     return imageLines(innerBytesLen) <= IMAGE_MAX_LINES;
+}
+
+export function assertImageWireFit(encoded, captionBytes, timed, lineCap = IMAGE_MAX_LINES) {
+    if (!(encoded instanceof Uint8Array) || encoded.length === 0) {
+        throw iosLimitError("IOS_ENCODED_EMPTY", "Koder obrazu zwrocil pusty wynik");
+    }
+    if (!Number.isSafeInteger(lineCap) || lineCap < 1 || lineCap > IMAGE_MAX_LINES) {
+        throw iosLimitError("IOS_LINE_CAP", "Nieprawidlowy limit linii obrazu");
+    }
+    if (imageWireLines(encoded.length, captionBytes, timed) > lineCap) {
+        throw iosLimitError("IOS_WIRE_BUDGET", "Obraz przekracza limit linii nosnika");
+    }
+    return true;
+}
+
+/**
+ * Jedna drabinka dla pierwszego podgladu i przeliczenia skali szarosci.
+ * Kazdy rung ma timeout; pierwszy wynik mieszczacy sie w nosniku konczy prace.
+ */
+export async function runIosLadder({
+    presets, encodeRung, captionBytes, timed,
+    lineCap = IMAGE_MAX_LINES, timeoutMs = IOS_RUNG_TIMEOUT_MS,
+}) {
+    for (const [maxDim, quality] of presets) {
+        const encoded = await withIosTimeout(
+            Promise.resolve().then(() => encodeRung(maxDim, quality)), timeoutMs);
+        if (!(encoded instanceof Uint8Array)) {
+            throw iosLimitError("IOS_ENCODED_TYPE", "Koder obrazu zwrocil nieprawidlowy wynik");
+        }
+        if (encoded.length > 0 && imageWireLines(encoded.length, captionBytes, timed) <= lineCap) {
+            assertImageWireFit(encoded, captionBytes, timed, lineCap);
+            return { encoded, maxDim, quality };
+        }
+    }
+    return null;
 }
 
 /** Maksymalna dlugosc inner IMAGE dla N linii, z dokladna granica base32. */

@@ -366,6 +366,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** bardzo duży obraz, dekompresyjna „bomba” wymiarów, wszystkie rungi nieudane, timeout i obraz dokładnie na granicy. Zasoby są zwalniane po każdej ścieżce.
 - **Zakończenie:** testy `ios*` i nowe przypadki limitów przechodzą; końcowa macierz potwierdza brak zawieszenia UI na docelowych przeglądarkach.
 - **Zależności:** 5.9, 5.14–5.17. K1.
+- **Wykonano 2026-11-08:** wejście ma limit 32 MiB, źródło 16 384 px na wymiar, 16 Mpx i 64 MiB RGBA; rung ma najwyżej 1024×1024 px oraz 30 s, dekod 15 s. `runIosLadder()` jest wspólnym sterownikiem pierwszego podglądu i przeliczenia skali szarości: jeden timeout, jeden warunek stopu, pierwszy poprawny wynik oraz `null`, gdy wszystkie rungi są poza budżetem. Adapter sprawdza wymiary przed canvas, zamyka bitmapę w `finally`, waliduje geometrię przed RGBA, a końcowa wysyłka używa `assertImageWireFit()` z podpisem, TTL i limitem nośnika. Timeout szybkiego podglądu nie uruchamia równoległej właściwej drabinki. Początkowy RED: 7/7 nowych przypadków. Końcowe testy powiązane: 49/49; lifecycle po uzupełnieniu rzeczywistej zależności w środowisku wycinkowym: 11/11. Pełne kontrole: 731/731 Node 24, 350 testów Python z 2 pominiętymi, `tsc --noEmit` bez błędów oraz dwa identyczne buildy ZIP.
 
 #### 5.11. Wyślij odblokowany samym podpisem
 

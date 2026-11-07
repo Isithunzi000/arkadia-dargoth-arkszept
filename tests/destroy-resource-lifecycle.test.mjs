@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { resolve } from "node:path";
 import test from "node:test";
+import { validateImageRungGeometry } from "../ios.js";
 
 const OPTS = { timeout: 20000 };
 const sourcePath = process.env.ARKSZEPT_TEST_INDEX
@@ -419,6 +420,7 @@ function iosWorkerHarness({ fetchGate = null } = {}) {
     IMAGE_FORMAT_AVIF: 1,
     IMAGE_FORMAT_WEBP: 0,
     WORKER_DISPATCH: "",
+    validateImageRungGeometry,
   };
   const adapterSource = functionSource("createWebIosAdapter")
     .replaceAll("import.meta.url", "'https://example.invalid/index.js'");
@@ -426,6 +428,7 @@ function iosWorkerHarness({ fetchGate = null } = {}) {
     const {
       Worker, fetch, URL, Blob, ImageData, document, createImageBitmap,
       AVIF_WASM_B64, wasmFromB64, IMAGE_FORMAT_AVIF, IMAGE_FORMAT_WEBP, WORKER_DISPATCH,
+      validateImageRungGeometry,
     } = deps;
     ${adapterSource}
     return createWebIosAdapter();
