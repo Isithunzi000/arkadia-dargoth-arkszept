@@ -2350,7 +2350,7 @@ async function saveVoiceAutoplay(v: boolean): Promise<boolean> {
 // indeks odwrotny dla telepatii zdalnej: dopelniacz z linii gry -> kontakty
 // (kolizje form sa legalne; rozwiazuje je krypto w petli D4)
 function findByGenitive(genitive: string): Contact[] {
-    const lc = genitive.toLowerCase();
+    const lc = trimEdges(genitive).toLowerCase();
     const out: Contact[] = [];
     for (const c of contacts.values()) {
         if (c.genitive !== "" && c.genitive === lc) out.push(c);
@@ -2360,7 +2360,7 @@ function findByGenitive(genitive: string): Contact[] {
 
 // miejscownik - druga legalna forma celu echa ("szepczesz do kogo/czego")
 function findByDative(dative: string): Contact[] {
-    const lc = dative.toLowerCase();
+    const lc = trimEdges(dative).toLowerCase();
     const out: Contact[] = [];
     for (const c of contacts.values()) {
         if (c.dative !== "" && c.dative === lc) out.push(c);
@@ -2374,12 +2374,13 @@ function findByDative(dative: string): Contact[] {
 // (wieloznacznosc = brak rozstrzygniecia, oczekiwanie wygasa timeoutem).
 function resolvePendingKey(msgId: string, echoTarget: string): string | null {
     const lc = trimEdges(echoTarget).toLowerCase();
-    let owner: string | null = null;
-    for (const c of findByGenitive(lc)) owner = c.name;
-    if (!owner) {
-        for (const c of findByDative(lc)) owner = c.name;
-    }
-    if (owner) return pendingKey(owner, msgId);
+    // Dopelniacz i celownik tworza wspolny zbior kandydatow. Pokrywanie form
+    // miedzy roznymi kontaktami jest niejednoznaczne; powtorzenie tego samego
+    // kontaktu w obu przypadkach nadal daje dokladnie jednego kandydata.
+    const candidates = [...findByGenitive(lc), ...findByDative(lc)];
+    const unique = candidates.filter((candidate, index) => candidates.indexOf(candidate) === index);
+    if (unique.length > 1) return null;
+    if (unique.length === 1) return pendingKey(unique[0].name, msgId);
     const hits: string[] = [];
     for (const k of pendingSends.keys()) {
         if (k.endsWith(":" + msgId)) hits.push(k);
@@ -2388,11 +2389,11 @@ function resolvePendingKey(msgId: string, echoTarget: string): string | null {
 }
 
 function findContactCi(name: string): Contact | null {
-    const lc = name.toLowerCase();
-    for (const c of contacts.values()) {
-        if (c.name.toLowerCase() === lc) return c;
-    }
-    return null;
+    const lc = trimEdges(name).toLowerCase();
+    // Mianownik podlega tej samej zasadzie co formy echa: zero albo wiele
+    // trafien nie moze wybierac kontaktu wedlug kolejnosci w Map.
+    const matches = Array.from(contacts.values()).filter((c) => c.name.toLowerCase() === lc);
+    return matches.length === 1 ? matches[0] : null;
 }
 
 function isWindowOpen(): boolean {

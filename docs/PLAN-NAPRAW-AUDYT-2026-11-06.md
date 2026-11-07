@@ -227,6 +227,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** wspólny dopełniacz, wspólny celownik, kolizja mianownik/dopełniacz, różnica wielkości i białe znaki. Żadna ramka nie może trafić do „ostatniego” kontaktu.
 - **Zakończenie:** testy kontaktów, telepatii i D4 przechodzą; nowe kolizje są deterministyczne; brak automatycznego resetu po niejednoznaczności.
 - **Zależności:** A (walidacja kontaktów), C. K0.
+- **Wykonano 2026-11-06:** dopełniacz, celownik i mianownik są porównywane po wspólnym przycięciu brzegowych białych znaków i zmniejszeniu liter. Resolver echa tworzy zbiór unikalnych kandydatów z obu przypadków: dokładnie jeden kontakt daje klucz pending, wiele kontaktów blokuje przypisanie, a brak kandydata zachowuje dotychczasowy fallback wyłącznie do jednego oczekującego klucza. `findContactCi()` zwraca kontakt tylko przy jednym trafieniu mianownika, więc odbiór jawny i kontrolki nie wybierają pierwszego ani ostatniego duplikatu; szyfrowany fallback kryptograficzny pozostaje bez zmian. Dowód RED na bazie 4.4 obejmuje 5 awarii kolizji i normalizacji oraz 2 zachowane strażniki; po implementacji resolver przechodzi 7/7, korelacja 4.4 pozostaje zielona, a pełny zestaw Node 24 ma 567/567.
 
 #### 4.6. Lokalne `{ok:false}` ignorowane przez kontrolki
 
