@@ -375,6 +375,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** sam podpis, stary obraz z nowym podpisem, przetwarzanie w toku, błąd kodowania i podwójny klik. Oczekiwane zero komend we wszystkich niegotowych stanach.
 - **Zakończenie:** testy `ios-b6-caption`, kontrolek natywnych i nowe stany gotowości przechodzą; jedna akcja tworzy najwyżej jedną operację.
 - **Zależności:** 4.1/4.2, 5.9/5.10. K0.
+- **Wykonano 2026-11-08:** finalny podgląd ma generację i wersję, niepuste bajty, dozwolony format oraz poprawne wymiary. `updateCaption()` przyjmuje zmianę wyłącznie od właściciela aktualnego podglądu, a migawka wysyłki kopiuje `Uint8Array`. Jedna bramka `iosSendOperation()` wymaga aktualnego finalu, odbiorcy, nośnika, szyfrowania i kontekstu postaci; podpis, cooldown i właściciel są liczone przez `iosSendDisabled()`. Klik natychmiast blokuje przycisk. Początkowy RED: 7 z 9 przypadków; dwa pozostałe potwierdziły pojedynczą operację przy podwójnym wywołaniu i unieważnienie przez `clear()`. Końcowy zestaw powiązany: 105/105. Pełne kontrole: 740/740 Node 24, 350 testów Python z 2 pominiętymi, `tsc --noEmit` bez błędów oraz dwa identyczne buildy ZIP.
 
 #### 5.12. Stary `iosPreviewUrl`
 

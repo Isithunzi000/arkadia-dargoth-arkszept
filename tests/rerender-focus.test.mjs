@@ -373,7 +373,20 @@ function compileHistory(document, contacts, mode = "edit") {
     const renderHelpView = () => undefined;
     const buildAddInline = () => undefined;
     const ios = { createImageUrl: () => "blob:ios" };
-    const iosSt = { grayRecalc: false, grayTarget: false, canSend: () => true, clear: () => undefined };
+    const iosSt = {
+      grayRecalc: false,
+      grayTarget: false,
+      canSend: () => true,
+      clear: () => undefined,
+      get preview() { return iosPreview; },
+      updateCaption(owner, caption) {
+        if (owner !== iosPreview) return false;
+        owner.caption = caption;
+        return true;
+      },
+    };
+    const iosSendDisabled = (owner) => owner !== iosPreview || !iosSt.canSend() ||
+      new TextEncoder().encode(owner.caption).length > 100 || iosCooldownLeft() > 0;
     const IMG_NOTE_PROCESSING = "przetwarzanie";
     const IMG_NOTE_GRAY = "skala szarosci";
     const IMG_NOTE_SEND_WAIT = "czekaj";

@@ -8252,7 +8252,7 @@ function positionEmojiPanel(): void {
 // U5: IoS — zalaczanie obrazow, podglad, cooldown (spec pkt. 15)
 // ---------------------------------------------------------------------------
 
-let iosPreview: {
+type IosPreview = {
     decoded: IosDecoded;
     encoded: Uint8Array;
     format: number; // na drut idzie wynik kompresji (I5 wg caps bit2 peera)
@@ -8264,7 +8264,10 @@ let iosPreview: {
     lines: number;
     gray: boolean; // A3 (1a): enkod w skali szarosci
     provisional?: boolean; // 7K-B1: natywny WebP rung-0 publikowany przed finalna drabinka AVIF
-} | null = null;
+    generation: number;
+    revision: number;
+};
+let iosPreview: IosPreview | null = null;
 // fala B4: jawna maszyna stanow podgladu obrazu (ios_state.js) — zrodlo
 // prawdy o stanie; iosPreview/iosEncoding zostaja jako lustro dla
 // istniejacych odwolan (K2, Escape, renderHistory), synchronizowane po
@@ -8274,6 +8277,23 @@ function iosSyncMirror(): void {
     iosPreview = iosSt.preview;
     iosEncoding = iosSt.encoding;
 }
+
+// Jedna bramka gotowosci dla kontrolki i samej wysylki. Podpis nigdy nie
+// zastepuje finalnych bajtow, aktualnej wersji, odbiorcy ani szyfrowania.
+function iosSendOperation(): CharacterOperation | null {
+    if (!apiRef || !ui || !iosPreview || !iosSt.canSend()) return null;
+    const c = activeContact();
+    if (!c || !c.encryptOut) return null;
+    const bearer = bearerOf(c);
+    if (bearer !== "szept" && bearer !== "telepatia") return null;
+    return captureCharacterOperation(c);
+}
+
+function iosSendDisabled(owner: IosPreview | null): boolean {
+    if (!owner || iosPreview !== owner || iosSt.preview !== owner || !iosSendOperation()) return true;
+    return new TextEncoder().encode(owner.caption).length > 100 || iosCooldownLeft() > 0;
+}
+
 let iosCooldownTimer: number | null = null;
 
 function iosCooldownLeft(): number {
@@ -8522,7 +8542,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
     // a final z pustym captionem ja nadpisywal i kasowal tekst (RED: e2e
     // image 03, lane firefox×firefox CI run 41562347927).
     const capCarry = iosPreview && iosPreview.provisional ? iosPreview.caption : "";
-    iosSt.publishFinal(gen, {
+    const published = iosSt.publishFinal(gen, {
         decoded,
         encoded: chosen.encoded,
         format,
@@ -8534,6 +8554,13 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         lines: imageWireLines(chosen.encoded.length, capLen, timed),
         gray,
     });
+    if (!published) {
+        iosSt.fail(gen);
+        iosSyncMirror();
+        renderHistory();
+        setStatus("Błąd kompresji obrazu", "error");
+        return;
+    }
     iosSyncMirror();
     settingsOpen = false;
     helpOpen = false;
@@ -8636,7 +8663,7 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
         iosPreviewUrl = null;
     }
     const scale = Math.min(1, chosen.maxDim / Math.max(p.decoded.width, p.decoded.height));
-    iosSt.publishGray(gen, {
+    const published = iosSt.publishGray(gen, {
         ...p,
         encoded: chosen.encoded,
         quality: chosen.quality,
@@ -8647,6 +8674,13 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
         gray,
         provisional: undefined, // 7K-B1: finalny podglad nigdy nie jest prowizorka (spread ...p nie moze przeniesc flagi)
     });
+    if (!published) {
+        iosSt.fail(gen);
+        iosSyncMirror();
+        renderHistory();
+        setStatus("Błąd kompresji obrazu", "error");
+        return;
+    }
     iosSyncMirror();
     vosAbort(); // K2: safeguard — update podgladu przy nagrywaniu VoS (nieosiagalny, no-op)
     const graySaved = await saveIosGray(gray);
@@ -8739,7 +8773,8 @@ function renderIosPreview(): void {
     const capInput = document.createElement("input");
     setRenderFocusKey(capInput, "ios-caption");
     capInput.className = "popup-input popup-input--control arkszept-ios-caption";
-    capInput.value = iosPreview.caption;
+    const captionOwner = iosPreview;
+    capInput.value = captionOwner.caption;
     const capCount = document.createElement("span");
     capCount.className = "arkszept-ios-capcount";
     const updateCapCount = () => {
@@ -8749,13 +8784,10 @@ function renderIosPreview(): void {
     };
     updateCapCount();
     capInput.addEventListener("input", () => {
-        if (iosPreview) iosPreview.caption = capInput.value;
+        iosSt.updateCaption(captionOwner, capInput.value);
         updateCapCount();
-        // E7: disabled Wyslij musi sie przeliczac na zywo - inaczej klik
-        // przy >100 B umikal cicho na strazniku w sendIosPreview (glos
-        // mial to dobrze od zawsze, obraz nie)
-        send.disabled =
-            new TextEncoder().encode(capInput.value).length > 100 || iosCooldownLeft() > 0;
+        // Ten sam warunek przy renderze, edycji i bezposrednio przed wysylka.
+        send.disabled = iosSendDisabled(captionOwner);
     });
     capLabel.appendChild(capInput);
     capLabel.appendChild(capCount);
@@ -8778,11 +8810,10 @@ function renderIosPreview(): void {
     const send = makeButton("popup-btn popup-btn--control popup-btn--solid arkszept-ios-send", "Wyślij", "Wyślij obraz do rozmówcy");
     // fala B4: wysylka mozliwa tylko z GOTOWY (final, nie prowizorka,
     // nie w trakcie przeliczania) — dymek kontraktowy zamiast milczenia
-    send.disabled =
-        !iosSt.canSend() ||
-        new TextEncoder().encode(iosPreview.caption).length > 100 || iosCooldownLeft() > 0;
+    send.disabled = iosSendDisabled(captionOwner);
     if (!iosSt.canSend()) send.title = IMG_NOTE_SEND_WAIT;
     send.addEventListener("click", () => {
+        send.disabled = true;
         void sendIosPreview();
     });
     const cancel = makeButton("popup-btn popup-btn--control popup-btn--ghost arkszept-ios-cancel", "Anuluj", "Porzuć obraz");
@@ -8802,20 +8833,14 @@ function renderIosPreview(): void {
 
 async function sendIosPreview(): Promise<void> {
     if (!apiRef || !ui || !iosPreview) return;
-    const c = activeContact();
-    if (!c) return;
-    const operation = captureCharacterOperation(c);
-    if (!operation) return;
-    // 7K-B1: prowizorka WebP (natychmiastowy rung-0) NIE jest do wyslania
-    // — wysylka dopiero po finalnej drabince (UI blokuje, ale guard
-    // logiczny musi byc twardy, bo okno miedzy prowizorka a finalem
-    // jest realne). Lustro 1:1 www sendImage.
-    // fala B4: bramka stanu — wysylka tylko z GOTOWY; migawka zamrożona
-    // w momencie GOTOWY idzie na drut (to, co pokazano, to sie wysyla)
     if (!iosSt.canSend()) {
         setStatus(IMG_NOTE_SEND_WAIT, "info");
         return;
     }
+    const operation = iosSendOperation();
+    if (!operation) return;
+    const c = operation.contact;
+    if (!c) return;
     if (iosCooldownLeft() > 0) {
         setStatus("Kolejny obraz możesz wysłać po zakończeniu odliczania", "info");
         return;

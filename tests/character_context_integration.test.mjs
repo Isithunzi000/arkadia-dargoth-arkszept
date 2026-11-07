@@ -239,7 +239,8 @@ test("zmiane postaci wykrywaja zdarzenia i cykliczna kontrola", OPTS, () => {
 
 test("stare deszyfrowanie i media nie publikuja wyniku po zmianie postaci", OPTS, () => {
   for (const name of ["decodeAndDispatch", "vosProcessAudioFile", "sendVosPreview", "iosProcessBytes", "sendIosPreview"]) {
-    const body = functionSource(name);
+    const body = functionSource(name) +
+      (name === "sendIosPreview" ? functionSource("iosSendOperation") : "");
     assert.match(body, /captureCharacterOperation/, `${name}: brak migawki operacji`);
     assert.match(body, /characterOperationCurrent/, `${name}: brak kontroli po await`);
   }
