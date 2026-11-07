@@ -393,6 +393,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** pełna macierz kolejności sukces/błąd/timeout dla dwóch generacji, zmiana kontaktu i postaci, destroy w trakcie rungu.
 - **Zakończenie:** `ios_state.test.mjs` rozszerzony o konkurencję i wszystkie nowe testy przechodzą; stare callbacki nie zmieniają globalnego UI.
 - **Zależności:** wspólne wersje z 4.2/5.1. K0.
+- **Wykonano 2026-11-08:** wspólna bramka `iosOperationCurrent()` łączy generację IoS z kontekstem postaci, kontaktu i uruchomienia pluginu. Stare prowizorki oraz rekompresje zakończone sukcesem, pustym wynikiem, błędem lub timeoutem nie wykonują zapisu, renderu, statusu ani zatrzymania nowszego audio; aktualna rekompresja zachowuje normalny sukces. Ostateczny RED na bazie 5.12: 8 z 9 przypadków, po implementacji nowe testy 9/9 i zestaw powiązany 106/106. Pełne kontrole: 756/756 Node 24 w 34 zestawach, 350 testów Python z 2 pominiętymi, `tsc --noEmit` bez błędów oraz dwa identyczne buildy ZIP.
 
 #### 5.14. AVIF worker bez timeoutu i pełnego teardown
 

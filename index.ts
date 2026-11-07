@@ -8311,6 +8311,12 @@ function iosSyncMirror(): void {
     iosEncoding = iosSt.encoding;
 }
 
+// Jedna bramka dla wszystkich kontynuacji IoS. Generacja odrzuca stare
+// przetwarzanie, a operacja wiąże je z kontaktem, postacią i uruchomieniem.
+function iosOperationCurrent(gen: number, operation: CharacterOperation | null): boolean {
+    return iosSt.generation === gen && characterOperationCurrent(operation);
+}
+
 // Jedna bramka gotowosci dla kontrolki i samej wysylki. Podpis nigdy nie
 // zastepuje finalnych bajtow, aktualnej wersji, odbiorcy ani szyfrowania.
 function iosSendOperation(): CharacterOperation | null {
@@ -8461,13 +8467,13 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
     iosSyncMirror();
     renderHistory();
     await paintYield(); // placeholder musi zdążyć się namalować przed dekodem
-    if (!characterOperationCurrent(operation)) return;
+    if (!iosOperationCurrent(gen, operation)) return;
     let decoded: IosDecoded;
     try {
         decoded = await withIosTimeout(ios.decodeImage(bytes), IOS_DECODE_TIMEOUT_MS);
         validateDecodedImage(decoded);
     } catch (err) {
-        if (!characterOperationCurrent(operation)) return;
+        if (!iosOperationCurrent(gen, operation)) return;
         console.error("arkszept ios decode error:", err);
         iosSt.fail(gen);
         iosSyncMirror();
@@ -8475,7 +8481,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         setStatus(iosLimitStatus(err) || "Format nieobsługiwany — nie da się zdekodować obrazu", "error");
         return;
     }
-    if (!characterOperationCurrent(operation)) return;
+    if (!iosOperationCurrent(gen, operation)) return;
     // I5: format na drucie wg caps bit2 peera (1 -> AVIF, 0 -> WebP)
     const format = (c.machine.peerCaps & 4) !== 0 ? IMAGE_FORMAT_AVIF : IMAGE_FORMAT_WEBP;
     // A3 (1a): skala szarosci wg persistu per postac; drabinka .gray/.color
@@ -8490,9 +8496,9 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         try {
             const quick = await withIosTimeout(
                 ios.encodeImage(decoded, 480, 30, IMAGE_FORMAT_WEBP, gray), IOS_RUNG_TIMEOUT_MS);
-            if (!characterOperationCurrent(operation)) return;
+            if (!iosOperationCurrent(gen, operation)) return;
             const qScale = Math.min(1, 480 / Math.max(decoded.width, decoded.height));
-            iosSt.publishProvisional(gen, {
+            const provisionalPublished = iosSt.publishProvisional(gen, {
                 decoded,
                 encoded: quick,
                 format: IMAGE_FORMAT_WEBP,
@@ -8505,6 +8511,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
                 gray,
                 provisional: true,
             });
+            if (!provisionalPublished) return;
             iosSyncMirror();
             vosAbort(); // K2: prowizorka IoS tez wzajemnie rozlaczna z VoS (lustro www)
             renderHistory(); // prowizorka widoczna od razu
@@ -8512,7 +8519,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
             // Timeout konczy cala operacje: nie wolno uruchomic kolejnego enkodu
             // rownolegle z nadal rozstrzyganym szybkim podgladem.
             if ((err as { code?: string } | null)?.code === "IOS_RUNG_TIMEOUT") {
-                if (!characterOperationCurrent(operation)) return;
+                if (!iosOperationCurrent(gen, operation)) return;
                 iosSt.fail(gen);
                 iosSyncMirror();
                 renderHistory();
@@ -8544,10 +8551,10 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
             encodeRung: async (maxDim, quality) => {
                 // oddech między rungami: stan widoczny, wątek nie zamrożony
                 await paintYield();
-                if (!characterOperationCurrent(operation)) throw new Error("Operacja obrazu nieaktualna");
+                if (!iosOperationCurrent(gen, operation)) throw new Error("Operacja obrazu nieaktualna");
                 const t0 = Date.now();
                 const encoded = await ios.encodeImage(decoded, maxDim, quality, format, gray);
-                if (!characterOperationCurrent(operation)) throw new Error("Operacja obrazu nieaktualna");
+                if (!iosOperationCurrent(gen, operation)) throw new Error("Operacja obrazu nieaktualna");
                 const dt = Date.now() - t0;
                 speed.avg = (speed.avg * speed.n + dt) / (speed.n + 1);
                 speed.n += 1;
@@ -8555,7 +8562,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
             },
         });
     } catch (err) {
-        if (!characterOperationCurrent(operation)) return;
+        if (!iosOperationCurrent(gen, operation)) return;
         console.error("arkszept ios encode error:", err);
         iosSt.fail(gen);
         iosSyncMirror();
@@ -8563,6 +8570,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         setStatus(iosLimitStatus(err) || "Błąd kompresji obrazu", "error");
         return;
     }
+    if (!iosOperationCurrent(gen, operation)) return;
     if (!chosen) {
         iosSt.fail(gen);
         iosSyncMirror();
@@ -8570,7 +8578,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         setStatus("Obraz jest za duży — nie mieści się w limicie nawet po kompresji", "error");
         return;
     }
-    if (!characterOperationCurrent(operation)) return;
+    if (!iosOperationCurrent(gen, operation)) return;
     const scale = Math.min(1, chosen.maxDim / Math.max(decoded.width, decoded.height));
     // fala B6 (lustro www 1.5.16): final przejmuje podpis z prowizorki —
     // na wolnej drabince AVIF uzytkownik wpisuje podpis na prowizorce,
@@ -8591,6 +8599,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         gray,
     });
     if (!published) {
+        if (!iosOperationCurrent(gen, operation)) return;
         iosSt.fail(gen);
         iosSyncMirror();
         renderHistory();
@@ -8642,19 +8651,19 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
     const p = iosPreview;
     const c = activeContact();
     if (!c) return;
+    const operation = captureCharacterOperation(c);
+    if (!operation) return;
     const timed = loadTtlSec(c.name) !== null;
     const captionBytes = new TextEncoder().encode(p.caption).length;
-    // fala B4: re-enkod przez maszynę — stary final zostaje widoczny
-    // (regresja 4.0.22: notka znikala, bo warunek thumil ja przy zywym
-    // podgladzie; run 41439426331)
+    // Re-enkod zostawia stary final na ekranie, ale tylko bieżąca generacja
+    // może publikować wynik i wykonywać skutki w globalnym UI.
     const gen = iosSt.beginGrayRecalc(gray);
-    if (!gen) return; // ten sam cel w toku = no-op maszyny (fala B5)
+    if (!gen) return; // ten sam cel w toku = no-op maszyny
     iosSyncMirror();
     renderHistory();
-    await paintYield(); // notka musi zdążyć się namalować przed enkodem
+    await paintYield();
+    if (!iosOperationCurrent(gen, operation)) return;
     const allPresets = IOS_PRESETS[p.format === IMAGE_FORMAT_AVIF ? "avif" : "webp"][gray ? "gray" : "color"];
-    // 7K-B1: adaptacyjny start drabinki + pomiar czasu enkodu (lustro 1:1
-    // www imageProcessFile, sciezka rescale)
     let presets = allPresets;
     const speed = iosSpeed[p.format];
     if (speed && speed.n > 0 && speed.avg > 1200) {
@@ -8670,10 +8679,11 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
             timed,
             lineCap,
             encodeRung: async (maxDim, quality) => {
-                // oddech między rungami: stan widoczny, wątek nie zamrożony
                 await paintYield();
+                if (!iosOperationCurrent(gen, operation)) throw new Error("Operacja obrazu nieaktualna");
                 const t0 = Date.now();
                 const encoded = await ios.encodeImage(p.decoded, maxDim, quality, p.format, gray);
+                if (!iosOperationCurrent(gen, operation)) throw new Error("Operacja obrazu nieaktualna");
                 const dt = Date.now() - t0;
                 speed.avg = (speed.avg * speed.n + dt) / (speed.n + 1);
                 speed.n += 1;
@@ -8681,6 +8691,7 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
             },
         });
     } catch (err) {
+        if (!iosOperationCurrent(gen, operation)) return;
         console.error("arkszept ios reencode error:", err);
         iosSt.fail(gen);
         iosSyncMirror();
@@ -8688,6 +8699,7 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
         setStatus(iosLimitStatus(err) || "Błąd kompresji obrazu", "error");
         return;
     }
+    if (!iosOperationCurrent(gen, operation)) return;
     if (!chosen) {
         iosSt.fail(gen);
         iosSyncMirror();
@@ -8705,9 +8717,10 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
         height: Math.max(1, Math.round(p.decoded.height * scale)),
         lines: imageWireLines(chosen.encoded.length, captionBytes, timed),
         gray,
-        provisional: undefined, // 7K-B1: finalny podglad nigdy nie jest prowizorka (spread ...p nie moze przeniesc flagi)
+        provisional: undefined,
     });
     if (!published) {
+        if (!iosOperationCurrent(gen, operation)) return;
         iosSt.fail(gen);
         iosSyncMirror();
         renderHistory();
@@ -8716,8 +8729,10 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
     }
     clearIosPreviewUrl(p);
     iosSyncMirror();
-    vosAbort(); // K2: safeguard — update podgladu przy nagrywaniu VoS (nieosiagalny, no-op)
+    vosAbort();
+    if (!iosOperationCurrent(gen, operation)) return;
     const graySaved = await saveIosGray(gray);
+    if (!iosOperationCurrent(gen, operation)) return;
     if (isWindowOpen() && ui) renderHistory();
     if (!graySaved) setStatus("Podgląd obrazu jest gotowy, ale nie zapisano ustawienia skali szarości", "error");
 }
