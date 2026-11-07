@@ -58,11 +58,13 @@ test("rxReject: skrzyzowane oferty — czysci pending, incoming zostaje", () => 
     assert.notEqual(m.incoming, null, "oferta rozmowcy zostaje do akceptacji");
 });
 
-test("clearIncomingOffer: kasuje oferte przychodzaca, drugi raz = false", () => {
+test("clearIncomingOffer: kasuje oferte przychodzaca, drugi raz = ok:false", () => {
     const m = mkMachine();
     m.rxOffer(KP2.pub);
     assert.notEqual(m.incoming, null);
-    assert.equal(m.clearIncomingOffer(), true);
+    assert.deepEqual(m.clearIncomingOffer(), { ok: true });
     assert.equal(m.incoming, null);
-    assert.equal(m.clearIncomingOffer(), false);
+    const repeated = m.clearIncomingOffer();
+    assert.equal(repeated.ok, false);
+    assert.match(repeated.reason, /brak oferty/);
 });

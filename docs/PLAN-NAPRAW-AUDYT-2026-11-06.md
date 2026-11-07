@@ -236,6 +236,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** tabela kontrolek z wymuszonym `{ok:false}` na każdym etapie. Oczekiwany brak sukcesu, brak zmiany szkicu i zero lub właściwa liczba komend.
 - **Zakończenie:** statyczna kontrola wywołań i testy behawioralne nie wykazują ignorowanych wyników; istniejące `test_ctrl_send_error.py` pozostaje zielone.
 - **Zależności:** C, po wynikach silnika A/B. K0.
+- **Wykonano 2026-11-06:** wszystkie lokalne akcje parowania, resetu, weryfikacji i szyfrowanych kontrolek mają sprawdzany wynik `{ok}`/`reason`. `persistCandidate()` zapisuje kandydata przed zmianą RAM przy akceptacji, odrzuceniu oferty, usunięciu parowania, resecie i weryfikacji; błąd lub wyjątek storage zachowuje kompletny poprzedni stan i blokuje transport. Finalizacja UNPAIR po skutecznym transporcie również sprawdza zapis lokalny i nie zgłasza fałszywego sukcesu. Statyczna tabela obejmuje 14 konsumentów wyników, a testy wymuszają odrzucenie na każdym nowym etapie. Dowód RED na bazie 4.5: 11/11 awarii; po implementacji nowe testy 11/11 i pełny zestaw Node 24: 578/578, 34 zestawy.
 
 #### 4.7. WIPE bez poprawnego rollbacku
 

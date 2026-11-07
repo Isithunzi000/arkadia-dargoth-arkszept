@@ -70,6 +70,7 @@ function loadUnpairUi(contact, sendResult, commands) {
         removePairingLocally() {
             finalizations += 1;
             active = false;
+            return { ok: true };
         },
     };
     const body = functionSource("doUnpairClick")

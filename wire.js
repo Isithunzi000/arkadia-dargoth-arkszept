@@ -1680,7 +1680,7 @@ export class Session2 {
      * @param {Uint8Array} kSend
      * @param {Uint8Array} kRecv
      */
-    rekey(kSend, kRecv) {
+    rekey(kSend, kRecv, persist = true) {
         this.epoch += 1;
         if (this.onEpochChange) this.onEpochChange(this.epoch);
         this.demoteRecvToGrace();
@@ -1688,7 +1688,7 @@ export class Session2 {
         this.kRecv = kRecv;
         this.nextSend = 0;
         this.lastRecv = -1;
-        this.persist();
+        if (persist) this.persist();
     }
 
     /**
@@ -1696,7 +1696,7 @@ export class Session2 {
      * zeby skrzyzowane ramki kontrolne doszly (pkt. 5.6). Wysylka juz
      * niemozliwa — inwariant 5.5: ramke UNPAIR buduje sie PRZED retireKeys.
      */
-    retireKeys() {
+    retireKeys(persist = true) {
         this.epoch += 1;
         if (this.onEpochChange) this.onEpochChange(this.epoch);
         this.demoteRecvToGrace();
@@ -1704,7 +1704,7 @@ export class Session2 {
         this.kRecv = null;
         this.nextSend = 0;
         this.lastRecv = -1;
-        this.persist();
+        if (persist) this.persist();
     }
 }
 
@@ -1916,7 +1916,21 @@ export class ContactMachine2 {
     }
 
     persist() {
-        return this.persistFn(this.snapshot()) !== false;
+        return this.persistCandidate(this.snapshot());
+    }
+
+    // Kandydat trafia do storage przed zmiana RAM. Rzucenie przez adapter jest
+    // tym samym lokalnym odrzuceniem co false; po nim kontakt zostaje nietkniety.
+    persistCandidate(snapshot) {
+        try {
+            return this.persistFn(snapshot) !== false;
+        } catch {
+            return false;
+        }
+    }
+
+    persistFailure() {
+        return { ok: false, reason: "awaria zapisu stanu — wysylka przerwana" };
     }
 
     /**
@@ -2028,15 +2042,8 @@ export class ContactMachine2 {
                     this.state !== "oczekuje" || this.pending[this.pending.length - 1] !== own) {
                     return { ok: false, reason: "oferta zmienila sie przed akceptacja" };
                 }
-                this.pending.pop();
                 const frame = buildPairAcceptFrame(own.pub, incoming.slice(0, 8), this.caps);
-                this.session.rekey(keys.kSend, keys.kRecv);
-                this.fp8 = keys.fp8;
-                this.state = "sparowany";
-                this.verified = false;
-                this.incoming = null;
-                this.persist();
-                return { ok: true, frame };
+                return this.commitAccept(frame, keys, true);
             }
 
             const kp = this.generateKeyPair();
@@ -2054,14 +2061,33 @@ export class ContactMachine2 {
                 return { ok: false, reason: "oferta zmienila sie przed akceptacja" };
             }
             const frame = buildPairAcceptFrame(kp.pub, incoming.slice(0, 8), this.caps);
-            this.session.rekey(keys.kSend, keys.kRecv); // w P: re-pair; w N: swieza sesja
-            this.fp8 = keys.fp8;
-            this.state = "sparowany";
-            this.verified = false;
-            this.incoming = null;
-            this.persist();
-            return { ok: true, frame };
+            return this.commitAccept(frame, keys, false);
         });
+    }
+
+    // Persist kandydata poprzedza rekey i konsumpcje oferty. Dzieki temu wynik
+    // ok:true nigdy nie oznacza sesji istniejacej wylacznie w RAM.
+    commitAccept(frame, keys, consumePending) {
+        const candidate = this.snapshot();
+        if (consumePending) candidate.pending = [];
+        candidate.state = "sparowany";
+        candidate.verified = false;
+        candidate.incoming = null;
+        candidate.fp8 = keys.fp8;
+        candidate.session = {
+            kSend: keys.kSend,
+            kRecv: keys.kRecv,
+            nextSend: 0,
+            lastRecv: -1,
+        };
+        if (!this.persistCandidate(candidate)) return this.persistFailure();
+        if (consumePending) this.pending.pop();
+        this.session.rekey(keys.kSend, keys.kRecv, false);
+        this.fp8 = keys.fp8;
+        this.state = "sparowany";
+        this.verified = false;
+        this.incoming = null;
+        return { ok: true, frame };
     }
 
     /**
@@ -2131,13 +2157,15 @@ export class ContactMachine2 {
     /**
      * Kasuje oferte przychodzaca (klik "Odrzuc" w banerze). Bez ramki
      * wysylanej — ramke PAIR_REJECT wysyla osobno doRejectClick.
-     * @returns {boolean} true gdy cos skasowano
+     * @returns {{ok: true} | {ok: false, reason: string}}
      */
     clearIncomingOffer() {
-        if (!this.incoming) return false;
+        if (!this.incoming) return { ok: false, reason: "brak oferty do odrzucenia" };
+        const candidate = this.snapshot();
+        candidate.incoming = null;
+        if (!this.persistCandidate(candidate)) return this.persistFailure();
         this.incoming = null;
-        this.persist();
-        return true;
+        return { ok: true };
     }
 
     /**
@@ -2156,18 +2184,18 @@ export class ContactMachine2 {
 
     /** Swiadome lokalne usuniecie parowania: zero ramki i zero komend. */
     removePairingLocally() {
-        this.teardown();
+        if (!this.teardown()) return this.persistFailure();
         return { ok: true };
     }
 
     /**
      * Klik "Powiadom o resecie" (sciezka desync): jawny RESET_NOTIFY +
      * lokalne skasowanie stanu kontaktu.
-     * @returns {{frame: Uint8Array}}
+     * @returns {{ok: true, frame: Uint8Array} | {ok: false, reason: string}}
      */
     clickResetNotify() {
-        this.teardown();
-        return { frame: buildResetNotifyFrame() };
+        if (!this.teardown()) return this.persistFailure();
+        return { ok: true, frame: buildResetNotifyFrame() };
     }
 
     /**
@@ -2242,22 +2270,35 @@ export class ContactMachine2 {
 
     /** Klik "Zweryfikowano" po porownaniu SAS poza gra. */
     markVerified() {
-        if (this.state === "sparowany") {
-            this.verified = true;
-            this.persist();
+        if (this.state !== "sparowany") {
+            return { ok: false, reason: "kontakt nie jest sparowany" };
         }
+        const candidate = this.snapshot();
+        candidate.verified = true;
+        if (!this.persistCandidate(candidate)) return this.persistFailure();
+        this.verified = true;
+        return { ok: true };
     }
 
     /** Wspolne czyszczenie: klucze w grace, oferty umieraja ze stanem. */
     teardown() {
-        this.session.retireKeys();
+        const candidate = this.snapshot();
+        candidate.state = "niesparowany";
+        candidate.verified = false;
+        candidate.pending = [];
+        candidate.incoming = null;
+        candidate.peerCaps = 0;
+        candidate.fp8 = null;
+        candidate.session = { kSend: null, kRecv: null, nextSend: 0, lastRecv: -1 };
+        if (!this.persistCandidate(candidate)) return false;
+        this.session.retireKeys(false);
         this.state = "niesparowany";
         this.verified = false;
         this.pending = [];
         this.incoming = null;
         this.peerCaps = 0; // caps zyja z parowaniem; re-pair renegocjuje
         this.fp8 = null;
-        this.persist();
+        return true;
     }
 }
 

@@ -118,7 +118,7 @@ class TestV2EngineCut(unittest.TestCase):
         "if (!prepared.ok)",
         "const frame = prepared.frame",
         "c.machine.removePairingLocally()",
-        "const { frame } = c.machine.clickResetNotify()",
+        "const prepared = c.machine.clickResetNotify()",
     ]
     V1_BANNED_TS = [
         "PBKDF2", "passphrase", "deriveKeyMaterial", "keyInput", "applyKey",

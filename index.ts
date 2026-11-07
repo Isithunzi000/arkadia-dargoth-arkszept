@@ -4510,7 +4510,12 @@ async function doRejectClick(): Promise<void> {
     if (!m.incoming) return; // oferta zniknela (reset/zaakceptowana) — cicho
     setBusy(true);
     try {
-        m.clearIncomingOffer();
+        const cleared = m.clearIncomingOffer();
+        if (!cleared.ok) {
+            setStatus("Nie wysłano: " + humanizeSealReason(cleared.reason), "error");
+            renderPairZone();
+            return;
+        }
         refreshPairUi(c); // baner znika od razu — nie czeka na echo odrzucenia
         const frame = buildPairRejectFrame();
         const controlOperationId = registerControlEcho(
@@ -4570,7 +4575,16 @@ async function doUnpairClick(): Promise<void> {
             renderPairZone();
             return;
         }
-        c.machine.removePairingLocally();
+        const removed = c.machine.removePairingLocally();
+        if (!removed.ok) {
+            setStatus(
+                "Wysłano żądanie usunięcia parowania, ale nie zapisano stanu lokalnego: " +
+                    humanizeSealReason(removed.reason),
+                "error"
+            );
+            renderPairZone();
+            return;
+        }
         appendHistory(c, {
             ts: Date.now(),
             dir: "info",
@@ -4589,7 +4603,12 @@ async function doUnpairClick(): Promise<void> {
 function doUnpairLocalClick(): void {
     const c = activeContact();
     if (!c) return;
-    c.machine.removePairingLocally();
+    const removed = c.machine.removePairingLocally();
+    if (!removed.ok) {
+        setStatus("Nie usunięto parowania: " + humanizeSealReason(removed.reason), "error");
+        renderPairZone();
+        return;
+    }
     appendHistory(c, {
         ts: Date.now(),
         dir: "info",
@@ -4609,7 +4628,13 @@ async function doResetNotifyClick(): Promise<void> {
     if (!gateForms(c, bearerOf(c), "naprawa szyfrowania")) return;
     setBusy(true);
     try {
-        const { frame } = c.machine.clickResetNotify();
+        const prepared = c.machine.clickResetNotify();
+        if (!prepared.ok) {
+            setStatus("Nie wysłano: " + humanizeSealReason(prepared.reason), "error");
+            renderPairZone();
+            return;
+        }
+        const frame = prepared.frame;
         const controlOperationId = registerControlEcho(c, frame, "AAA", { kind: "reset", contactName: c.name });
         lastSentAt = Date.now();
         const sentRef: SendOperationRef = { contactName: c.name, ctrl: "reset", controlOperationId: controlOperationId };
@@ -4640,7 +4665,12 @@ async function doResetNotifyClick(): Promise<void> {
 function doVerifyClick(): void {
     const c = activeContact();
     if (!c) return;
-    c.machine.markVerified();
+    const verified = c.machine.markVerified();
+    if (!verified.ok) {
+        setStatus("Nie zapisano weryfikacji: " + humanizeSealReason(verified.reason), "error");
+        renderPairZone();
+        return;
+    }
     setStatus("Kontakt oznaczony jako zweryfikowany", "success");
     renderPairZone();
 }
