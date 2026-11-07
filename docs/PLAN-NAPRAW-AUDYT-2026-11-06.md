@@ -429,6 +429,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** `arrayBuffer()` reject, błąd po zmianie generacji, błąd podczas destroy i poprawny odczyt po poprzednim błędzie.
 - **Zakończenie:** nowe testy wejścia pliku i wszystkie testy IoS przechodzą; brak unhandled rejection i stanu „przetwarzam” po błędzie.
 - **Zależności:** 5.10/5.13. K1.
+- **Wykonano 2026-11-08:** wspólny `readFileForCharacter()` przechwytuje odrzucenie i synchroniczny błąd `arrayBuffer()`, zwraca kontrolowane `null` oraz pokazuje lokalny komunikat wyłącznie dla aktualnej operacji. Osobne generacje wyboru obrazu i audio odrzucają spóźnione wyniki oraz błędy; `iosAbort()` unieważnia także odczyt przed rozpoczęciem przetwarzania. Nie ma automatycznego ponowienia, a kolejny świadomy wybór po błędzie działa. Ostateczny RED na bazie 5.16: 7 z 19 przypadków, w tym nieobsłużone odrzucenia obrazu/audio oraz późny odczyt po anulowaniu. Po implementacji testy pliku 19/19 i zestaw powiązany 51/51. Pełne kontrole: 791/791 Node 24 w 34 zestawach, 350 testów Python z 2 pominiętymi, `tsc --noEmit` bez błędów oraz dwa identyczne buildy ZIP.
 
 #### 5.18. Niepełne revoke Blob URL
 

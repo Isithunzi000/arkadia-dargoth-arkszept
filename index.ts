@@ -7156,6 +7156,8 @@ let vosRecording: { tickTimer: number; stopTimer: number; startedAt: number; mod
 let vosStartPending: { generation: number; promise: Promise<void> } | null = null;
 let vosStopPending: { generation: number; promise: Promise<void> } | null = null;
 let vosGeneration = 0;
+// Odczyt obrazu ma wlasna generacje juz przed rozpoczeciem przetwarzania.
+let iosFileReadGeneration = 0;
 // F-4a (audyt W8): id interwalu sweep + URL podgladu obrazu do teardown
 let sweepTimerId: number | null = null;
 type IosPreviewUrlRecord = { owner: IosPreview; url: string; released: boolean };
@@ -7802,19 +7804,27 @@ function paintYield(): Promise<void> {
     return new Promise<void>((res) => window.setTimeout(res, 0));
 }
 
-async function readFileForCharacter(file: Blob): Promise<Uint8Array | null> {
+async function readFileForCharacter(file: Blob, readCurrent = () => true): Promise<Uint8Array | null> {
     const operation = captureCharacterOperation();
     if (!operation) return null;
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    if (!characterOperationCurrent(operation)) return null;
-    return bytes;
+    try {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (!characterOperationCurrent(operation) || !readCurrent()) return null;
+        return bytes;
+    } catch (err) {
+        // Stary odczyt nie moze nadpisac nowszego wyboru ani zglosic bledu po destroy.
+        if (!characterOperationCurrent(operation) || !readCurrent()) return null;
+        console.error("arkszept file read error:", err);
+        setStatus("Nie udało się odczytać pliku — wybierz go ponownie", "error");
+        return null;
+    }
 }
 
 async function vosProcessPickedFile(file: File): Promise<void> {
     // Tozsamosc operacji powstaje przy wyborze, nie po await arrayBuffer():
     // starszy odczyt konczacy sie pozniej nie moze wyprzedzic nowszego pliku.
     const generation = ++vosGeneration;
-    const bytes = await readFileForCharacter(file);
+    const bytes = await readFileForCharacter(file, () => generation === vosGeneration);
     if (!bytes || generation !== vosGeneration) return;
     await vosProcessAudioFile(bytes, file.name, generation);
 }
@@ -8708,8 +8718,9 @@ async function iosPickFile(): Promise<void> {
 }
 
 async function iosProcessPickedFile(file: File): Promise<void> {
-    const bytes = await readFileForCharacter(file);
-    if (!bytes) return;
+    const generation = ++iosFileReadGeneration;
+    const bytes = await readFileForCharacter(file, () => generation === iosFileReadGeneration);
+    if (!bytes || generation !== iosFileReadGeneration) return;
     await iosProcessBytes(bytes);
 }
 
@@ -9075,6 +9086,7 @@ async function sendIosPreview(): Promise<void> {
 
 // porzucenie podgladu obrazu (przelaczenie rozmowy, inny widok modalny)
 function iosAbort(): void {
+    iosFileReadGeneration += 1; // uniewaznia takze odczyt przed rozpoczeciem przetwarzania
     iosSt.clear(); // fala B4: stan czysty + biezacy enkod uniewazniony
     iosSyncMirror();
     clearIosPreviewUrl();

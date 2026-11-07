@@ -43,9 +43,9 @@ function functionSource(name) {
 }
 
 function deferred() {
-  let resolve;
-  const promise = new Promise((res) => { resolve = res; });
-  return { promise, resolve };
+  let resolve, reject;
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
 }
 
 function transportHarness(lines) {
@@ -264,8 +264,10 @@ function fileInputHarness() {
   const characterOperationCurrent = (operation) =>
     !!operation && characterContext.isCurrent(operation.context);
   const processed = [];
+  const statuses = [];
   const iosProcessBytes = async (bytes) => { processed.push({ kind: "image", bytes }); };
   const vosProcessAudioFile = async (bytes, name) => { processed.push({ kind: "audio", bytes, name }); };
+  const setStatus = (text, kind) => statuses.push({ text, kind });
 
   const readFile = optionalFunctionSource("readFileForCharacter", `
 async function readFileForCharacter(file) {
@@ -274,6 +276,9 @@ async function readFileForCharacter(file) {
 `).replace(
     "async function readFileForCharacter(file: Blob): Promise<Uint8Array | null> {",
     "async function readFileForCharacter(file) {"
+  ).replace(
+    "async function readFileForCharacter(file: Blob, readCurrent = () => true): Promise<Uint8Array | null> {",
+    "async function readFileForCharacter(file, readCurrent = () => true) {"
   );
   const iosFile = optionalFunctionSource("iosProcessPickedFile", `
 async function iosProcessPickedFile(file) {
@@ -297,6 +302,10 @@ async function vosProcessPickedFile(file) {
     "async function iosOnFilePicked(inp: HTMLInputElement): Promise<void> {",
     "async function iosOnFilePicked(inp) {"
   );
+  const iosAbort = functionSource("iosAbort").replace(
+    "function iosAbort(): void {",
+    "function iosAbort() {"
+  );
 
   const audioMarker = '    audioInput.addEventListener("change", () => {';
   const audioStart = source.indexOf(audioMarker);
@@ -309,27 +318,39 @@ async function vosProcessPickedFile(file) {
   const factory = new Function("deps", `
     const {
       captureCharacterOperation, characterOperationCurrent,
-      iosProcessBytes, vosProcessAudioFile,
+      iosProcessBytes, vosProcessAudioFile, setStatus,
     } = deps;
     let vosGeneration = 0;
+    let iosFileReadGeneration = 0;
+    const iosSt = { clear() {} };
+    const iosSyncMirror = () => undefined;
+    const clearIosPreviewUrl = () => undefined;
     ${readFile}
     ${iosFile}
     ${vosFile}
     ${iosPicked}
+    ${iosAbort}
     const audioInput = { files: [] };
     const audioChange = () => {${audioBody}
     };
-    return { iosOnFilePicked, audioInput, audioChange };
+    return {
+      iosOnFilePicked, iosProcessPickedFile, vosProcessPickedFile, iosAbort,
+      audioInput, audioChange,
+    };
   `);
   const api = factory({
     captureCharacterOperation, characterOperationCurrent,
-    iosProcessBytes, vosProcessAudioFile,
+    iosProcessBytes, vosProcessAudioFile, setStatus,
   });
   return {
     values,
     characterContext,
     processed,
+    statuses,
     pickImage(file) { return api.iosOnFilePicked({ files: [file] }); },
+    processImage(file) { return api.iosProcessPickedFile(file); },
+    processAudio(file) { return api.vosProcessPickedFile(file); },
+    abortImage() { api.iosAbort(); },
     pickAudio(file) {
       api.audioInput.files = [file];
       api.audioChange();
@@ -372,4 +393,100 @@ test("wklejanie obrazu i audio korzysta z kontrolowanego odczytu pliku", OPTS, (
   assert.match(paste, /iosProcessPickedFile\(f\)/);
   assert.match(paste, /vosProcessPickedFile\(f\)/);
   assert.doesNotMatch(paste, /arrayBuffer\(/);
+});
+
+function fileWithRead(name, read) {
+  return { name, arrayBuffer() { return read; } };
+}
+
+function resolvedFile(name, id) {
+  return fileWithRead(name, Promise.resolve(new Uint8Array([id]).buffer));
+}
+
+function assertLocalReadError(h) {
+  assert.deepEqual(h.processed, []);
+  assert.equal(h.statuses.length, 1);
+  assert.equal(h.statuses[0].kind, "error");
+  assert.match(h.statuses[0].text, /Nie udało się odczytać pliku/);
+}
+
+test("5.17 odrzucony odczyt obrazu konczy sie lokalnym bledem", OPTS, async () => {
+  const h = fileInputHarness();
+  const read = deferred();
+  const pending = h.processImage(fileWithRead("obraz.png", read.promise));
+  read.reject(new Error("kontrolowany blad odczytu"));
+  await pending;
+  assertLocalReadError(h);
+});
+
+test("5.17 odrzucony odczyt audio konczy sie lokalnym bledem", OPTS, async () => {
+  const h = fileInputHarness();
+  const read = deferred();
+  const pending = h.processAudio(fileWithRead("probka.ogg", read.promise));
+  read.reject(new Error("kontrolowany blad odczytu"));
+  await pending;
+  assertLocalReadError(h);
+});
+
+test("5.17 blad starszego odczytu nie zmienia nowszego wyboru", OPTS, async () => {
+  for (const kind of ["image", "audio"]) {
+    const h = fileInputHarness();
+    const process = kind === "image" ? h.processImage : h.processAudio;
+    const read = deferred();
+    const older = process(fileWithRead("starszy", read.promise));
+    await process(resolvedFile("nowszy", 2));
+    read.reject(new Error("kontrolowany blad odczytu"));
+    await older;
+    assert.deepEqual(h.statuses, [], `${kind}: stary blad nie moze nadpisac nowszego wyboru`);
+    assert.equal(h.processed.length, 1);
+    assert.equal(h.processed[0].kind, kind);
+    assert.deepEqual([...h.processed[0].bytes], [2]);
+  }
+});
+
+test("5.17 blad odczytu po zmianie postaci pozostaje bez skutkow", OPTS, async () => {
+  const h = fileInputHarness();
+  const read = deferred();
+  const pending = h.processImage(fileWithRead("obraz.png", read.promise));
+  h.values.set("currentCharacter", "PostacB");
+  h.characterContext.refresh();
+  read.reject(new Error("kontrolowany blad odczytu"));
+  await pending;
+  assert.deepEqual(h.processed, []);
+  assert.deepEqual(h.statuses, []);
+});
+
+test("5.17 blad odczytu po anulowaniu pozostaje bez skutkow", OPTS, async () => {
+  const h = fileInputHarness();
+  const read = deferred();
+  const pending = h.processImage(fileWithRead("obraz.png", read.promise));
+  h.abortImage();
+  read.reject(new Error("kontrolowany blad odczytu"));
+  await pending;
+  assert.deepEqual(h.processed, []);
+  assert.deepEqual(h.statuses, []);
+});
+
+test("5.17 anulowanie uniewaznia takze pomyslny pozny odczyt", OPTS, async () => {
+  const h = fileInputHarness();
+  const read = deferred();
+  const pending = h.processImage(fileWithRead("obraz.png", read.promise));
+  h.abortImage();
+  read.resolve(new Uint8Array([1]).buffer);
+  await pending;
+  assert.deepEqual(h.processed, []);
+  assert.deepEqual(h.statuses, []);
+});
+
+test("5.17 po bledzie odczytu dziala nowy swiadomy wybor", OPTS, async () => {
+  const h = fileInputHarness();
+  const read = deferred();
+  const failed = h.processImage(fileWithRead("obraz.png", read.promise));
+  read.reject(new Error("kontrolowany blad odczytu"));
+  await failed;
+  assertLocalReadError(h);
+  await h.processImage(resolvedFile("obraz.png", 7));
+  assert.equal(h.statuses.length, 1);
+  assert.equal(h.processed.length, 1);
+  assert.deepEqual([...h.processed[0].bytes], [7]);
 });
