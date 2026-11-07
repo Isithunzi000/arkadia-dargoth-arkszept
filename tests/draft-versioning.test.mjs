@@ -200,6 +200,7 @@ function sendTextHarness() {
         } = deps;
         let ui = deps.ui;
         let activeContactName = "KontaktA";
+        const revokeImageUrl = () => undefined;
         let draftContactName = null;
         let draftVersion = 0;
         const claimedDrafts = new Set();

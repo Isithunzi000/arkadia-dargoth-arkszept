@@ -38,12 +38,16 @@ function loadWipe({ seal, transport, onTransport } = {}) {
     const purges = [];
     const revoked = [];
     const overlayCloses = [];
+    const iosAborts = [];
     const transports = [];
     const discards = [];
     let renders = 0;
     const body = functionSource("runWipe")
         .replace(/: Promise<void>/g, "")
         .replace(/: SendOperationRef/g, "");
+    const release = source.includes("function releaseContactImageUrls(")
+        ? functionSource("releaseContactImageUrls").replace(/: Contact/g, "").replace(/: void/g, "")
+        : "";
     const commit = source.includes("function commitWipeLocal(")
         ? functionSource("commitWipeLocal").replace(/: Contact/g, "").replace(/: void/g, "")
         : "";
@@ -54,7 +58,7 @@ function loadWipe({ seal, transport, onTransport } = {}) {
             renderNewBelow, renderContactList, setStatus, buildWipeHistoryInner,
             msgIdOfMsgFrame, registerControlEcho, sendFrameLines: sendFrameLinesTransport, controlEcho,
             ctlKey, humanizeSealReason, sealErrorMessage, revokeImageUrl,
-            iosCloseOverlay, captureCharacterOperation, characterOperationCurrent,
+            iosCloseOverlay, iosAbort, captureCharacterOperation, characterOperationCurrent,
         } = deps;
         let lastSentAt = -1e15;
         let lastSentRef = null;
@@ -66,6 +70,7 @@ function loadWipe({ seal, transport, onTransport } = {}) {
             }
             return result;
         }
+        ${release}
         ${commit}
         ${body}
         return runWipe;
@@ -104,6 +109,7 @@ function loadWipe({ seal, transport, onTransport } = {}) {
         sealErrorMessage: (reason) => reason,
         revokeImageUrl: (entry) => { if (entry.image?.url) revoked.push(entry); },
         iosCloseOverlay: (value) => overlayCloses.push(value),
+        iosAbort: () => iosAborts.push(1),
     });
     return {
         run,
@@ -115,6 +121,7 @@ function loadWipe({ seal, transport, onTransport } = {}) {
         purges,
         revoked,
         overlayCloses,
+        iosAborts,
         transports,
         discards,
         get renders() { return renders; },
@@ -127,6 +134,7 @@ function assertUnchanged(h) {
     assert.equal(h.purges.length, 0, "kolejka VoS nie moze zniknac przy porazce");
     assert.equal(h.revoked.length, 0, "URL-e IoS nie moga zniknac przy porazce");
     assert.equal(h.overlayCloses.length, 0);
+    assert.equal(h.iosAborts.length, 0, "porazka nie moze usuwac aktywnego podgladu");
 }
 
 for (const item of [
@@ -180,6 +188,7 @@ test("WIPE: pelny sukces bez echa czysci historie, VoS i IoS dokladnie raz", asy
     assert.deepEqual(h.purges, ["KontaktA"]);
     assert.deepEqual(h.revoked, [h.originalImage]);
     assert.deepEqual(h.overlayCloses, [false]);
+    assert.equal(h.iosAborts.length, 1, "sukces zwalnia takze aktywny podglad");
     assert.equal(h.transports.length, 1);
     assert.deepEqual(h.statuses.at(-1), ["Wysłano żądanie wyczyszczenia do rozmówcy", "success"]);
     assert.equal(h.discards.length, 0, "sukces nie zalezy od echa ani jego timeoutu");

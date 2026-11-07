@@ -74,6 +74,7 @@ function compile(initial, hooks = {}) {
     voiceLabelText: () => "wiadomosc glosowa",
     bearerOf: () => "szept",
     pushCapped: (history, entry) => history.push(entry),
+    revokeImageUrl: () => undefined,
     HISTORY_CAP: 100,
     isWindowOpen: () => false,
     renderHistory: () => undefined,

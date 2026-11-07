@@ -122,6 +122,7 @@ function sendTextHarness(transport) {
             captureDraftOperation, claimDraft, releaseDraft, clearDraftIfCurrent,
             normalizeComposerText,
         } = deps;
+        const revokeImageUrl = () => undefined;
         function registerPendingSend(key, record) { pendingSends.set(key, record); return true; }
         ${body}
         return sendText;

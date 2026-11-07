@@ -47,7 +47,7 @@ async function flush() {
 function lifecycleHarness({ popupGate = null } = {}) {
   const counts = {
     menu: 0, footer: 0, alias: 0, triggers: 0, intervals: 0,
-    vosClose: 0, iosClose: 0, popupClose: 0, commands: 0, content: 0,
+    vosClose: 0, iosClose: 0, popupClose: 0, commands: 0, content: 0, imageRevoke: 0,
   };
   const handles = [];
   let popupOptions = null;
@@ -112,7 +112,11 @@ function lifecycleHarness({ popupGate = null } = {}) {
     ios: { async close() { counts.iosClose += 1; } },
     ui: null, activeContactName: null,
     iosPreviewUrl: null, iosOverlayUrl: null,
-    revokeImageUrl: () => undefined,
+    revokeImageUrl: (entry) => {
+      if (!entry.image?.url) return;
+      entry.image.url = undefined;
+      counts.imageRevoke += 1;
+    },
     inlineMode: null, inlineDirty: false, inlineSubmit: null, inlineGuardAction: null,
     lastSentAt: 0, lastSentRef: null, busy: false,
     mcMode: "current", mcPicked: new Set(), mcAutoNote: null,
@@ -150,6 +154,7 @@ function lifecycleHarness({ popupGate = null } = {}) {
     return {
       init, destroy, captureCharacterOperation, characterOperationCurrent,
       state: () => ({ apiRef, popup, pluginLifecycleGeneration, pluginLifecycleActive }),
+      contacts,
     };
   `;
   return { ...compile(body, deps), api, counts, handles, popupOptions: () => popupOptions };
@@ -204,6 +209,17 @@ test("rownolegle i powtorzone destroy zamyka adaptery dokladnie raz", OPTS, asyn
   assert.equal(h.counts.vosClose, 1);
   assert.equal(h.counts.iosClose, 1);
   assert.equal(h.counts.commands, 0);
+});
+
+test("wielokrotne destroy zwalnia URL historii dokladnie raz", OPTS, async () => {
+  const h = lifecycleHarness();
+  await h.init(h.api);
+  h.contacts.set("KontaktTestowy", {
+    history: [{ image: { url: "blob:destroy" } }],
+  });
+  await Promise.all([h.destroy(), h.destroy()]);
+  await h.destroy();
+  assert.equal(h.counts.imageRevoke, 1);
 });
 
 function operationHarness() {

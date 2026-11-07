@@ -1428,6 +1428,7 @@ function dispatchInner(
         return;
     }
     if (r.kind === "wipe") {
+        releaseContactImageUrls(contact);
         contact.history = [];
         vosPurgeContact(contact.name); // U4b: wipe obejmuje glos (16.7)
         const tsWipe = formatTs(Date.now());
@@ -1472,6 +1473,7 @@ function deleteIncoming(contact: Contact, counters: number[]): void {
     contact.history = contact.history.map((e) => {
         if (e.counter === undefined || !set.has(e.counter)) return e;
         if (e.sessionFp !== fp) return e; // inna epoka sesji - cicho
+        revokeImageUrl(e);
         removed++;
         return {
             ts: Date.now(),
@@ -6449,6 +6451,7 @@ async function confirmDeleteContact(): Promise<void> {
         );
         return;
     }
+    releaseContactImageUrls(contact);
     contacts.delete(name);
     cancelInline();
     const remaining = Array.from(contacts.keys());
@@ -6463,8 +6466,7 @@ async function confirmDeleteContact(): Promise<void> {
 // wiec blad przygotowania albo czesciowy transport nie wymaga odtwarzania
 // historii i nie moze usunac wpisow odebranych w trakcie oczekiwania.
 function commitWipeLocal(c: Contact): void {
-    iosCloseOverlay(false);
-    for (const entry of c.history) revokeImageUrl(entry);
+    releaseContactImageUrls(c);
     vosPurgeContact(c.name); // U4b: wipe obejmuje glos (16.7)
     c.history = [];
     c.unseenCount = 0;
@@ -6529,6 +6531,7 @@ async function runWipe(): Promise<void> {
 
 // Usun wpis lokalnie (F10): ciche usuniecie z historii, clamp licznika.
 function removeEntry(c: Contact, e: HistoryEntry): void {
+    revokeImageUrl(e);
     c.history = c.history.filter((x) => x !== e);
     c.unseenCount = Math.min(c.unseenCount, c.history.length);
     if (isWindowOpen() && ui) {
@@ -6770,7 +6773,7 @@ async function sendText(): Promise<void> {
             const plainSent = await sendConsciousCommand(plainOperation, bearerCommandFor(bearer, c, m), plainSentRef);
             if (!characterOperationCurrent(plainOperation)) return;
             if (!plainSentRef.failed && plainSent) {
-                pushCapped(c.history, plainEntry, HISTORY_CAP);
+                pushCapped(c.history, plainEntry, HISTORY_CAP, revokeImageUrl);
                 c.unseenCount = 0;
                 if (isWindowOpen() && ui) {
                     renderHistory();
@@ -6841,7 +6844,7 @@ async function sendText(): Promise<void> {
             entry.ttlSec = ttlSec;
             entry.revealed = true;
         }
-        pushCapped(c.history, entry, HISTORY_CAP);
+        pushCapped(c.history, entry, HISTORY_CAP, revokeImageUrl);
         const sentRef = noteSent(c.name, entry);
         // Pelna korelacja istnieje przed pierwszym await transportu. Natychmiastowe
         // echo lub rozpoznany blad gry trafia zatem do tej wlasnie operacji.
@@ -7079,7 +7082,7 @@ async function sendMulticast(host: Contact, m: string, draft: DraftOperation): P
         entry.ttlSec = ttlSec;
         entry.revealed = true;
     }
-    pushCapped(host.history, entry, HISTORY_CAP);
+    pushCapped(host.history, entry, HISTORY_CAP, revokeImageUrl);
     host.unseenCount = 0;
     if (isWindowOpen() && ui) {
         renderHistory();
@@ -7228,6 +7231,16 @@ function revokeImageUrl(e: HistoryEntry): void {
         try { URL.revokeObjectURL(e.image.url); } catch { /* jsdom: brak revoke */ }
         e.image.url = undefined;
     }
+}
+
+// Wspolne zwolnienie zasobow kontaktu. Podglad i overlay naleza do aktywnej
+// rozmowy, wiec WIPE nieaktywnego kontaktu nie moze usunac zasobow innej.
+function releaseContactImageUrls(c: Contact): void {
+    if (activeContactName === c.name) {
+        iosAbort();
+        iosCloseOverlay(false);
+    }
+    for (const entry of c.history) revokeImageUrl(entry);
 }
 // W6: diet-Opus (codec_id 6) - suchy kontener zamiast WebM. Pakiety
 // identyczne jak w webm, wiec demux + repack wystarcza; awaria demux
@@ -7677,7 +7690,7 @@ async function sendVosPreview(): Promise<void> {
     };
     if (legsAll.length > 1) entry.recipients = legsAll.map((l) => l.leg);
     if (!snapshotCurrent()) return;
-    pushCapped(host.history, entry, HISTORY_CAP);
+    pushCapped(host.history, entry, HISTORY_CAP, revokeImageUrl);
     host.unseenCount = 0;
     const vosSrc = snapshot.preview.sourceName ? "file" : "mic"; // V6: zrodlo do .src
     vosPreview = null;

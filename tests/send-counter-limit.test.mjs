@@ -271,6 +271,7 @@ test("UI pokazuje dokladny komunikat limitu i nie uruchamia transportu", OPTS, a
       SEND_ECHO_TIMEOUT_MS, captureDraftOperation, claimDraft, releaseDraft, clearDraftIfCurrent,
       normalizeComposerText,
     } = deps;
+    const revokeImageUrl = () => undefined;
     function registerPendingSend(key, record) { pendingSends.set(key, record); return true; }
     ${map}
     ${humanize}

@@ -143,6 +143,7 @@ function senderHarness(transportResult = { ok: true, status: "wyslano", sentLine
       SEND_ECHO_TIMEOUT_MS, captureDraftOperation, claimDraft, releaseDraft, clearDraftIfCurrent,
       normalizeComposerText,
     } = deps;
+    const revokeImageUrl = () => undefined;
     function registerPendingSend(key, record) { pendingSends.set(key, record); return true; }
     ${fn}
     return sendText;

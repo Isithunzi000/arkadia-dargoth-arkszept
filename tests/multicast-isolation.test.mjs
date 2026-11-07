@@ -222,6 +222,7 @@ function multicastHarness() {
             gateForms, sendMulticastLeg, mcTextInner,
         } = deps;
         let activeContactName = "KontaktA";
+        const revokeImageUrl = () => undefined;
         ${aggregate}
         ${body}
         return sendMulticast;

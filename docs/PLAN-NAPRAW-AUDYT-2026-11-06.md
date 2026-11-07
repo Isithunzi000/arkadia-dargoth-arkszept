@@ -438,6 +438,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** licznik create/revoke dla wszystkich wyjść, wielokrotny destroy, stary callback po revoke i wipe z aktywnym podglądem.
 - **Zakończenie:** każdy utworzony URL ma dokładnie jedno logiczne zwolnienie, testy lifecycle i końcowa macierz przechodzą.
 - **Zależności:** 5.12–5.14 i 7.1. K1.
+- **Wykonano 2026-11-08:** wspólne `releaseContactImageUrls()` zwalnia historię kontaktu, a dla aktywnej rozmowy także podgląd i overlay. Odbiorczy oraz lokalny WIPE, zdalne i lokalne DELETE, usunięcie kontaktu i wszystkie sześć ścieżek ewiccji korzystają z idempotentnego `revokeImageUrl()`. WIPE nieaktywnego kontaktu nie dotyka zasobów innej rozmowy, porazka zapisu niczego nie zwalnia, a wielokrotne `destroy()` nie powtarza revoke. Ostateczny RED na bazie 5.17: 7 z 10 nowych przypadków oraz osobno 1 z 8 przypadków transakcji WIPE; strażnik wielokrotnego destroy przeszedł 12/12. Po implementacji zestaw ukierunkowany ma 37/37. Pełne kontrole: 802/802 Node 24 w 34 zestawach, 350 testów Python z 2 pominiętymi, `tsc --noEmit` bez błędów oraz dwa identyczne buildy ZIP o SHA-256 `7f7729421cf1cd070f0e2954d43d7fced204211f9c26175d8bba28ced9ee2946`.
 
 ### E. Klawiatura, fokus i dostępność — 6.1–6.8
 
