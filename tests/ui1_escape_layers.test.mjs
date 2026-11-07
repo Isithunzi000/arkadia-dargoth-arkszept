@@ -39,6 +39,7 @@ function compile(layer) {
     let vosStopPending = null;
     const isWindowOpen = () => true;
     const isImeKeyboardEvent = () => false;
+    const handleVoiceBindKeydown = () => false;
     const loadVoiceBind = () => null;
     const loadVoicePtt = () => false;
     const renderHistory = () => { calls.history += 1; };

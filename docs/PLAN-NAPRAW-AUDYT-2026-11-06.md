@@ -440,6 +440,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** ten sam skrót w pluginie i hoście, zagnieżdżone dialogi, zdarzenie nieobsłużone oraz propagation path z Shadow DOM.
 - **Zakończenie:** dokładnie jedna akcja na obsłużony skrót; `ui1_modal_bind.test.mjs` i testy hosta przechodzą; brak globalnego przejmowania klawiatury.
 - **Zależności:** 6.1, 6.3/6.4. K1.
+- **Wykonano 2026-11-07:** `handleVoiceBindKeydown()` zwraca wynik rzeczywistego obsłużenia i dopiero wtedy wykonuje `preventDefault()` oraz `stopPropagation()`, więc konfliktowy listener hosta nie uruchamia drugiej akcji. Klawisz nieobsłużony, dialog modalny i zwykły bind w polu tekstowym pozostają nietknięte; rozpoznanie pola korzysta z `composedPath()`, również przy retargetowaniu Shadow DOM. Dowód RED na bazie 6.1: 3 awarie i 8 zielonych strażników; po implementacji nowe przypadki 11/11, ukierunkowane testy 59/59, a pełny zestaw Node 24 ma 614/614 testów w 34 zestawach.
 
 #### 6.3. Tab, Enter, Space i modyfikatory w bindzie
 

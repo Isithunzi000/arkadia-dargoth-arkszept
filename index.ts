@@ -2140,6 +2140,40 @@ function onVoiceBindKeyup(ev: KeyboardEvent): void {
 }
 
 
+// Zwraca true wylacznie po rzeczywistym obsluzeniu binda. Konsumpcja
+// zdarzenia jest czescia tej samej decyzji, wiec host nie wykona drugiej akcji.
+function handleVoiceBindKeydown(ev: KeyboardEvent): boolean {
+    if (!ui || !isWindowOpen()) return false;
+    const bind = loadVoiceBind();
+    if (!bind) return false;
+    if (
+        ev.code !== bind.code ||
+        ev.ctrlKey !== bind.ctrl ||
+        ev.altKey !== bind.alt ||
+        ev.shiftKey !== bind.shift
+    ) return false;
+    const plain = !bind.ctrl && !bind.alt && !bind.shift;
+    const path = typeof ev.composedPath === "function" ? ev.composedPath() : [];
+    const t = (path.length > 0 ? path[0] : ev.target) as HTMLElement | null;
+    if (plain && t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT")) return false;
+    // Modalny zoom/dialog przejmuje klawiature. Menu i emoji sa niemodalne,
+    // wiec bind pozostaje przy nich dostepny. Keyup PTT ma osobna sciezke i
+    // zawsze moze domknac juz trwajace nagranie.
+    if (
+        iosOverlayUrl ||
+        inlineGuardAction ||
+        pendingConfirm ||
+        reactPickerFor ||
+        delConfirmEntry ||
+        inlineMode === "confirmDelete"
+    ) return false;
+    ev.preventDefault();
+    ev.stopPropagation();
+    if (loadVoicePtt()) voiceBindStart();
+    else voiceBindToggle();
+    return true;
+}
+
 function onRootKeydown(ev: KeyboardEvent): void {
     // window-level (capture): reagujemy tylko gdy popup otwarty - inaczej
     // Esc i bindi naleza do klienta/gry
@@ -2309,32 +2343,7 @@ function onRootKeydown(ev: KeyboardEvent): void {
         })();
         return;
     }
-    const bind = loadVoiceBind();
-    if (!bind) return;
-    if (!isWindowOpen()) return;
-    if (
-        ev.code !== bind.code ||
-        ev.ctrlKey !== bind.ctrl ||
-        ev.altKey !== bind.alt ||
-        ev.shiftKey !== bind.shift
-    ) return;
-    const plain = !bind.ctrl && !bind.alt && !bind.shift;
-    const t = ev.target as HTMLElement | null;
-    if (plain && t && (t.tagName === "TEXTAREA" || t.tagName === "INPUT")) return;
-    // Modalny zoom/dialog przejmuje klawiature. Menu i emoji sa niemodalne,
-    // wiec bind pozostaje przy nich dostepny. Keyup PTT ma osobna sciezke i
-    // zawsze moze domknac juz trwajace nagranie.
-    if (
-        iosOverlayUrl ||
-        inlineGuardAction ||
-        pendingConfirm ||
-        reactPickerFor ||
-        delConfirmEntry ||
-        inlineMode === "confirmDelete"
-    ) return;
-    ev.preventDefault();
-    if (loadVoicePtt()) voiceBindStart();
-    else voiceBindToggle();
+    handleVoiceBindKeydown(ev);
 }
 
 function onOutsideClick(ev: MouseEvent): void {

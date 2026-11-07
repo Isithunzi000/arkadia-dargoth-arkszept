@@ -140,6 +140,7 @@ function compileTab(layer) {
     let vosStartPending = null;
     const isWindowOpen = () => true;
     const isImeKeyboardEvent = () => false;
+    const handleVoiceBindKeydown = () => false;
     const loadVoiceBind = () => null;
     const loadVoicePtt = () => false;
     const renderHistory = () => undefined;
