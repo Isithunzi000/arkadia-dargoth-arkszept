@@ -3102,16 +3102,205 @@ function contactPreview(c: Contact): string {
     return last.text.split("\n")[0];
 }
 
+// Logiczny stan renderu: stabilne klucze kontrolek, natywna karetka i
+// zaznaczenie tekstu. Kontekst widoku chroni przed przeniesieniem szkicu
+// lub fokusu do innego kontaktu / innego podgladu.
+const renderObjectIds = new WeakMap<object, number>();
+let renderObjectSequence = 0;
+
+function stableRenderObjectId(value: object): number {
+    const existing = renderObjectIds.get(value);
+    if (existing !== undefined) return existing;
+    const id = ++renderObjectSequence;
+    renderObjectIds.set(value, id);
+    return id;
+}
+
+function historyEntryFocusKey(e: HistoryEntry): string {
+    return "entry-" + stableRenderObjectId(e);
+}
+
+function historyRenderContext(): string {
+    const owner = activeContactName || "";
+    if (settingsOpen) return owner + ":settings";
+    if (helpOpen) return owner + ":help";
+    if (inlineMode) return owner + ":inline:" + inlineMode;
+    if (activeContactName !== null && vosPreview) return owner + ":vos:" + stableRenderObjectId(vosPreview);
+    if (activeContactName !== null && vosProcessingFile) return owner + ":vos-processing";
+    if (activeContactName !== null && iosPreview) return owner + ":ios:" + stableRenderObjectId(iosPreview);
+    if (activeContactName !== null && iosEncoding) return owner + ":ios-processing";
+    if (ttlMenuOpen) return owner + ":ttl";
+    if (sasViewOpen) return owner + ":sas";
+    return owner + ":history";
+}
+
+function setRenderFocusKey(el: Element, key: string): void {
+    el.setAttribute("data-arkszept-focus", key);
+}
+
+function ensureRenderFocusKeys(host: HTMLElement): void {
+    const signature = (el: Element): string => [
+        el.tagName,
+        typeof el.className === "string" ? el.className : "",
+        el.getAttribute("aria-label") || el.getAttribute("title") || "",
+    ].join("|");
+    const elements = Array.from(host.querySelectorAll("*"));
+    for (const el of elements) {
+        if (el.getAttribute("data-arkszept-focus")) continue;
+        const focusable = ["BUTTON", "INPUT", "TEXTAREA", "SELECT"].includes(el.tagName) || el.hasAttribute("tabindex");
+        if (!focusable) continue;
+        const segments: string[] = [];
+        let current: Element = el;
+        let entryPrefix = "";
+        while (current && current !== host) {
+            const existing = current.getAttribute("data-arkszept-focus") || "";
+            if (existing.startsWith("history-message:")) entryPrefix = existing + "/";
+            const parent = current.parentNode as HTMLElement | null;
+            if (!parent) break;
+            const sig = signature(current);
+            const siblings = Array.from(parent.children).filter((sibling) => signature(sibling) === sig);
+            const index = Math.max(0, siblings.indexOf(current));
+            segments.unshift(sig + "[" + index + "]");
+            current = parent;
+        }
+        if (segments.length > 0) setRenderFocusKey(el, "auto:" + entryPrefix + segments.join("/"));
+    }
+}
+
+function renderTextOffset(root: Node, node: Node, offset: number): number | null {
+    const visit = (current: Node): number | null => {
+        if (current === node) {
+            if (current.nodeType === Node.TEXT_NODE) return offset;
+            let total = 0;
+            for (let i = 0; i < Math.min(offset, current.childNodes.length); i += 1) {
+                total += (current.childNodes[i].textContent || "").length;
+            }
+            return total;
+        }
+        if (current.nodeType === Node.TEXT_NODE) return null;
+        let base = 0;
+        for (const child of Array.from(current.childNodes)) {
+            const relative = visit(child);
+            if (relative !== null) return base + relative;
+            base += (child.textContent || "").length;
+        }
+        return null;
+    };
+    return root.contains(node) ? visit(root) : null;
+}
+
+function renderTextPoint(root: HTMLElement, offset: number): { node: Node; offset: number } | null {
+    let remaining = Math.max(0, offset);
+    let last: { node: Node; offset: number } | null = null;
+    const visit = (current: Node): { node: Node; offset: number } | null => {
+        if (current.nodeType === Node.TEXT_NODE) {
+            const length = (current.textContent || "").length;
+            last = { node: current, offset: length };
+            if (remaining <= length) return { node: current, offset: remaining };
+            remaining -= length;
+            return null;
+        }
+        for (const child of Array.from(current.childNodes)) {
+            const point = visit(child);
+            if (point) return point;
+        }
+        return null;
+    };
+    return visit(root) || last;
+}
+
+function captureRenderState(host: HTMLElement, context: string) {
+    if (host.getAttribute("data-arkszept-render-context") !== context) return null;
+    ensureRenderFocusKeys(host);
+    const controls = Array.from(host.querySelectorAll("[data-arkszept-focus]")) as HTMLElement[];
+    const fields: { key: string | null; value: string }[] = [];
+    for (const el of controls) {
+        const input = el as HTMLInputElement;
+        const textField = el.tagName === "TEXTAREA" || (
+            el.tagName === "INPUT" && !["button", "checkbox", "radio", "hidden"].includes(input.type)
+        );
+        if (textField) fields.push({ key: el.getAttribute("data-arkszept-focus"), value: input.value });
+    }
+    const active = document.activeElement as HTMLElement | null;
+    const activeInput = active as HTMLInputElement | null;
+    const focus = active && host.contains(active) ? {
+        key: active.getAttribute("data-arkszept-focus"),
+        start: activeInput && typeof activeInput.selectionStart === "number" ? activeInput.selectionStart : null,
+        end: activeInput && typeof activeInput.selectionEnd === "number" ? activeInput.selectionEnd : null,
+        direction: activeInput ? activeInput.selectionDirection : null,
+    } : null;
+    let textSelection: { anchor: number; focus: number } | null = null;
+    const selection = document.getSelection();
+    if (selection && selection.rangeCount > 0 && selection.anchorNode && selection.focusNode &&
+        host.contains(selection.anchorNode) && host.contains(selection.focusNode)) {
+        const anchor = renderTextOffset(host, selection.anchorNode, selection.anchorOffset);
+        const focusOffset = renderTextOffset(host, selection.focusNode, selection.focusOffset);
+        if (anchor !== null && focusOffset !== null) textSelection = { anchor, focus: focusOffset };
+    }
+    return { context, fields, focus, textSelection };
+}
+
+function restoreRenderState(host: HTMLElement, snapshot): void {
+    if (!snapshot || snapshot.context !== host.getAttribute("data-arkszept-render-context")) return;
+    ensureRenderFocusKeys(host);
+    const controls = Array.from(host.querySelectorAll("[data-arkszept-focus]")) as HTMLElement[];
+    const byKey = new Map<string, HTMLElement>();
+    for (const el of controls) {
+        const key = el.getAttribute("data-arkszept-focus");
+        if (key && !byKey.has(key)) byKey.set(key, el);
+    }
+    for (const field of snapshot.fields) {
+        const target = field.key ? byKey.get(field.key) as HTMLInputElement | undefined : undefined;
+        if (target && target.value !== field.value) target.value = field.value;
+    }
+    if (snapshot.focus && snapshot.focus.key) {
+        const target = byKey.get(snapshot.focus.key) as HTMLInputElement | undefined;
+        if (target && !target.disabled) {
+            try {
+                target.focus({ preventScroll: true });
+            } catch {
+                target.focus();
+            }
+            if (snapshot.focus.start !== null && snapshot.focus.end !== null) {
+                try {
+                    target.setSelectionRange(snapshot.focus.start, snapshot.focus.end, snapshot.focus.direction || "none");
+                } catch {
+                    // Nie kazdy typ input obsluguje selection; sam fokus zostaje.
+                }
+            }
+        }
+    }
+    if (snapshot.textSelection) {
+        const anchor = renderTextPoint(host, snapshot.textSelection.anchor);
+        const focus = renderTextPoint(host, snapshot.textSelection.focus);
+        const selection = document.getSelection();
+        if (anchor && focus && selection) {
+            if (typeof selection.setBaseAndExtent === "function") {
+                selection.setBaseAndExtent(anchor.node, anchor.offset, focus.node, focus.offset);
+            } else {
+                const range = document.createRange();
+                range.setStart(anchor.node, anchor.offset);
+                range.setEnd(focus.node, focus.offset);
+                selection.removeAllRanges();
+                selection.addRange(range);
+            }
+        }
+    }
+}
+
 // U1: lista kontaktow zamiast selecta z v2 (UI-v3 pkt 3) - wiersz:
 // [awatar] imie + mini-ikony stanu + badge nieprzeczytanych / podglad
 function renderContactList(): void {
     if (!ui) return;
+    const renderState = captureRenderState(ui.contactList, "contact-list");
     const q = listSearch.trim().toLowerCase();
     ui.contactList.replaceChildren();
+    ui.contactList.setAttribute("data-arkszept-render-context", "contact-list");
     for (const c of sortedContacts()) {
         if (q && !c.name.toLowerCase().includes(q)) continue;
         const isActive = c.name === activeContactName;
         const row = document.createElement("div");
+        setRenderFocusKey(row, "contact-row:" + c.name);
         row.className = "arkszept-contact-row" + (isActive ? " arkszept-row-active" : "");
         row.setAttribute("role", "option");
         row.setAttribute("aria-selected", isActive ? "true" : "false");
@@ -3150,6 +3339,7 @@ function renderContactList(): void {
             // U7b: wyciszenie automatycznego odtwarzania per kontakt -
             // pref lokalny; klik nie przelacza rozmowy
             const mt = document.createElement("button");
+            setRenderFocusKey(mt, "contact-mute:" + c.name);
             mt.className = "arkszept-mute-toggle";
             mt.type = "button";
             mt.setAttribute("aria-pressed", c.voiceMuted ? "false" : "true");
@@ -3198,6 +3388,7 @@ function renderContactList(): void {
         } else {
             // pigulka zastepuje tarcze i wszystkie inne znaki
             const sp = document.createElement("span");
+            setRenderFocusKey(sp, "contact-pair:" + c.name);
             sp.className = "arkszept-pill arkszept-pill-sparuj";
             sp.textContent = "sparuj";
             sp.title = "Brak parowania z " + c.name + " — kliknij, aby sparować";
@@ -3212,6 +3403,7 @@ function renderContactList(): void {
         // w kierunku naprawczym (klik wlacza z powrotem szyfrowanie)
         if (!c.encryptOut) {
             const bp = document.createElement("span");
+            setRenderFocusKey(bp, "contact-plain:" + c.name);
             bp.className = "arkszept-pill arkszept-pill-plain";
             bp.textContent = "bez szyfr.";
             bp.title = "Szyfrowanie wyłączone — wiadomości do " + c.name + " idą jawnie; kliknij, aby włączyć szyfrowanie";
@@ -3252,6 +3444,7 @@ function renderContactList(): void {
         });
         ui.contactList.appendChild(row);
     }
+    restoreRenderState(ui.contactList, renderState);
 }
 
 // podwidok SAS (UI-v2 par. 4): strzalka wstecz + 4 grupy po 4 cyfry (mono,
@@ -3336,7 +3529,11 @@ function renderEmptyOnboarding(c: Contact): void {
 
 function renderHistory(): void {
     if (!ui) return;
+    const renderContext = historyRenderContext();
+    const renderState = captureRenderState(ui.history, renderContext);
     ui.history.replaceChildren();
+    ui.history.setAttribute("data-arkszept-render-context", renderContext);
+    try {
     const c = activeContactName !== null ? contacts.get(activeContactName) || null : null;
     if (settingsOpen) {
         renderSettingsView();
@@ -3407,6 +3604,7 @@ function renderHistory(): void {
     if (c) {
         for (const e of c.history) {
             const msg = document.createElement("div");
+            setRenderFocusKey(msg, "history-message:" + historyEntryFocusKey(e));
             msg.className =
                 "arkszept-msg " +
                 (e.dir === "out"
@@ -3484,6 +3682,7 @@ function renderHistory(): void {
             // z counterami per noga (fala C2)
             if (e.dir === "out" && !e.plain && (e.counter !== undefined || e.recipients !== undefined)) {
                 const del = document.createElement("button");
+                setRenderFocusKey(del, "history-delete:" + historyEntryFocusKey(e));
                 del.className = "arkszept-msg-del";
                 del.title = "Usuń wiadomość";
                 del.setAttribute("aria-label", "Usuń wiadomość");
@@ -3506,6 +3705,7 @@ function renderHistory(): void {
             // timedHidden (placeholder TTL nie ma reakcji)
             if (canReact(c, e) && !timedHidden) {
                 const rb = makeButton("arkszept-react-btn", "", "Dodaj reakcję");
+                setRenderFocusKey(rb, "history-react:" + historyEntryFocusKey(e));
                 rb.textContent = "☺";
                 rb.setAttribute("aria-label", "Dodaj reakcję");
                 rb.addEventListener("click", (ev) => {
@@ -3539,6 +3739,7 @@ function renderHistory(): void {
                 // interpretacji HTML z payloadu - 15.6 pkt 2); klik = overlay
                 body.textContent = e.text;
                 const img = document.createElement("img");
+                setRenderFocusKey(img, "history-image:" + historyEntryFocusKey(e));
                 img.className = "arkszept-img-thumb";
                 img.src = imageUrlFor(e);
                 img.alt = e.text;
@@ -3615,6 +3816,7 @@ function renderHistory(): void {
             // W6: data-vos-codec dla e2e (asercja wyboru drabinki)
             if (e.voice && (e.dir === "in" || e.dir === "out")) {
                 const rep = makeButton("arkszept-vos-replay", "Odtwórz ponownie", "Odtwórz wiadomość głosową jeszcze raz");
+                setRenderFocusKey(rep, "history-replay:" + historyEntryFocusKey(e));
                 rep.setAttribute("data-vos-codec", String(e.voice.codecId));
                 rep.addEventListener("click", () => {
                     // fala 4.0.21: busy na czas dekodu + odtworzenia
@@ -3628,6 +3830,9 @@ function renderHistory(): void {
         }
     }
     ui.historyWrap.appendChild(ui.newBelow);
+    } finally {
+        restoreRenderState(ui.history, renderState);
+    }
 }
 
 // U3 (UI-v3 pkt 6): wiersz statusu dymka multicast - zwiniety:
@@ -3653,6 +3858,7 @@ function buildMcStatus(host: Contact, e: HistoryEntry): HTMLElement {
         e.mcExpanded ? "zwiń" : "rozwiń",
         "Rozwiń statusy per odbiorca"
     );
+    setRenderFocusKey(toggle, "history-mc-toggle:" + historyEntryFocusKey(e));
     toggle.addEventListener("click", (ev) => {
         ev.stopPropagation();
         e.mcExpanded = !e.mcExpanded;
@@ -5193,10 +5399,16 @@ function mcAutoSelect(names: string[], emptyNote: string): void {
 
 function renderPicker(): void {
     if (!ui) return;
+    const renderContext = "picker:" + (activeContactName || "");
+    const pickerState = captureRenderState(ui.pickerHost, renderContext);
+    const emojiState = captureRenderState(ui.emojiHost, renderContext);
     ui.pickerHost.replaceChildren();
     // W32: emoji ma wlasny host-overlay; renderPicker czysci go przy
     // kazdym przerenderowaniu warstw (zamkniecie, przelaczenie, menu)
     ui.emojiHost.replaceChildren();
+    ui.pickerHost.setAttribute("data-arkszept-render-context", renderContext);
+    ui.emojiHost.setAttribute("data-arkszept-render-context", renderContext);
+    try {
     renderEmojiPanel();
     const c = activeContact();
     if (!pickerOpen || !c) return;
@@ -5209,6 +5421,7 @@ function renderPicker(): void {
         // multicast zakazany na telepatii (ARKSZEPT-v1 v1.4): picker
         // pokazuje tylko Biezacy kontakt z notka
         const r = makeButton("arkszept-picker-radio", "● Bieżący kontakt (" + c.name + ")", "Telepatia jest 1:1");
+        setRenderFocusKey(r, "picker-current");
         r.setAttribute("role", "radio");
         r.setAttribute("aria-checked", "true");
         r.disabled = true;
@@ -5231,6 +5444,7 @@ function renderPicker(): void {
         (mcMode === "current" ? "● " : "○ ") + "Bieżący kontakt (" + c.name + ")",
         "Wysyłka tylko do rozmowy, którą widzisz"
     );
+    setRenderFocusKey(radioCurrent, "picker-current");
     radioCurrent.setAttribute("role", "radio");
     radioCurrent.setAttribute("aria-checked", mcMode === "current" ? "true" : "false");
     radioCurrent.addEventListener("click", () => {
@@ -5246,6 +5460,7 @@ function renderPicker(): void {
         (mcMode === "picked" ? "● " : "○ ") + "Wybrani:",
         "Wysyłka do zaznaczonych sparowanych kontaktów"
     );
+    setRenderFocusKey(radioPicked, "picker-picked");
     radioPicked.setAttribute("role", "radio");
     radioPicked.setAttribute("aria-checked", mcMode === "picked" ? "true" : "false");
     radioPicked.addEventListener("click", () => {
@@ -5264,6 +5479,7 @@ function renderPicker(): void {
         item.className = "arkszept-pick-item";
         if (!paired) item.title = "Sparuj najpierw";
         const cb = document.createElement("input");
+        setRenderFocusKey(cb, "picker-contact:" + k.name);
         cb.type = "checkbox";
         cb.checked = mcPicked.has(k.name);
         cb.disabled = !paired;
@@ -5284,11 +5500,13 @@ function renderPicker(): void {
     const auto = document.createElement("div");
     auto.className = "arkszept-pick-auto";
     const teamBtn = makeButton("popup-btn popup-btn--control popup-btn--solid arkszept-pick-team", "Cała drużyna", "Zaznacz sparowane kontakty z aktualnej drużyny");
+    setRenderFocusKey(teamBtn, "picker-team");
     teamBtn.addEventListener("click", () => {
         const names = apiRef && apiRef.team ? apiRef.team.getMembers() : [];
         mcAutoSelect(names, "Drużyna: brak sparowanych kontaktów do zaznaczenia");
     });
     const locBtn = makeButton("popup-btn popup-btn--control popup-btn--solid arkszept-pick-location", "Wszyscy na lokacji", "Zaznacz sparowane kontakty obecne na lokacji");
+    setRenderFocusKey(locBtn, "picker-location");
     locBtn.addEventListener("click", () => {
         const objs = apiRef && apiRef.objects ? apiRef.objects.getObjectsOnLocation() : [];
         // B1: w Dargothie __category "player" = my sami, a inni gracze bez
@@ -5318,6 +5536,10 @@ function renderPicker(): void {
     }
 
     ui.pickerHost.appendChild(panel);
+    } finally {
+        restoreRenderState(ui.pickerHost, pickerState);
+        restoreRenderState(ui.emojiHost, emojiState);
+    }
 }
 
 // U2 (UI-v3 pkt 8): widok Ustawien - podmiana strefy historii (wzorzec
@@ -5666,18 +5888,21 @@ function buildAddInline(host: HTMLElement): void {
     inputs.className = "arkszept-add-inputs";
 
     const nameInput = document.createElement("input");
+    setRenderFocusKey(nameInput, "contact-add-name");
     nameInput.type = "text";
     nameInput.className = "popup-input popup-input--control";
     nameInput.placeholder = "Imię";
     nameInput.autocomplete = "off";
 
     const genitiveInput = document.createElement("input");
+    setRenderFocusKey(genitiveInput, "contact-add-genitive");
     genitiveInput.type = "text";
     genitiveInput.className = "popup-input popup-input--control";
     genitiveInput.placeholder = "Dopełniacz (kogo? czego?)";
     genitiveInput.autocomplete = "off";
 
     const dativeInput = document.createElement("input");
+    setRenderFocusKey(dativeInput, "contact-add-dative");
     dativeInput.type = "text";
     dativeInput.className = "popup-input popup-input--control";
     dativeInput.placeholder = "Celownik (komu? czemu?)";
@@ -5691,6 +5916,8 @@ function buildAddInline(host: HTMLElement): void {
     btns.className = "arkszept-add-btns";
     const ok = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost", "Dodaj");
     const cancel = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost", "Anuluj");
+    setRenderFocusKey(ok, "contact-form-submit");
+    setRenderFocusKey(cancel, "contact-form-cancel");
     btns.appendChild(ok);
     btns.appendChild(cancel);
 
@@ -5758,6 +5985,7 @@ function buildEditInline(host: HTMLElement): void {
     inputs.className = "arkszept-add-inputs";
 
     const genitiveInput = document.createElement("input");
+    setRenderFocusKey(genitiveInput, "contact-edit-genitive");
     genitiveInput.type = "text";
     genitiveInput.className = "popup-input popup-input--control";
     genitiveInput.placeholder = "Dopełniacz (kogo? czego?)";
@@ -5765,6 +5993,7 @@ function buildEditInline(host: HTMLElement): void {
     genitiveInput.value = c.genitive;
 
     const dativeInput = document.createElement("input");
+    setRenderFocusKey(dativeInput, "contact-edit-dative");
     dativeInput.type = "text";
     dativeInput.className = "popup-input popup-input--control";
     dativeInput.placeholder = "Celownik (komu? czemu?)";
@@ -5778,6 +6007,8 @@ function buildEditInline(host: HTMLElement): void {
     btns.className = "arkszept-add-btns";
     const ok = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost", "Zapisz");
     const cancel = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost", "Anuluj");
+    setRenderFocusKey(ok, "contact-form-submit");
+    setRenderFocusKey(cancel, "contact-form-cancel");
     btns.appendChild(ok);
     btns.appendChild(cancel);
 
@@ -7361,6 +7592,7 @@ function renderVosPreview(): void {
     capLabel.className = "arkszept-vos-caplabel";
     capLabel.textContent = "Podpis (opcjonalny):";
     const capInput = document.createElement("input");
+    setRenderFocusKey(capInput, "vos-caption");
     capInput.className = "popup-input popup-input--control arkszept-vos-caption";
     capInput.value = vosPreview.caption;
     capInput.placeholder = "np. atakujemy o świcie";
@@ -7600,22 +7832,19 @@ function renderEmojiPanel(): void {
     panel.setAttribute("aria-label", "Wstaw emoji");
 
     const search = document.createElement("input");
+    setRenderFocusKey(search, "emoji-search");
     search.className = "popup-input popup-input--control arkszept-emoji-search";
     search.placeholder = "Szukaj emoji…";
     search.value = emojiQuery;
     search.addEventListener("input", () => {
         emojiQuery = search.value;
         renderPicker();
-        const again = current.emojiHost.querySelector(".arkszept-emoji-search") as HTMLInputElement | null;
-        if (again) {
-            again.focus();
-            again.setSelectionRange(again.value.length, again.value.length);
-        }
     });
     panel.appendChild(search);
 
-    const makeItem = (ch: string, name: string) => {
+    const makeItem = (ch: string, name: string, recent = false) => {
         const b = makeButton("arkszept-emoji-item", ch, name);
+        setRenderFocusKey(b, (recent ? "emoji-recent:" : "emoji-item:") + ch);
         b.addEventListener("click", () => emojiInsert(ch));
         return b;
     };
@@ -7625,7 +7854,7 @@ function renderEmojiPanel(): void {
     if (!q && recent.length > 0) {
         const rec = document.createElement("div");
         rec.className = "arkszept-emoji-recent";
-        for (const ch of recent) rec.appendChild(makeItem(ch, ch));
+        for (const ch of recent) rec.appendChild(makeItem(ch, ch, true));
         panel.appendChild(rec);
     }
 
@@ -8110,6 +8339,7 @@ function renderIosPreview(): void {
     const grayRow = document.createElement("label");
     grayRow.className = "popup-check";
     const grayBox = document.createElement("input");
+    setRenderFocusKey(grayBox, "ios-gray");
     grayBox.type = "checkbox";
     grayBox.className = "arkszept-ios-gray";
     // fala B5: w trakcie przeliczania checkbox pokazuje CEL, nie stary
@@ -8127,6 +8357,7 @@ function renderIosPreview(): void {
     capLabel.className = "arkszept-vos-caplabel";
     capLabel.textContent = "Podpis (opcjonalny):";
     const capInput = document.createElement("input");
+    setRenderFocusKey(capInput, "ios-caption");
     capInput.className = "popup-input popup-input--control arkszept-ios-caption";
     capInput.value = iosPreview.caption;
     const capCount = document.createElement("span");

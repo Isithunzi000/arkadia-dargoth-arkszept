@@ -467,6 +467,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** pisanie podczas GMCP, przyjścia wiadomości, timera TTL, zmiany statusu i resize; fokus wyszukiwarki emoji, podpisu i edycji kontaktu.
 - **Zakończenie:** testy `ui2_aria_focus`, pól natywnych i nowe scenariusze asynchroniczne przechodzą; brak przeskoku fokusu między kontaktami.
 - **Zależności:** 4.2, 5.5, D. K1.
+- **Wykonano 2026-11-07:** rendery historii, listy kontaktów, pickera i emoji zapisują oraz przywracają logiczny fokus, wartości oznaczonych pól, karetkę, kierunek selection i zaznaczenie zwykłego tekstu wyłącznie w niezmienionym kontekście kontaktu i widoku. Stabilne klucze wpisów korzystają z `WeakMap`, kontrolki bez jawnego klucza otrzymują deterministyczny klucz zapasowy z kotwicą wpisu, a fokus jest przywracany bez przewijania. Zmiana kontaktu nie przenosi szkicu ani fokusu do innej rozmowy. Dowód RED na bazie 6.4: 8 behawioralnych awarii i 1 zielony strażnik; po implementacji nowe scenariusze 9/9, pełny Node 24 ma 648/648 testów w 34 zestawach, Python 350 testów OK (2 pominięte), `tsc --noEmit` przechodzi, a dwa buildy ZIP są bajtowo identyczne.
 
 #### 6.6. Klikalne elementy niedostępne klawiaturą
 
