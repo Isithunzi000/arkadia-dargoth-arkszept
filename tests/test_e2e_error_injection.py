@@ -23,14 +23,16 @@ def scenario(source, marker):
 class TestE2EErrorInjection(unittest.TestCase):
     def test_mock_odrzuca_kolejny_szept_w_trakcie_send(self):
         source = read("e2e/support/mocks.ts")
-        self.assertIn("let rejectNextWhisper = false;", source)
-        self.assertIn("globalScope.__rejectNextWhisper = () => {", source)
+        self.assertIn("let rejectNextWhisper: string | true | null = null;", source)
+        self.assertIn("globalScope.__rejectNextWhisper = (commandFragment?: string) => {", source)
         send = source[source.index("            send(message: string)"):source.index("            close()")]
-        self.assertIn("if (rejectNextWhisper && /^szepnij\\s/i.test(command))", send)
-        self.assertIn("rejectNextWhisper = false;", send)
+        self.assertIn("const rejection = rejectNextWhisper;", send)
+        self.assertIn("rejection === true || command.toLowerCase().includes(rejection.toLowerCase())", send)
+        self.assertIn("rejectNextWhisper = null;", send)
         self.assertIn("globalScope.__pushText('Szepnij komu co?', 'comm');", send)
         helper = source[source.index("export async function rejectNextWhisper"):]
-        self.assertIn("globalScope.__rejectNextWhisper();", helper)
+        self.assertIn("globalScope.__rejectNextWhisper(fragment);", helper)
+        self.assertIn("}, commandFragment);", helper)
 
     def test_delete_1_na_1_uzbraja_blad_przed_kliknieciem(self):
         body = scenario(read("e2e/arkszept.spec.ts"), "test('22 ")
@@ -59,11 +61,13 @@ class TestE2EErrorInjection(unittest.TestCase):
         scenario_source = read("e2e/entropia.spec.ts")
         self.assertIn(f".toContainText('{message}'", scenario_source)
 
-    def test_pozny_blad_drugiej_nogi_pozostaje_objety(self):
+    def test_blad_drugiej_nogi_jest_wstrzykiwany_do_jej_komendy(self):
         body = scenario(read("e2e/multicast.spec.ts"), "test('04 ")
-        sent = body.index("await expect.poll(szepnijCount")
-        error = body.index("await pushText(P.A.page, 'Szepnij komu co?');")
-        self.assertLess(sent, error, "ten scenariusz kontroluje blad po transporcie")
+        arm = body.index("await rejectNextWhisper(P.A.page, 'czeslawowi');")
+        send = body.index("await sendText(P.A.page, 'nocna zmiana posterunku');")
+        self.assertLess(arm, send, "odmowa drugiej nogi musi byc uzbrojona przed wysylka")
+        self.assertNotIn("await pushText(P.A.page, 'Szepnij komu co?');", body)
+
 
 
 if __name__ == "__main__":

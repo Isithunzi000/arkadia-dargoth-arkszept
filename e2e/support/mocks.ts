@@ -18,7 +18,7 @@ export async function installMockWebSocket(context: BrowserContext): Promise<voi
         const globalScope: any = window;
         const sockets: MockWebSocket[] = [];
         const commandLog: string[] = [];
-        let rejectNextWhisper = false;
+        let rejectNextWhisper: string | true | null = null;
 
         const CONNECTING = 0;
         const OPEN = 1;
@@ -74,10 +74,12 @@ export async function installMockWebSocket(context: BrowserContext): Promise<voi
                         commandLog.push(command);
                     }
                     // Jednorazowa odmowa serwera po zarejestrowaniu komendy,
-                    // zanim send() zwroci sterowanie do wtyczki. Eliminuje
-                    // wyscig recznego pushText po kliknieciu akcji.
-                    if (rejectNextWhisper && /^szepnij\s/i.test(command)) {
-                        rejectNextWhisper = false;
+                    // zanim send() zwroci sterowanie do wtyczki. Opcjonalny
+                    // fragment wybiera konkretna noge multicastu.
+                    const rejection = rejectNextWhisper;
+                    if (rejection && /^szepnij\s/i.test(command) &&
+                        (rejection === true || command.toLowerCase().includes(rejection.toLowerCase()))) {
+                        rejectNextWhisper = null;
                         globalScope.__pushText('Szepnij komu co?', 'comm');
                     }
                 }
@@ -140,8 +142,8 @@ export async function installMockWebSocket(context: BrowserContext): Promise<voi
         globalScope.__MockWebSocket = MockWebSocket;
         globalScope.__mockCommandLog = commandLog;
         globalScope.__resetCommandLog = resetCommandLog;
-        globalScope.__rejectNextWhisper = () => {
-            rejectNextWhisper = true;
+        globalScope.__rejectNextWhisper = (commandFragment?: string) => {
+            rejectNextWhisper = commandFragment || true;
         };
         globalScope.WebSocket = MockWebSocket as unknown as typeof WebSocket;
 
@@ -621,14 +623,14 @@ export async function ensureGameSocket(page: Page): Promise<void> {
     }
 }
 
-export async function rejectNextWhisper(page: Page): Promise<void> {
-    await page.evaluate(() => {
+export async function rejectNextWhisper(page: Page, commandFragment?: string): Promise<void> {
+    await page.evaluate((fragment) => {
         const globalScope: any = window;
         if (typeof globalScope.__rejectNextWhisper !== 'function') {
             throw new Error('Mock WebSocket not initialized');
         }
-        globalScope.__rejectNextWhisper();
-    });
+        globalScope.__rejectNextWhisper(fragment);
+    }, commandFragment);
 }
 
 export async function pushText(page: Page, text: string, options: { type?: string } = {}): Promise<void> {

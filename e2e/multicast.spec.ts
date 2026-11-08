@@ -28,7 +28,7 @@ import {
     sentWhisperCount,
     startPlayers,
 } from './audit-helpers';
-import {GMCP_PATHS, pushGmcp, pushText, rejectNextWhisper} from './support/mocks';
+import {GMCP_PATHS, pushGmcp, rejectNextWhisper} from './support/mocks';
 
 const SEND = `${POPUP} .arkszept-send`;
 const PICKER = `${POPUP} .arkszept-picker`;
@@ -172,6 +172,9 @@ test.describe.serial('arkszept e2e: multicast (trzej gracze)', () => {
         const szepnijCount = async () =>
             (await rawGameCommands(P.A.page)).filter((w) => /^szepnij/i.test(w)).length;
         const n0 = await szepnijCount();
+        // Odmowa jest zwiazana z komenda drugiej nogi i wraca bezposrednio
+        // z mocka send(), przed lokalnym rozliczeniem tej operacji.
+        await rejectNextWhisper(P.A.page, 'czeslawowi');
         await sendText(P.A.page, 'nocna zmiana posterunku');
         // Pompujemy do odczytu co najmniej pierwszej ramki, a następnie
         // czekamy na zakończenie lokalnego transportu obu nóg. Echo nie jest
@@ -181,8 +184,6 @@ test.describe.serial('arkszept e2e: multicast (trzej gracze)', () => {
             return szepnijCount();
         }, {timeout: 15000, message: 'pierwsza noga na drucie'}).toBeGreaterThan(n0);
         await expect.poll(szepnijCount, {timeout: 15000}).toBe(n0 + 2);
-        // gra odpowiada bledem w oknie nogi 2
-        await pushText(P.A.page, 'Szepnij komu co?');
         const msg = P.A.page.locator(`${POPUP} .arkszept-msg`, {hasText: 'nocna zmiana posterunku'}).first();
         await expect(msg.locator('.arkszept-mc-status'))
             .toContainText('✗ Czeslaw', {timeout: 15000});
