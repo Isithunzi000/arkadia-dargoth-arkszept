@@ -92,9 +92,10 @@ Wiersz kontaktu:
 - **Tarcza stanu** — 4 stany bez zmian (UI-v2 pkt. 3), klik → SAS.
 - **Menu ⋮** — wyłącznie akcje rozmowy: Zweryfikuj, Wyczyść rozmowę,
   Edytuj kontakt, Usuń kontakt, Usuń parowanie, Usuń parowanie lokalnie
-  (czerwone, na dole), Pomoc. Pierwsza z dwóch ostatnich akcji wysyła
-  UNPAIR i kasuje klucze dopiero po sukcesie transportu; druga kasuje je
-  wyłącznie lokalnie, bez komendy. Pozycje „Dodaj kontakt" i „Sparuj" znikają z menu (patrz
+  (czerwone, na dole), Pomoc. **Usuń parowanie** wysyła UNPAIR i kasuje
+  klucze dopiero po pomyślnej wysyłce; przy błędzie klucze zostają bez
+  zmian. **Usuń parowanie lokalnie** kasuje je wyłącznie lokalnie, bez
+  komendy. Pozycje „Dodaj kontakt" i „Sparuj" znikają z menu (patrz
   pkt. 3 i 5). W3b: bez aktywnego kontaktu menu było martwe — przycisk
   zamienia się wtedy w bezpośrednią Pomoc (ikona „?"), z kontaktem
   wraca ⋮.
@@ -115,13 +116,32 @@ Wiersz kontaktu:
 
 ## 6. Historia
 
-Bez zmian z v2 (dymki, meta-wiersz, ✓/zegar, TTL countdown, „nowe
-poniżej", zwijanie duplikatów). Dodatek multicast:
+Dymki, TTL countdown, „nowe poniżej" i zwijanie duplikatów zostają bez
+zmian. Meta-wiersz pokazuje lokalny wynik świadomej operacji, nie stan
+odbiorcy:
 
-- Dymek własny multicast ma zwijany wiersz statusu:
-  `✓ dostarczono: Ala, Bob   ⏳ Cel   [rozwiń]` — każdy odbiorca ma
-  własny tor pending → echo; klik rozwija listę per odbiorca;
-  niedostarczenie per odbiorca z powodem (offline / zła forma).
+- wszystkie linie przekazane = `wyslano`;
+- co najmniej jedna linia przekazana i co najmniej jedna nieprzekazana =
+  `wyslano-czesciowo`;
+- zero skutecznie przekazanych linii = `nie-wyslano`.
+
+Po błędzie wysyłka zatrzymuje się przed kolejną linią; nie ma
+automatycznego ponowienia, a szkic pozostaje dostępny do nowej,
+świadomej operacji. `pending` oznacza wyłącznie trwającą operację
+lokalną. Brak echa nie jest błędem i nie zmienia wyniku. Echo służy
+wyłącznie do technicznej korelacji notki. ACK i potwierdzenia odbioru nie
+występują; nie ma automatycznych odpowiedzi ani wysyłek w tle.
+
+Dymek multicast ma zwijany wynik per noga. Każda noga ma niezależny
+transport, wynik i TTL; błąd jednej nie wycofuje pozostałych. Mieszane
+wyniki nóg dają `wyslano-czesciowo`, wszystkie `wyslano` dają `wyslano`,
+a wszystkie `nie-wyslano` dają `nie-wyslano`.
+
+TTL nadawcy startuje po pełnym, pomyślnym wysłaniu, a TTL odbiorcy po poprawnym złożeniu i odszyfrowaniu.
+Częściowa wysyłka nie startuje TTL jako pełny sukces. Wygaśnięcie jest
+lokalne, bez synchronizacji TTL i bez komunikatu do rozmówcy. Odsłonięcie
+odbiorcy po odszyfrowaniu uruchamia jego lokalne odliczanie; nadawca
+widzi własną kopię do lokalnego wygaśnięcia.
 
 ## 7. Kompozer (przebudowa stopki)
 
@@ -146,7 +166,8 @@ poniżej", zwijanie duplikatów). Dodatek multicast:
   nagrywanie dodatkowo: czerwona kropka + czas przy textarei.
 - **Checkbox „Szyfruj szepty"** zostaje przy kompozerze (akcja rozmowy,
   per kontakt, RAM-only, domyślnie ON — semantyka bez zmian).
-- **Master toggle Telepatia** znika ze stopki → Ustawienia ⚙ (pkt. 9).
+- **Master toggle Telepatia** jest usunięty całkowicie; nośnik wybiera
+  się wyłącznie chipem w nagłówku (pkt. 4), nie w Ustawieniach.
 - **[Wyślij]** zostaje pełnoprawnym przyciskiem tekstowym po prawej
   (akcja główna — nie sama ikona).
 - Enter wysyła, Shift+Enter nowa linia — bez zmian.
@@ -244,12 +265,30 @@ Domyślnie bieżący kontakt. Klik rozwija picker:
 - Wszystkie kontrolki z aria-label; lista kontaktów jako listbox z
   rozmowami; fokus klawiatury widoczny; nawigacja strzałkami po liście.
 - Cele dotyku ≥ 32 px (mobile).
+- Operacja przechwytuje wersję szkicu, wersję podglądu, kontakt, postać
+  i generację. Nowsza operacja unieważnia starą; spóźniona kontynuacja
+  nie zmienia nowszego stanu. Błąd lub częściowa wysyłka zachowuje
+  szkic, a anulowanie podglądu nie nadpisuje nowszego.
+- Stabilne klucze kontrolek i kontekst widoku przywracają fokus, karetkę
+  i zaznaczenie po renderze. Błąd nie przejmuje fokusu. Dialog ma focus
+  trap, Escape zamyka najwyższą warstwę, a zamknięcie przywraca fokus do
+  kontrolki otwierającej.
+- IME (`isComposing`, keyCode 229 i krótki stan po `compositionend`)
+  blokuje akcje klawiatury, więc kompozycja nie wysyła wiadomości.
+  Ctrl+Enter wysyła zawsze, Shift+Enter wstawia nową linię, a zwykły
+  Enter zależy od preferencji „Enter wysyła".
+- Menu obsługuje strzałki oraz Home/End; lista kontaktów obsługuje
+  strzałki i Enter bez przechwytywania natywnych przycisków. Bindowanie
+  nie zapisuje klawiszy zarezerwowanych dla interfejsu lub systemu.
+- Przetwarzanie obrazu i dźwięku ustawia `aria-busy`, blokuje tylko
+  właściwe kontrolki i ogłasza postęp przez `aria-live`; komunikat nie
+  przykrywa podglądu ani nie pozostaje po zmianie operacji.
 
 ## 12. Zachowania zachowane z v2 (nie ruszać)
 
 Dirty guard formularzy, formularze dodaj/edytuj (3 formy
 imienia), notki na ekranie gry, „nowe poniżej", znacznik „(jawnie)",
-częściowa dostawa zegar → brakujące części, onboarding pustego stanu,
+timeout reassembly → brakujące części, onboarding pustego stanu,
 scroll do dołu przy otwarciu, persystencja kontaktów i parowań.
 
 ## 13. Mapowanie v2 → v3
@@ -258,7 +297,7 @@ scroll do dołu przy otwarciu, persystencja kontaktów i parowań.
 |---|---|
 | select kontaktu | znika → lista kontaktów (pkt. 3) |
 | gwiazdka `*` unread lead | znika → badge liczbowy (pkt. 3) |
-| ☑ Telepatia (stopka) | → Ustawienia ⚙ (pkt. 8) |
+| ☑ Telepatia (stopka) | usunięty; nośnik wyłącznie w chipie (pkt. 4) |
 | ☑ Szyfruj szepty (stopka) | zostaje przy kompozerze (pkt. 7) |
 | ⋮ „Dodaj kontakt" | → lista, stały przycisk (pkt. 3) |
 | ⋮ „Sparuj" (niesparowany z historią) | → baner amber (pkt. 5) |

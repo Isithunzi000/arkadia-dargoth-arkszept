@@ -550,6 +550,7 @@ Skróty poniżej: **Dowód** — miejsce i warunek; **Zmiana** — wymagany zakr
 - **Regresja:** test dokumentacji porównuje nazwy i obecność rzeczywistych kontrolek z kodem; wyszukiwanie zakazanych opisów delivered/read/timeout=niedostarczono.
 - **Zakończenie:** README, `UI-v3`, `ARKSZEPT-v1` i `WIRE-v2` przechodzą test zgodności; instrukcja odpowiada końcowemu UI, nie tylko bazie audytu.
 - **Zależności:** G po C/D i 7.3. K2.
+- **Wykonano 2026-11-08:** README wskazuje rzeczywisty chip nośnika, parowanie w banerze/pigułce oraz oba warianty usuwania parowania. README, UI, WIRE i ARKSZEPT opisują lokalne wyniki `wyslano`, `wyslano-czesciowo` i `nie-wyslano`, zatrzymanie multipart po błędzie, zachowanie szkicu, niezależne nogi multicastu, lokalne TTL bez synchronizacji, techniczną rolę echa oraz brak ACK, statusów odbiorcy i automatycznych wysyłek. Normy zawierają także epokę i nośnik w kluczu reassembly, jedną własną oczekującą ofertę, limit uint32 z dokładnym komunikatem, reset liczników przy świadomym rekey oraz reguły IME, fokusu, wersji szkiców/podglądów i przetwarzania. PORT i PARITY przechodzą zakaz przenoszenia starych statusów. Finalny harness na niezmienionej bazie: 10 testów, 38 awarii; po korekcie 10/10 nowych i 32/32 wszystkich strażników dokumentacji. Pełne kontrole: 806/806 Node 24 w 36 zestawach, 363 testy Python OK (2 pominięte), TypeScript 7.0.2 `tsc --noEmit` bez błędów. Zakres nie zmienia źródeł paczki, więc ZIP pozostaje bez zmian.
 
 ## 6. Wymagane korekty dokumentacji normatywnej
 
@@ -666,8 +667,8 @@ Plan jest zakończony dopiero, gdy jednocześnie:
 | Wysyłka i storage | 4.1, 4.2, 4.3, 4.4, 4.5, 4.6, 4.7, 4.8, 4.9, 4.10 | 10 | zaplanowano |
 | VoS i IoS | 5.1, 5.2, 5.3, 5.4, 5.5, 5.6, 5.7, 5.8, 5.9, 5.10, 5.11, 5.12, 5.13, 5.14, 5.15, 5.16, 5.17, 5.18 | 18 | zaplanowano |
 | Klawiatura i dostępność | 6.1, 6.2, 6.3, 6.4, 6.5, 6.6, 6.7, 6.8 | 8 | zaplanowano |
-| Lifecycle i dokumentacja | 7.1, 7.2, 7.3, 7.4 | 4 | 7.1–7.3 wykonano; 7.4 zaplanowano |
-| **Razem** | **wszystkie ustalenia audytu** | **53** | **100% zakresu ma plan** |
+| Lifecycle i dokumentacja | 7.1, 7.2, 7.3, 7.4 | 4 | 7.1–7.4 wykonano |
+| **Razem** | **wszystkie ustalenia audytu** | **53** | **53/53 wykonane; przed końcową macierzą** |
 
 ## 11. Decyzje przyjęte 2026-11-06
 

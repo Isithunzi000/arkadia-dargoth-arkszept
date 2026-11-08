@@ -38,8 +38,8 @@ Zmiany v1.2 (2026-09-19): trzy formy imienia kontaktu
 gating brakujących form, dirty guard formularzy inline, nośnik
 telepatii — pkt. 19. Zmiany v1.3 (2026-09-19): komenda telepatii
 zweryfikowana na żywej grze — `pomysl do` (nie `w myslach do`);
-znalezione echo telepatii `Myslisz do X: ...` (dostarczenie sledzone
-jak szept, fallback „wysłano" wygaszony); błędy telepatii „Wydaje
+znalezione echo telepatii `Myslisz do X: ...` (korelacja techniczna;
+aktualny kontrakt lokalnego wyniku opisuje pkt. 3.1); błędy telepatii „Wydaje
 sie, ze nikt cie nie uslyszal." i „Pomysl sobie [co] ?" w oknie 3 s;
 linia wygasniecia euforii jako status info — pkt. 19. Zmiany v1.4
 (2026-09-20): reguły nośnika telepatia — przekaz telepatyczny ma
@@ -149,6 +149,41 @@ wysyła — jest regulaminowo neutralne.
   rest-noncombat), a nietrafione cele odrzuca ścieżka błędów gry
   (szept nie dochodzi).
 
+### 3.1. Lokalny wynik świadomej wysyłki
+
+Sukces oznacza świadomie przekazaną operację, dla której serwer nie
+zwrócił rozpoznanego błędu. Nie oznacza odbioru, odczytania ani
+obecności rozmówcy. ACK i potwierdzenia odbioru nie występują. Brak
+echa nie jest błędem i nie zmienia wyniku; echo służy wyłącznie do
+technicznej korelacji notki. Nie ma automatycznych odpowiedzi, ponowień
+ani zdarzeń transportowych w tle. Błędna ramka przychodząca kończy się
+lokalną notą, nigdy odpowiedzią na drut.
+
+Multipart ma trzy wyniki:
+
+- wszystkie linie przekazane = `wyslano`;
+- co najmniej jedna linia przekazana i co najmniej jedna nieprzekazana =
+  `wyslano-czesciowo`;
+- zero skutecznie przekazanych linii = `nie-wyslano`.
+
+Każda wykonana linia ma jedną próbę. Po błędzie wysyłka zatrzymuje się
+przed kolejną linią, bez automatycznego ponowienia; szkic pozostaje
+dostępny do świadomej, nowej operacji. Rollback dotyczy wyłącznie
+rzeczywistego lokalnego niepowodzenia i nie cofa przekazanych linii.
+
+Każda noga multicastu ma niezależny transport, szyfrowanie, wynik i TTL;
+błąd jednej nie wycofuje pozostałych. Mieszane wyniki nóg dają
+`wyslano-czesciowo`. Brak echa lub odpowiedzi odbiorcy nie zmienia
+wyniku jego nogi.
+
+TTL nadawcy startuje po pełnym, pomyślnym wysłaniu, a TTL odbiorcy po poprawnym złożeniu i odszyfrowaniu.
+Częściowa wysyłka nie startuje TTL jako pełny sukces. Wygaśnięcie jest
+lokalne, bez synchronizacji TTL i bez zgłaszania wygaśnięcia. Operacje
+WIPE_HISTORY, DELETE, REACTION i UNPAIR nie mają ACK. Zdalny skutek jest
+best-effort po odszyfrowaniu przez zgodnego odbiorcę; klient
+zmodyfikowany może go zignorować. Lokalne usunięcie parowania nie
+wysyła UNPAIR, a błąd zdalnego UNPAIR przed pełną wysyłką zachowuje klucze.
+
 ## 4. Opancerzenie
 
 - base32, alfabet RFC 4648: `ABCDEFGHIJKLMNOPQRSTUVWXYZ234567`, bez
@@ -178,10 +213,13 @@ wysyła — jest regulaminowo neutralne.
   (deterministycznie). Dla ramek spoza sesji (PAIR_*, RESET_NOTIFY):
   `msgId = "AAA"`.
 - Reassembly: maszyna stanu (pierwszy fragment ustawia partCount,
-  duplikaty ignorowane, timeout kasuje bufor, klucz bufora =
-  nadawca+msgId) plus twardy cap 32 otwartych buforów na kontakt.
-  **Uwaga VoS (od v1.8): reassembly składa także VOICE — głosówka
-  wieloliniowa per tier (pkt. 16.1/16.3, partCount 1–6).**
+  duplikaty ignorowane, timeout kasuje bufor) plus twardy cap 32
+  otwartych buforów na kontakt. Klucz bufora = nadawca + właściciel postaci + epoka parowania + nośnik + msgId.
+  Zawinięcie msgId i ponowne użycie counterów po rekey/reset mogą
+  spowodować kolizję między epokami, dlatego epoka rozdziela bufory, a
+  jej zmiana unieważnia stare fragmenty. **Uwaga VoS (od v1.8):
+  reassembly składa także VOICE — głosówka wieloliniowa per tier
+  (pkt. 16.1/16.3, partCount 1–6).**
 
 ## 5. Ramki
 
@@ -225,13 +263,16 @@ Ramki wewnętrzne (plaintext wewnątrz MSG, pierwszy bajt):
 Uwagi projektowe:
 
 - WIPE_HISTORY i UNPAIR są wewnątrz MSG — uwierzytelnione kluczem
-  sesji. Zero-ACK: status „dostarczone do serwera" bierze się z echa
-  serwera (EchoTracker), nie z odpowiedzi rozmówcy.
-- UNPAIR nie rusza historii. Kolejność nadawcy UNPAIR: szyfruje →
-  wysyła → potem kasuje lokalne klucze (z oknem grace, pkt. 6.6).
+  sesji. Brak ACK i statusu odbiorcy; wynik jest lokalny zgodnie z
+  pkt. 3.1, a echo służy wyłącznie technicznej korelacji.
+- **Usuń parowanie** wysyła UNPAIR i nie rusza historii. Kolejność
+  nadawcy: szyfruje i zapisuje → świadomie wysyła → dopiero po pomyślnej
+  wysyłce kasuje lokalne klucze (z oknem grace, pkt. 6.6). Błąd pozostawia
+  klucze bez zmian. Osobne **Usuń parowanie lokalnie** kasuje klucze bez
+  UNPAIR i bez wysyłania komendy.
 - PAIR_REJECT (fala B6, 2026-10-07) — jawne odrzucenie oferty
-  parowania: kasuje NADAWCY jego najnowszą oczekującą ofertę (stan O
-  wraca do N przy pustym buforze); oferta przychodząca odrzucającego
+  parowania: kasuje NADAWCY jego jedyną własną oczekującą ofertę
+  (stan O wraca do N); oferta przychodząca odrzucającego
   (skrzyżowana) zostaje nietknięta — strona HI może dalej akceptować.
   Bez wiszącej oferty → ignorowane (guard anty-spam), nigdy odpowiedź
   na drut. Stary klient bez parsera 0x05 upuszcza ramkę cicho przez
@@ -301,7 +342,13 @@ Licznik jest jawnie w ramce — utrata wiadomości nie rozjeżdża stron.
   per klucz (także w oknie grace); po akceptacji zapisuje.
 - Licznik nigdy się nie cofa i nie resetuje, póki żyją klucze.
   Nowe parowanie = nowe klucze = liczniki od zera.
-- Limit: implementacja odmawia wysyłki przy przepełnieniu 2^63.
+- Nadawca może użyć counterów `0..0xffffffff`. Przy
+  `nextSend = 0x100000000` kolejny seal jest blokowany przed
+  szyfrowaniem, persist i transportem z dokładnym komunikatem: „Nie wysłano. Osiągnięto limit numerów wiadomości dla tego parowania. Sparuj ponownie, aby kontynuować."
+  Świadomy rekey przez ponowne parowanie ustawia `nextSend = 0` i
+  `lastRecv = -1`; nie ma automatycznego rekey ani zawijania countera.
+- DELETE/REACTION zachowują counter uint32 (4B BE), który pokrywa cały
+  dozwolony zakres bez zmiany formatu drutu.
 
 ### 6.5. Inwariant zmiany kluczy (reguła twarda)
 
@@ -340,12 +387,13 @@ włączyć głos").
 
 Brak trzeciej ramki, brak ACK. Reguły oczekujących ofert (twarde):
 
-- Oferty nie da się anulować. Żyje, dopóki nie zostanie zaakceptowana
-  albo stan kontaktu nie umrze (UNPAIR/RESET_NOTIFY).
-- Ponowny klik „Sparuj" = nowa oferta (nowy keypair); peer widzi
-  zawsze najświeższą (TCP porządkuje). Oferujący trzyma privy
-  oczekujących ofert w buforze (≤8, persistowanym).
-- PAIR_ACCEPT z nieznanym echem → ignoruj.
+- Na kontakt istnieje najwyżej jedna własna oczekująca oferta; jej priv
+  jest persistowany. Ponowny „Sparuj" przy oczekującej ofercie jest
+  odrzucany przed keygen, persist i transportem. Nowa oferta wymaga
+  świadomego, lokalnego anulowania poprzedniej; anulowanie nie wysyła
+  komendy. Awaria persist przywraca stan sprzed operacji.
+- PAIR_ACCEPT z nieznanym echem → ignoruj. Spóźniona akceptacja
+  anulowanej oferty nie odtwarza jej privu ani sesji.
 - Skrzyżowane oferty rozstrzyga pierwszeństwo strony LO: przy wiszącej
   własnej ofercie przychodzącą (skrzyżowaną) ofertę wolno zaakceptować
   wyłącznie stronie HI; strona LO czeka na akceptację własnej oferty.
@@ -428,17 +476,18 @@ Brak kluczy instalacji — w spoczynku leży wyłącznie materiał aktywnych
 sesji i oczekujących ofert. Per kontakt: pub rozmówcy, ctx, klucze
 kierunkowe (albo shared + wyprowadzanie na starcie), send_counter,
 recv_counter, stan, flaga zweryfikowania, **caps rozmówcy (1B)**,
-oczekujące oferty (pub, priv, ≤8). Per instalacja: stan puli entropii.
+najwyżej jedna własna oczekująca oferta (pub, priv). Per instalacja:
+stan puli entropii.
 
 Klucze storage (Dargoth, localStorage — prefiks `arkszept.`):
 
 - `arkszept.contacts` — lista kontaktów; rekord (v1.2):
-  `{name, genitive, dative, bearer}` — mianownik (identyfikator,
+  `{name, genitive, dative}` — mianownik (identyfikator,
   klucz snapshotu maszyny), dopełniacz (telepatia + indeks odwrotny
-  odbioru), celownik (komenda `szepnij`), nośnik (`szept`|
-  `telepatia`). Osobno per kontakt stan maszyny: pub rozmówcy, ctx,
+  odbioru) i celownik (komenda `szepnij`). Nośnik jest sesyjny i nie
+  trafia do storage. Osobno per kontakt stan maszyny: pub rozmówcy, ctx,
   klucze kierunkowe, liczniki, stan, flaga zweryfikowania, caps (1 B),
-  oczekujące oferty. Bez wersji w nazwie (kontakty przetrwają bump
+  najwyżej jedna własna oczekująca oferta. Bez wersji w nazwie (kontakty przetrwają bump
   protokołu); wersjonowanie ewentualnie polem rekordu.
 - `arkszept.enter_sends` — preferencja „Enter wysyła" (UI,
   niezależna od wersji protokołu).
@@ -471,7 +520,7 @@ sparowany. Flaga `zweryfikowany` niezależna.
 |---|---|---|---|
 | PAIR_OFFER | pokaż ofertę; klik „Akceptuj" → PA(echo, caps) → P | skrzyżowana: akceptować może tylko strona HI (klik → PA z pubem własnej oferty → P); strona LO czeka | prośba o re-parowanie; klik „Akceptuj" → nowa sesja (liczniki 0, flaga kasowana, caps przepisywane, stary odbiorczy w grace); ignorowanie = stara sesja działa |
 | PAIR_ACCEPT | zignoruj (echo nieznane) | echo pasuje → licz klucze z właściwego privu → P; echo nieznane → zignoruj | jeśli re-parowanie w toku → wymień klucze, stare odbiorcze w grace; inaczej zignoruj |
-| PAIR_REJECT | zignoruj (guard anty-spam) | kasuj najnowszą oczekującą ofertę; bufor pusty → N | bufor pusty → zignoruj; inaczej kasuj najnowszą oczekującą ofertę (re-pair), sesja nietknięta |
+| PAIR_REJECT | zignoruj (guard anty-spam) | kasuj jedyną własną oczekującą ofertę → N | brak własnej oferty → zignoruj; inaczej kasuj jedyną własną oczekującą ofertę (re-pair), sesja nietknięta |
 | MSG | brak kluczy → UI „rozmówca ma nieaktualne klucze" + „Napraw szyfrowanie" | jak w N | deszyfruj (bieżący, potem grace); zły tag po obu próbach → UI desync + „Napraw szyfrowanie" |
 | RESET_NOTIFY | no-op | no-op (oferta wygasa) | skasuj sesję (odbiorcza w grace) → N + nota w UI |
 
@@ -488,10 +537,10 @@ Skrzyżowania „obaj naraz" — wszystkie zbieżne (jak w WIRE-v2):
 6. MSG⊗UNPAIR — grace zamyka; po oknie — ścieżka desync, zbieżna w N.
 7. MSG⊗rotacja — grace + inwariant 6.5.
 8. RESET_NOTIFY⊗RESET_NOTIFY — dwa no-opy → N.
-8a. PO⊗PAIR_REJECT — odrzucenie kasuje ofertę nadawcy (O → N przy
-    pustym buforze); oferta skrzyżowana odrzucającego zostaje do
-    akceptacji u strony HI. PR⊗PR — oba pending kasowane → oba w N;
-    guard-ignor tylko przy już pustym buforze.
+8a. PO⊗PAIR_REJECT — odrzucenie kasuje jedyną ofertę nadawcy (O → N);
+    oferta skrzyżowana odrzucającego zostaje do akceptacji u strony HI.
+    PR⊗PR — oba pending (dwie pojedyncze oferty) kasowane → oba w N;
+    guard-ignor tylko przy braku własnej oferty.
 9. RESET_NOTIFY⊗PAIR_OFFER — N + ewentualnie świeża oferta.
 10. Utrata fragmentów (ToS) — legalna dziura w liczniku; reguła
     `> ostatnio zaakceptowany` odrzuca replay i duplikaty.
@@ -680,7 +729,9 @@ podstawowy po porównaniu wizualnym z WebP — 2026-09-19.)
    zobaczy odbiorca), caption, liczba linii. [Wyślij] / [Anuluj].
 4. **Wyłącznie jeden odbiorca** (15.1); cooldown I2 (120 s, globalny)
    sprawdzany przed odblokowaniem „Wyślij".
-5. Zero auto-retry; status per fragment przez EchoTracker.
+5. Zero auto-retry; wynik całej operacji i zatrzymanie po błędzie linii
+   są zgodne z pkt. 3.1. Echo nie ustala wyniku, a podgląd pozostaje
+   dostępny do nowej, świadomej próby.
 
 ### 15.6. Odbiór — pipeline (normatywny)
 
@@ -947,12 +998,13 @@ wyjątek per odbiorca: kontakt z caps bit5 = 0 (nie dekoduje diet) →
    samego nagrania (drabinka bez szczebla Opus). Nadawca enkoduje co
    najwyżej dwa warianty jednej głosówki i grupuje odbiorców wg
    wariantu; każdy rekord VOICE szyfrowany osobno per kontakt
-   (osobne klucze kierunkowe). Wysyłka sekwencyjna per odbiorca;
-   tempo domyślnie „na życzenie echa" jak w ToS (EchoTracker).
+   (osobne klucze kierunkowe). Nogi są wysyłane sekwencyjnie po
+   zakończeniu lokalnego transportu poprzedniej, nie na życzenie echa.
    Podgląd (pkt 4) pokazuje i daje odsłuch obu wariantów, gdy
    multicast rozszczepia kodeki.
-7. Zero auto-retry: nieudana wysyłka = status „failed" przy wpisie,
-   użytkownik decyduje o ponowieniu.
+7. Zero auto-retry: wynik nogi i całości jest zgodny z pkt. 3.1;
+   użytkownik decyduje o nowej, świadomej operacji. Brak echa nie jest
+   błędem, a błąd jednej nogi nie wycofuje pozostałych.
 
 ### 16.7. Odbiór — pipeline (normatywny)
 
@@ -1080,8 +1132,8 @@ L1–L11 + D1–D4 — bez zmian, dotyczą obu modułów:
 | L4 | Jawny szept (bez markera) → linia nietknięta; kontakt z checkbox-OFF → lustro do popupu |
 | L5 | Deszyfracja niedoszła → fail-open: oryginalne linie wracają na ekran (reprint) |
 | L6 | Timeout reassembly: ToS → zachowane części pokazywane; IoS → zero podglądu części, jeden wpis w historii: „Rozmówca wysyłał Ci obraz, ale nie dotarł w całości. Poproś o ponowne wysłanie."; VoS (od v1.8 składa — V1) → analogiczny wpis: „Rozmówca wysyłał Ci głosówkę, ale nie dotarła w całości. Poproś o ponowne wysłanie." |
-| L7 | Echo własne: dopasowanie po msgId → „delivered" + notka raz na wiadomość, linia znika |
-| L8 | Echo kontrolki → cichy „delivered", linia znika, zero notki |
+| L7 | Echo własne: dopasowanie po msgId i kontakcie → techniczna korelacja notki raz na wiadomość, linia znika; echo nie zmienia lokalnego wyniku |
+| L8 | Echo kontrolki → techniczna korelacja, linia znika, zero notki i zero zmiany wyniku |
 | L9 | Obce echo z markerem → zostaje widoczne, kolorowane całe |
 | L10 | Checkbox „Szyfruj szepty" per kontakt dotyczy tylko ToS; VoS i IoS zawsze szyfrowane — przy checkbox-OFF klik w kontrolkę VoS/IoS otwiera prompt włączenia (decyzja 27) |
 | L11 | Wpis „Historia wyczyszczona na żądanie rozmówcy (timestamp)" jako linia info |
@@ -1457,7 +1509,7 @@ Reguły (twarde):
 - **Edycja kontaktu** (menu ⋮ → Edytuj kontakt): edytowalne
   dopełniacz + celownik (MG może zmienić odmianę imienia — edycja
   zamiast usuń+dodaj, bo to drugie zabija parowanie). Mianownik jest
-  read-only: maszyna v2 jest snapshotowana pod imię, zmiana imienia =
+  nieedytowalny: maszyna v2 jest snapshotowana pod imię, zmiana imienia =
   nowy kontakt.
 - **Dirty guard**: opuszczenie brudnego formularza (przełączenie
   kontaktu, menu ⋮, Escape, zamknięcie okna) wyświetla pasek
@@ -1483,28 +1535,31 @@ Nośnik telepatii:
 - **Echo telepatii (v1.3)**: `Myslisz do <Dopełniacz>: <tresc>.` —
   gra kapitalizuje formę i dokleja kropkę, więc dopasowanie
   wyłącznie po markerze ramki na początku payloadu (jak szept).
-  Wpis telepatii jest sledzony identycznie jak szept: pending →
-  delivered po echu (notka „Telepatia do X: tajemnicza wiadomość"),
-  timeout 5 s → „niedostarczono". Fallback „wysłano" z v1.2
-  wygaszony.
-- Błędy komend dopasowywane kontekstowo (okno 3 s po własnej
-  wysyłce, linia znika z ekranu, wpis od razu „niedostarczono";
-  poza oknem zero reakcji): `Szepnij komu co?` / `Slucham?` →
-  komunikat generyczny; `Wydaje sie, ze nikt cie nie uslyszal.` →
-  „rozmówca niedostępny (offline?)"; `Pomysl sobie [co] ?` →
-  „telepatia nieaktywna (euforia wygasła?)" (gra odpowiada tak samo
-  przy braku euforii i złej składni — v1.3, logi z gry).
+  Echo służy wyłącznie technicznej korelacji notki „Telepatia do X:
+  tajemnicza wiadomość" i usunięciu dopasowanej linii. Brak echa nie
+  jest błędem i nie zmienia wyniku; nie ma oczekiwania na odbiorcę.
+- Błędy komend rozpoznane przez serwer dopasowywane kontekstowo
+  (okno 3 s po własnej wysyłce; poza oknem zero reakcji): bieżąca
+  operacja kończy się lokalnym niepowodzeniem zgodnie z §3.1, linia
+  znika z ekranu, kolejne linie nie są wysyłane, a szkic pozostaje
+  dostępny. `Szepnij komu co?` / `Slucham?` → komunikat generyczny;
+  `Wydaje sie, ze nikt cie nie uslyszal.` → „serwer odrzucił przekaz";
+  `Pomysl sobie [co] ?` → „telepatia nieaktywna (euforia wygasła?)"
+  (gra odpowiada tak samo przy braku euforii i złej składni — v1.3,
+  logi z gry). Rozpoznany błąd serwera jest lokalnym niepowodzeniem
+  operacji, a nie pomiarem dostępności odbiorcy.
 - **Wygasniecie euforii** (v1.3): `Euforia mija, a twoj umysl znowu
   zamyka sie w sobie.` — linia asynchroniczna, NIE jest odpowiedzią
-  na wysyłkę: zostaje na ekranie, pendingi nietknięte, tylko status
-  informacyjny „Telepatia wygasła...".
+  na wysyłkę: zostaje na ekranie, nie zmienia wyników trwających ani
+  zakończonych operacji, pokazuje tylko status informacyjny
+  „Telepatia wygasła...".
 
 Limity przekazu telepatii (v1.4, twarde):
 
 - **Przekaz telepatyczny ma limit linii jak przekaz szeptu** (fakt
   z gry: w jednym przekazie mieszczą się ok. 3 linie; zasób
-  odnawia się sam — plugin nie modeluje many ani czasu, wysyłka
-  jest binarna: poszło (echo) albo błąd (niedostarczono)).
+  odnawia się sam — plugin nie modeluje many ani czasu, a wynik
+  operacji jest lokalny i zgodny z §3.1; echo nie zmienia wyniku).
 - **ToS po telepatii: twardo ≤ 2 linie na wiadomość** (bufor
   bezpieczeństwa pod limit gry). Nadawca liczy ramki PRZED
   wysyłką; przekroczenie = odrzut bez wysyłania czegokolwiek,

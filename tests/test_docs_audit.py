@@ -222,5 +222,149 @@ class TestCodec700CDocumentation(unittest.TestCase):
         )
 
 
+class TestConsciousTransportDocumentation(unittest.TestCase):
+    """Aktualne UI i lokalny wynik wysylki; zadnych statusow odbiorcy."""
+
+    @staticmethod
+    def prose(text):
+        return re.sub(r"\s+", " ", text)
+
+    def assertProseRegex(self, text, pattern):
+        self.assertIsNotNone(
+            re.search(pattern, self.prose(text), re.I),
+            f"brak wymaganej reguły: {pattern}",
+        )
+
+    current_docs = (
+        "README.md",
+        "docs/UI-v3.md",
+        "docs/WIRE-v2.md",
+        "docs/ARKSZEPT-v1.md",
+    )
+
+    def test_no_delivery_read_or_echo_timeout_status(self):
+        forbidden = (
+            re.compile(r"\bdelivered\b", re.I),
+            re.compile(r"\bread\b", re.I),
+            re.compile(r"dostarczono|niedostarczono|dostarczone do serwera", re.I),
+            re.compile(r"pending\s*(?:→|->)\s*echo", re.I),
+            re.compile(r"timeout[^\n]{0,100}niedostarcz", re.I),
+        )
+        for rel in self.current_docs + ("docs/PORT.md", "docs/PARITY-v1.json"):
+            text = read(rel)
+            for pattern in forbidden:
+                with self.subTest(rel=rel, pattern=pattern.pattern):
+                    self.assertIsNone(pattern.search(text))
+
+    def test_readme_names_controls_present_in_code(self):
+        code = read("index.ts")
+        self.assertIn('ui.bearerChip.textContent = (eff === "telepatia" ? "Telepatia" : "Szept") + " ▾"', code)
+        self.assertIn('arkszept-banner-cta", "Sparuj"', code)
+        self.assertIn('arkszept-empty-cta", "Sparuj"', code)
+        self.assertIn('menuItem("Usuń parowanie lokalnie"', code)
+        text = read("README.md")
+        self.assertIn("Szept ▾", text)
+        self.assertIn("Telepatia ▾", text)
+        self.assertRegex(text, r"Sparuj\*\* w (?:banerze|pigułce)")
+        self.assertIn("Usuń parowanie lokalnie", text)
+        for stale in (
+            "checkbox **Telepatia**",
+            "menu ⋮ → **Nośnik: telepatia**",
+            "Menu ⋮ → **Sparuj**",
+        ):
+            self.assertNotIn(stale, text)
+
+    def test_local_results_and_echo_contract_everywhere(self):
+        for rel in self.current_docs:
+            text = read(rel)
+            for status in ("wyslano", "wyslano-czesciowo", "nie-wyslano"):
+                with self.subTest(rel=rel, status=status):
+                    self.assertIn(status, text)
+            self.assertProseRegex(text, r"brak echa.{0,140}(?:nie jest błędem|nie zmienia wyniku)")
+            self.assertProseRegex(text, r"(?:ACK|potwierdzenia).{0,100}(?:brak|nie)")
+
+    def test_multipart_stops_and_preserves_draft(self):
+        for rel in self.current_docs:
+            text = read(rel)
+            with self.subTest(rel=rel):
+                self.assertProseRegex(text, r"wszystkie linie.{0,100}wyslano")
+                self.assertProseRegex(text, r"co najmniej jedna.{0,160}wyslano-czesciowo")
+                self.assertProseRegex(text, r"zero skutecznie przekazanych.{0,100}nie-wyslano")
+                self.assertProseRegex(text, r"po błędzie.{0,160}(?:zatrzym|nie wysyła)")
+                self.assertProseRegex(text, r"szkic.{0,120}(?:zachowan|pozostaje)")
+
+    def test_multicast_has_independent_leg_results(self):
+        for rel in self.current_docs:
+            text = read(rel)
+            with self.subTest(rel=rel):
+                self.assertProseRegex(text, r"(?:każda noga|wynik per noga|per noga multicastu)")
+                self.assertProseRegex(text, r"noga.{0,180}niezależ")
+                self.assertProseRegex(text, r"mieszane wyniki.{0,100}wyslano-czesciowo")
+
+    def test_ttl_starts_locally_without_synchronization(self):
+        sentence = (
+            "TTL nadawcy startuje po pełnym, pomyślnym wysłaniu, "
+            "a TTL odbiorcy po poprawnym złożeniu i odszyfrowaniu."
+        )
+        for rel in self.current_docs:
+            text = read(rel)
+            with self.subTest(rel=rel):
+                self.assertIn(sentence, self.prose(text))
+                self.assertProseRegex(text, r"bez synchronizacji TTL")
+                self.assertProseRegex(text, r"(?:częściowa wysyłka|wyslano-czesciowo).{0,160}(?:nie startuje|nie rozpoczyna).{0,80}TTL")
+
+    def test_one_offer_and_uint32_exhaustion(self):
+        exact_error = (
+            "Nie wysłano. Osiągnięto limit numerów wiadomości dla tego parowania. "
+            "Sparuj ponownie, aby kontynuować."
+        )
+        for rel in ("docs/WIRE-v2.md", "docs/ARKSZEPT-v1.md"):
+            text = read(rel)
+            with self.subTest(rel=rel):
+                self.assertIn("najwyżej jedna własna oczekująca oferta", text)
+                self.assertNotIn("≤8", text)
+                self.assertNotIn("2^63", text)
+                self.assertIn("0..0xffffffff", text)
+                self.assertIn("nextSend = 0x100000000", text)
+                self.assertIn(exact_error, text)
+                self.assertProseRegex(text, r"DELETE/REACTION.{0,100}uint32")
+                self.assertProseRegex(text, r"rekey.{0,100}nextSend = 0.{0,60}lastRecv = -1")
+
+    def test_reassembly_key_contains_character_epoch_and_bearer(self):
+        code = read("wire.js")
+        self.assertIn("context.owner", code)
+        self.assertIn("context.epoch", code)
+        self.assertIn("context.bearer", code)
+        for rel in ("docs/WIRE-v2.md", "docs/ARKSZEPT-v1.md"):
+            text = read(rel)
+            with self.subTest(rel=rel):
+                self.assertIn("nadawca + właściciel postaci + epoka parowania + nośnik + msgId", text)
+                self.assertProseRegex(text, r"kolizj.{0,160}(?:rekey|epok)")
+
+    def test_remote_unpair_differs_from_local_removal(self):
+        for rel in ("README.md", "docs/UI-v3.md", "docs/ARKSZEPT-v1.md"):
+            text = read(rel)
+            with self.subTest(rel=rel):
+                self.assertIn("Usuń parowanie lokalnie", text)
+                self.assertProseRegex(text, r"Usuń parowanie.{0,200}UNPAIR")
+                self.assertProseRegex(text, r"(?:błąd|błędzie|niepowodzenie).{0,180}(?:klucze|parowanie).{0,100}(?:zostają|pozostaje|bez zmian)")
+
+    def test_ui_covers_operation_lifecycle_and_accessibility(self):
+        text = read("docs/UI-v3.md")
+        for needle in (
+            "wersję szkicu",
+            "wersję podglądu",
+            "IME",
+            "Ctrl+Enter",
+            "Shift+Enter",
+            "aria-busy",
+            "fokus",
+            "strzałki",
+            "Home/End",
+        ):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, text)
+
+
 if __name__ == "__main__":
     unittest.main()

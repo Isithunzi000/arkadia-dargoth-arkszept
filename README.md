@@ -16,14 +16,26 @@ Klucze sesji ustalane są automatycznie przy parowaniu (X25519) — bez haseł d
 - Okno: alias `/arkszept`, wpis „ArkSzept" w menu klienta albo klawisz **ArkSzept** w dolnym pasku klawiszy.
 - Dodaj kontakt: imię, dopełniacz (forma „kogo", np. `bartka`) i celownik (forma „komu", np. `bartkowi`) — gra jest czuła na przypadek komendy, wtyczka nigdy nie zgaduje odmiany.
 - Formy można później poprawić: menu ⋮ → **Edytuj kontakt** (np. po zmianie odmiany imienia przez MG) — bez utraty parowania.
-- Opcjonalny nośnik: checkbox **Telepatia** w stopce + menu ⋮ → **Nośnik: telepatia** wysyła `pomysl do` zamiast `szepnij` (gra potwierdza echem „Myslisz do X: ..." — dostarczenie śledzone jak przy szepcie; odbiór telepatii działa zawsze). Telepatia: tekst max 2 linie na wiadomość (dłuższy = komunikat i odrzut przed wysyłką), tylko 1:1; parowanie zawsze szeptem (osoba na lokacji).
-- Menu ⋮ → **Sparuj** — rozmówca zobaczy baner oferty i kliknie **Akceptuj**.
+- Chip **Szept ▾** lub **Telepatia ▾** w nagłówku zmienia nośnik wychodzący dla kontaktu. Telepatia wysyła `pomysl do` zamiast `szepnij`, obsługuje tekst do 2 linii i wyłącznie 1:1; odbiór działa niezależnie od wybranego nośnika, a parowanie zawsze odbywa się szeptem.
+- Przycisk **Sparuj** w banerze lub pigułce rozpoczyna świadome parowanie — rozmówca zobaczy ofertę i kliknie **Akceptuj**. Na kontakt istnieje najwyżej jedna własna oczekująca oferta.
 - Porównajcie kod bezpieczeństwa (4×4 cyfry) bezpiecznym kanałem poza grą i kliknijcie **Zweryfikuj** — to potwierdza, że nikt nie podmienił kluczy.
 - Piszcie — serwer gry widzi wyłącznie zaszyfrowane ramki.
 - **Wyczyść rozmowę** czyści historię u Ciebie i u rozmówcy.
-- **Usuń parowanie** rozłącza szyfrowanie; można sparować się ponownie w każdej chwili.
+- **Usuń parowanie** wysyła UNPAIR i dopiero po pomyślnej wysyłce kasuje klucze; przy błędzie klucze zostają bez zmian. **Usuń parowanie lokalnie** kasuje klucze wyłącznie u Ciebie i nie wysyła żadnej komendy. Ponowne parowanie jest zawsze świadome.
 - Checkbox „Szyfruj szepty" przy kontakcie wyłącza szyfrowanie wychodzących (domyślnie włączony; ustawienie chwilowe, po restarcie klienta wraca włączone).
 - Sparowanie przeżywa restart klienta — stan jest trzymany lokalnie.
+
+## Lokalny wynik świadomej wysyłki
+
+Każda komenda wymaga świadomej akcji. ACK i potwierdzenia odbioru nie występują; nie ma automatycznych odpowiedzi, ponowień ani wysyłek w tle. Wynik opisuje wyłącznie lokalne przekazanie operacji, nie obecność ani odczyt przez rozmówcę:
+
+- wszystkie linie przekazane = `wyslano`;
+- co najmniej jedna linia przekazana i co najmniej jedna nieprzekazana = `wyslano-czesciowo`;
+- zero skutecznie przekazanych linii = `nie-wyslano`.
+
+Po błędzie wysyłka zatrzymuje się przed kolejną linią, bez automatycznego ponowienia; szkic pozostaje dostępny do nowej, świadomej operacji. Brak echa nie jest błędem i nie zmienia wyniku — echo służy tylko do technicznej korelacji notki.
+
+Każda noga multicastu ma niezależny wynik i osobny TTL; niezależne wyniki nie są wycofywane przez błąd innej nogi. Mieszane wyniki nóg dają `wyslano-czesciowo`. Częściowa wysyłka nie startuje TTL jako pełny sukces. TTL nadawcy startuje po pełnym, pomyślnym wysłaniu, a TTL odbiorcy po poprawnym złożeniu i odszyfrowaniu. Wygaśnięcie jest lokalne, bez synchronizacji TTL i bez zgłaszania wygaśnięcia.
 
 ## Znane ograniczenia
 
