@@ -30,6 +30,7 @@ import {
     mockWiedzaDownload,
     primeCharInfo,
     pushText,
+    rejectNextWhisper,
     waitForCommandInput,
 } from './support/mocks';
 
@@ -955,11 +956,11 @@ test.describe('arkszept ArkSzept-v1 UI F3 - dwaj gracze, pelna macierz', () => {
         await pump();
         const msg = pageA.locator(`${POPUP} .arkszept-msg`, {hasText: 'delikatna 1:1'}).first();
         await msg.locator('.arkszept-msg-del').click({timeout: 15000});
+        // Odmowa przychodzi po zarejestrowaniu DELETE i przed koncem send().
+        await rejectNextWhisper(pageA);
         await pageA.locator(`${POPUP} .arkszept-msg-confirm button:has-text("Usuń u obu stron")`)
             .click({timeout: 15000});
-        // gra odrzuca komendę zamiast echa; błąd ląduje w ctrl „del"
-        // (fala D), nie na ostatniej tekstówce
-        await pushText(pageA, 'Szepnij komu co?');
+        // Błąd należy do operacji usuwania, nie do ostatniej wiadomości.
         await expect(pageA.locator(`${POPUP} .arkszept-status`))
             .toContainText('Nie wysłano usunięcia do Bartek', {timeout: 15000});
         // Rozpoznany błąd zachowuje wpis do ponowienia; u B też zostaje.

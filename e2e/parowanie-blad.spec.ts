@@ -7,11 +7,11 @@
  * w trakcie wysylki = rollback maszyny (clickPairFailed, symetria rxReject)
  * + wpis w historii + status niewyslania; kontynuacja nie nadpisuje bledu.
  *
- * Hub (startPlayers) zawsze echoje szept nadawcy, wiec test wstrzykuje
- * linie "Szepnij komu co?" RECZNIE pomiedzy klik a pompe — symuluje
- * odmowe serwera zanim echo dojdzie (w tej kolejnosci plugin zjada blad
- * przez handleSendError i wyrejestrowuje echo, wiec dochodzace pozniej
- * echo "Szepczesz do..." przechodzi jako zwykla linia gry).
+ * Hub (startPlayers) zawsze echoje szept nadawcy. Jednorazowa odmowa jest
+ * uzbrajana przed kliknieciem i wraca bezposrednio z mocka send(), wiec
+ * trafia do zarejestrowanej oferty przed zakonczeniem transportu. Plugin
+ * wyrejestrowuje wowczas korelacje echa, a pozniejsze echo przechodzi jako
+ * zwykla linia gry.
  *
  * Gracz A: Adam (kontakt: Czarek/czarka/czarkowi — NIE wystartowany jako
  * gracz, wiec brak route'u w hubie; symulacja braku celu na lokacji).
@@ -27,7 +27,7 @@ import {
     pumpAll,
     startPlayers,
 } from './audit-helpers';
-import {pushText} from './support/mocks';
+import {rejectNextWhisper} from './support/mocks';
 
 test.describe.serial('arkszept e2e: parowanie — blad wysylki bez celu na lokacji', () => {
     test.setTimeout(300_000);
@@ -49,9 +49,9 @@ test.describe.serial('arkszept e2e: parowanie — blad wysylki bez celu na lokac
 
     test('01 oferta bez celu: rollback stanu, wpis bledu, brak optymistycznego sukcesu', async () => {
         // po rollbacku historie nie jest pusta -> baner [Sparuj], nie empty-CTA
+        // Odmowa przychodzi po zarejestrowaniu oferty i przed koncem send().
+        await rejectNextWhisper(P.A.page);
         await P.A.page.locator(`${POPUP} .arkszept-empty-cta, ${POPUP} .arkszept-banner button:has-text("Sparuj")`).first().click({timeout: 15000});
-        // serwer odmawia w trakcie wysylki (brak Czarka na lokacji)
-        await pushText(P.A.page, 'Szepnij komu co?');
         await pumpAll(P.A);
         // status: jednoznaczna informacja o niedoreczeniu
         await expect(P.A.page.locator(`${POPUP} .arkszept-status`))

@@ -71,7 +71,7 @@ test.describe('arkszept e2e: odmowa entropii (B4)', () => {
         const sent0 = (await rawGameCommands(P.A.page)).filter((w) => /^szepnij/i.test(w)).length;
         await P.A.page.locator(`${POPUP} .arkszept-empty-cta`).click({timeout: 15000});
         await expect(P.A.page.locator(`${POPUP} .arkszept-status`))
-            .toContainText('Nie udało się wygenerować kluczy', {timeout: 15000});
+            .toContainText('Przeglądarka nie udostępniła bezpiecznego generatora liczb losowych', {timeout: 15000});
         await pumpAll(P.A, P.B);
         expect(
             (await rawGameCommands(P.A.page)).filter((w) => /^szepnij/i.test(w)).length,

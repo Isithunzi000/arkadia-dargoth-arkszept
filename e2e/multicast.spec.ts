@@ -28,7 +28,7 @@ import {
     sentWhisperCount,
     startPlayers,
 } from './audit-helpers';
-import {GMCP_PATHS, pushGmcp, pushText} from './support/mocks';
+import {GMCP_PATHS, pushGmcp, pushText, rejectNextWhisper} from './support/mocks';
 
 const SEND = `${POPUP} .arkszept-send`;
 const PICKER = `${POPUP} .arkszept-picker`;
@@ -496,9 +496,9 @@ test.describe.serial('arkszept e2e: multicast (trzej gracze)', () => {
         const msg = P.A.page.locator(`${POPUP} .arkszept-msg`, {hasText: 'delikatna sprawa'}).first();
         await msg.locator('.arkszept-mc-toggle').click();
         const rowB = msg.locator('.arkszept-mc-row', {hasText: 'Bartek'});
+        // Odmowa przychodzi po zarejestrowaniu DELETE i przed koncem send().
+        await rejectNextWhisper(P.A.page);
         await rowB.locator('.arkszept-mc-del').click({timeout: 15000});
-        // gra odrzuca komendę usunięcia
-        await pushText(P.A.page, 'Szepnij komu co?');
         await expect(P.A.page.locator(`${POPUP} .arkszept-status`))
             .toContainText('Nie wysłano usunięcia do Bartek', {timeout: 15000});
         // dymek zostaje, × zostaje

@@ -18,6 +18,7 @@ export async function installMockWebSocket(context: BrowserContext): Promise<voi
         const globalScope: any = window;
         const sockets: MockWebSocket[] = [];
         const commandLog: string[] = [];
+        let rejectNextWhisper = false;
 
         const CONNECTING = 0;
         const OPEN = 1;
@@ -71,6 +72,13 @@ export async function installMockWebSocket(context: BrowserContext): Promise<voi
                     }
                     if (commandLog[commandLog.length - 1] !== command) {
                         commandLog.push(command);
+                    }
+                    // Jednorazowa odmowa serwera po zarejestrowaniu komendy,
+                    // zanim send() zwroci sterowanie do wtyczki. Eliminuje
+                    // wyscig recznego pushText po kliknieciu akcji.
+                    if (rejectNextWhisper && /^szepnij\s/i.test(command)) {
+                        rejectNextWhisper = false;
+                        globalScope.__pushText('Szepnij komu co?', 'comm');
                     }
                 }
             }
@@ -132,6 +140,9 @@ export async function installMockWebSocket(context: BrowserContext): Promise<voi
         globalScope.__MockWebSocket = MockWebSocket;
         globalScope.__mockCommandLog = commandLog;
         globalScope.__resetCommandLog = resetCommandLog;
+        globalScope.__rejectNextWhisper = () => {
+            rejectNextWhisper = true;
+        };
         globalScope.WebSocket = MockWebSocket as unknown as typeof WebSocket;
 
         globalScope.__pushGmcp = (path: string, payload: unknown) => {
@@ -608,6 +619,16 @@ export async function ensureGameSocket(page: Page): Promise<void> {
             (window as any).__outputPrimed = true;
         });
     }
+}
+
+export async function rejectNextWhisper(page: Page): Promise<void> {
+    await page.evaluate(() => {
+        const globalScope: any = window;
+        if (typeof globalScope.__rejectNextWhisper !== 'function') {
+            throw new Error('Mock WebSocket not initialized');
+        }
+        globalScope.__rejectNextWhisper();
+    });
 }
 
 export async function pushText(page: Page, text: string, options: { type?: string } = {}): Promise<void> {
