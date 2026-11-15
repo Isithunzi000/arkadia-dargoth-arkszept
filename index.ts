@@ -7156,7 +7156,7 @@ async function sendMulticast(host: Contact, m: string, draft: DraftOperation): P
 // mode v1.8 (V5): "solo" = jeden odbiorca (cap 30 s), "multi" = wielu
 // (cap 10 s); tryb liczony z pickerow Wybrani w chwili startu nagrywania
 let vosRecording: { tickTimer: number; stopTimer: number; startedAt: number; mode: "solo" | "multi"; capMs: number } | null = null;
-let vosStartPending: { generation: number; promise: Promise<void> } | null = null;
+let vosStartPending: { generation: number; promise: Promise<void>; watchdog: number } | null = null;
 let vosStopPending: { generation: number; promise: Promise<void> } | null = null;
 let vosGeneration = 0;
 // Odczyt obrazu ma wlasna generacje juz przed rozpoczeciem przetwarzania.
@@ -7355,19 +7355,44 @@ async function startVosRecording(): Promise<void> {
         return;
     }
     const generation = vosGeneration;
+    const VOS_START_TIMEOUT_MS = 10000;
+    const token = {
+        generation,
+        promise: Promise.resolve(),
+        watchdog: 0,
+    };
+    vosStartPending = token;
     const operation = (async () => {
         // plan diety PRZED startem adaptera: bitrate nagrywania i cap
         // musza byc znane zanim MediaRecorder wystartuje
         const voiceTargets = mcVoiceTargets(c).targets;
         const dietN = voiceTargets.length;
         const diet = dietN > 0 ? vosDietPlan(dietN, voiceBudgetBytes(vosDietLines(dietN, voiceTargets))) : null;
+        const watchdog = new Promise((_, reject) => {
+            token.watchdog = window.setTimeout(() => {
+                token.watchdog = 0;
+                if (generation !== vosGeneration) return;
+                try {
+                    const pending = vos.abort ? vos.abort() : vos.stop();
+                    void pending.catch(() => undefined);
+                } catch {
+                    // adapter jest juz zamkniety albo odrzucil przerwanie synchronicznie
+                }
+                reject(new Error("Przekroczono limit uruchomienia mikrofonu"));
+            }, VOS_START_TIMEOUT_MS);
+        });
         try {
-            await vos.start({ bitrateBps: diet ? diet.bitrateBps : 6000 });
+            await Promise.race([vos.start({ bitrateBps: diet ? diet.bitrateBps : 6000 }), watchdog]);
         } catch (err) {
             if (generation !== vosGeneration) return;
             console.error("arkszept vos start error:", err);
             setStatus("Brak dostępu do mikrofonu — sprawdź uprawnienia przeglądarki", "error");
             return;
+        } finally {
+            if (token.watchdog > 0) {
+                window.clearTimeout(token.watchdog);
+                token.watchdog = 0;
+            }
         }
         if (generation !== vosGeneration) return;
         // 4.0.11: start zamyka widoki z toggle'ami (⏱/⚙) - gate blokady tych
@@ -7408,8 +7433,7 @@ async function startVosRecording(): Promise<void> {
         );
         updateControlsEnabled();
     })();
-    const token = { generation, promise: operation };
-    vosStartPending = token;
+    token.promise = operation;
     try {
         await operation;
     } finally {
@@ -8186,6 +8210,9 @@ function vosAbort(): void {
     const wasRecording = !!(vosRecording || vosStartPending || vosStopPending);
     const shouldAbortAdapter = wasRecording;
     vosGeneration += 1;
+    if (vosStartPending && vosStartPending.watchdog > 0) {
+        window.clearTimeout(vosStartPending.watchdog);
+    }
     vosStartPending = null;
     vosStopPending = null;
     if (vosRecording) {
