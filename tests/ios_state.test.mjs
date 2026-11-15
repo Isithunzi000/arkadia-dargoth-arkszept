@@ -195,6 +195,39 @@ test("B4: clear (anuluj/wyślij) unieważnia bieżący enkod", () => {
     assert.equal(st.publishFinal(gen, finalPreview({ format: 3 })), false, "wynik po clear odrzucony");
 });
 
+test("Parytet: nowy pick zachowuje ostatni final do publikacji i po kazdej porazce", () => {
+    const st = createIosPreviewState();
+    const first = st.beginPick();
+    st.publishFinal(first, finalPreview({ tag: "stary-final" }));
+
+    const failedBeforeProvisional = st.beginPick();
+    assert.equal(st.state, IMG_STATE_READY);
+    assert.equal(st.preview.tag, "stary-final");
+    assert.equal(st.encoding, true);
+    assert.equal(st.canSend(), false, "stary final nie moze zostac wyslany jako wynik nowej operacji");
+    assert.equal(st.fail(failedBeforeProvisional), IMG_ERR_WITH_PREV);
+    assert.equal(st.state, IMG_STATE_READY);
+    assert.equal(st.preview.tag, "stary-final");
+    assert.equal(st.canSend(), true);
+
+    const failedAfterProvisional = st.beginPick();
+    assert.equal(st.publishProvisional(failedAfterProvisional, { provisional: true, tag: "nowa-prowizorka" }), true);
+    assert.equal(st.preview.tag, "nowa-prowizorka");
+    assert.equal(st.fail(failedAfterProvisional), IMG_ERR_WITH_PREV);
+    assert.equal(st.state, IMG_STATE_READY);
+    assert.equal(st.preview.tag, "stary-final", "prowizorka nie moze skasowac ostatniego dobrego finalu");
+    assert.equal(st.canSend(), true);
+    assert.equal(st.publishFinal(failedAfterProvisional, finalPreview({ tag: "pozny-final" })), false);
+    assert.equal(st.preview.tag, "stary-final");
+
+    const successful = st.beginPick();
+    st.publishProvisional(successful, { provisional: true, tag: "kolejna-prowizorka" });
+    assert.equal(st.publishFinal(successful, finalPreview({ tag: "nowy-final" })), true);
+    assert.equal(st.preview.tag, "nowy-final");
+    assert.equal(st.state, IMG_STATE_READY);
+    assert.equal(st.canSend(), true);
+});
+
 // ---------------------------------------------------------------------------
 // runtime: etykieta podglądu (jedno brzmienie w obu klientach)
 // ---------------------------------------------------------------------------

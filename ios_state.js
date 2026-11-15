@@ -42,6 +42,7 @@ export function createIosPreviewState() {
     let generation = 0;
     let revision = 0;
     let preview = null;     // aktualny podgląd (prowizorka albo final)
+    let rollback = null;    // ostatni final zachowany na wypadek porażki nowego picku
     let encoding = false;   // drabinka w toku
     let grayRecalc = false; // faza: przeliczanie wersji szarej
     let grayTarget = null;  // cel przeliczania (boolean), fala B5
@@ -59,15 +60,24 @@ export function createIosPreviewState() {
         get grayRecalc() { return grayRecalc; },
         get grayTarget() { return grayTarget; },
 
-        // Nowy wybór obrazu: ZAWSZE wygrywa — stara drabinka unieważniona,
-        // stary podgląd odrzucony natychmiast (nie ma milczących odrzutów).
+        // Nowy wybór obrazu: ZAWSZE wygrywa — stara drabinka unieważniona.
+        // Ostatni final zostaje widoczny do pierwszej udanej publikacji i
+        // stanowi punkt powrotu przy każdej porażce nowej operacji.
         beginPick() {
             generation += 1;
             encoding = true;
             grayRecalc = false;
             grayTarget = null;
-            state = IMG_STATE_EMPTY;
-            preview = null;
+            if (state === IMG_STATE_READY && validFinalPreview(preview)) {
+                rollback = preview;
+            } else if (!rollback) {
+                state = IMG_STATE_EMPTY;
+                preview = null;
+            }
+            if (rollback) {
+                state = IMG_STATE_READY;
+                preview = rollback;
+            }
             return generation;
         },
 
@@ -85,6 +95,7 @@ export function createIosPreviewState() {
             preview = versioned(final);
             state = IMG_STATE_READY;
             encoding = false;
+            rollback = null;
             return true;
         },
 
@@ -101,6 +112,7 @@ export function createIosPreviewState() {
             encoding = true;
             grayRecalc = true;
             grayTarget = gray;
+            rollback = null;
             return generation;
         },
 
@@ -119,9 +131,17 @@ export function createIosPreviewState() {
         // Zwraca kontraktowy napis błędu albo null dla obcej generacji.
         fail(gen) {
             if (gen !== generation) return null;
+            generation += 1; // porażka zamyka transakcję i odrzuca jej późne wyniki
             encoding = false;
             grayRecalc = false;
             grayTarget = null;
+            if (rollback && validFinalPreview(rollback)) {
+                preview = versioned(rollback);
+                state = IMG_STATE_READY;
+                rollback = null;
+                return IMG_ERR_WITH_PREV;
+            }
+            rollback = null;
             if (state === IMG_STATE_PROVISIONAL) {
                 preview = null;
                 state = IMG_STATE_EMPTY;
@@ -129,8 +149,9 @@ export function createIosPreviewState() {
             }
             if (state === IMG_STATE_READY && validFinalPreview(preview)) {
                 preview = versioned(preview);
+                return IMG_ERR_WITH_PREV;
             }
-            return IMG_ERR_WITH_PREV;
+            return IMG_ERR_NO_PREV;
         },
 
         // Anulowanie / wysyłka: stan czysty, bieżący enkod unieważniony.
@@ -138,6 +159,7 @@ export function createIosPreviewState() {
             generation += 1;
             state = IMG_STATE_EMPTY;
             preview = null;
+            rollback = null;
             encoding = false;
             grayRecalc = false;
             grayTarget = null;
