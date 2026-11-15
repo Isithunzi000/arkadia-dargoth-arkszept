@@ -1594,17 +1594,21 @@ class TestC1LayerExclusion(unittest.TestCase):
                           f"setter vosPreview #{i} nie kasuje podgladu IoS")
 
     def test_ios_kasuje_vos(self):
-        # fala B4: podglad przechodzi przez maszynę stanów — trzy
-        # publikacje (prowizorka WebP rung-0, final po drabince picku,
-        # re-enkod z toggle'a szarości); każda kasuje VoS (K2)
+        # Prowizorka jest nadal transakcją nowego picku: nie wolno nią
+        # kasować ostatniego VoS przed rozstrzygnięciem finalu. Dopiero
+        # final po drabince i final re-enkodu szarości atomowo zastępują VoS.
+        provisional = self.ts.index("publishProvisional(gen")
+        provisional_window = self.ts[provisional:provisional + 1200]
+        self.assertNotIn("vosAbort()", provisional_window,
+                         "prowizorka nie moze kasowac podgladu/nagrywania VoS")
         wins = []
-        for marker in ("publishProvisional(gen", "publishFinal(gen", "publishGray(gen"):
+        for marker in ("publishFinal(gen", "publishGray(gen"):
             for m in re.finditer(re.escape(marker), self.ts):
                 wins.append(self.ts[m.start():m.start() + 1200])
-        self.assertEqual(len(wins), 3, "trzy publikacje podgladu (prowizorka, final po drabince, re-enkod)")
+        self.assertEqual(len(wins), 2, "dwa finalne podglady (pick i re-enkod)")
         for i, w in enumerate(wins):
             self.assertIn("vosAbort()", w,
-                          f"publikacja #{i} nie kasuje podgladu/nagrywania VoS")
+                          f"final #{i} nie kasuje podgladu/nagrywania VoS")
 
     def test_enter_inline_kasuje_podglady(self):
         m = re.search("function enterInline[\\s\\S]*?\\n}", self.ts)

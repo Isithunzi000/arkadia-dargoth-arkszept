@@ -220,7 +220,7 @@ test("5.13 aktualna rekompresja zachowuje normalny sukces", OPTS, async () => {
 function processHarness() {
   const iosSt = createIosPreviewState();
   const quick = deferred();
-  const calls = { renders: 0, statuses: [], vosAbort: 0, ladders: 0, errors: [], quick: 0 };
+  const calls = { renders: 0, statuses: [], vosAbort: 0, ladders: 0, errors: [], quick: 0, clears: [] };
   const state = { operationValid: true };
   const contact = { name: "KontaktTest", bearer: "szept", encryptOut: true, machine: { peerCaps: 4 }, characterGeneration: 1 };
   const body = `
@@ -263,7 +263,7 @@ function processHarness() {
     const setStatus = (...args) => { deps.calls.statuses.push(args); };
     const iosLimitStatus = () => null;
     const console = { error: (...args) => { deps.calls.errors.push(args); } };
-    const clearIosPreviewUrl = () => undefined;
+    const clearIosPreviewUrl = (owner) => { deps.calls.clears.push(owner); };
     const vosAbort = () => { deps.calls.vosAbort += 1; };
     ${optionalFunctionSource("iosOperationCurrent")}
     ${functionSource("iosProcessBytes")}
@@ -310,4 +310,25 @@ test("5.13 odrzucona stara prowizorka nie przerywa nowego audio ani nie renderuj
     errors: h.calls.errors.length,
   }, before);
   assert.equal(h.currentPreview().encoded[0], 40);
+});
+
+
+test("Parytet: blad nowego obrazu po prowizorce zachowuje stary final, VoS i jego URL", OPTS, async () => {
+  const h = processHarness();
+  const old = preview(50);
+  h.replacePreview(old);
+  const before = { renders: h.calls.renders, clears: h.calls.clears.length, vosAbort: h.calls.vosAbort };
+
+  const pending = h.iosProcessBytes(new Uint8Array([2]));
+  await flush();
+  assert.equal(h.calls.quick, 1, "prowizorka nowego obrazu musi wystartowac");
+  assert.equal(h.currentPreview().encoded[0], 50, "stary final zostaje podczas nowej operacji");
+  assert.equal(h.calls.clears.length, before.clears, "URL starego finalu nie jest zwalniany przy picku");
+  assert.equal(h.calls.vosAbort, before.vosAbort, "prowizorka nie moze przerywac starego VoS");
+
+  h.quick.reject(new Error("kontrolowany blad prowizorki"));
+  await pending;
+  assert.equal(h.currentPreview().encoded[0], 50, "porazka przywraca ostatni final");
+  assert.equal(h.calls.clears.length, before.clears + 1, "porzucony adres jest sprzatany dokladnie raz");
+  assert.equal(h.calls.vosAbort, before.vosAbort, "porazka nie zmienia starego VoS");
 });

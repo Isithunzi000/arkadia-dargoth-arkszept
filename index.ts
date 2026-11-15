@@ -8593,7 +8593,6 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
     // odrzuci sieroty, gdyby stara drabinka probowala cos opublikowac.
     const pickedAwayPreview = iosPreview;
     const gen = iosSt.beginPick();
-    clearIosPreviewUrl(pickedAwayPreview);
     iosSyncMirror();
     renderHistory();
     await paintYield(); // placeholder musi zdążyć się namalować przed dekodem
@@ -8607,6 +8606,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         console.error("arkszept ios decode error:", err);
         iosSt.fail(gen);
         iosSyncMirror();
+        clearIosPreviewUrl(pickedAwayPreview);
         renderHistory();
         setStatus(iosLimitStatus(err) || "Format nieobsługiwany — nie da się zdekodować obrazu", "error");
         return;
@@ -8643,7 +8643,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
             });
             if (!provisionalPublished) return;
             iosSyncMirror();
-            vosAbort(); // K2: prowizorka IoS tez wzajemnie rozlaczna z VoS (lustro www)
+            clearIosPreviewUrl(pickedAwayPreview);
             renderHistory(); // prowizorka widoczna od razu
         } catch (err) {
             // Timeout konczy cala operacje: nie wolno uruchomic kolejnego enkodu
@@ -8652,6 +8652,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
                 if (!iosOperationCurrent(gen, operation)) return;
                 iosSt.fail(gen);
                 iosSyncMirror();
+                clearIosPreviewUrl(pickedAwayPreview);
                 renderHistory();
                 setStatus(iosLimitStatus(err) || "Przetwarzanie obrazu trwało zbyt długo", "error");
                 return;
@@ -8696,6 +8697,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         console.error("arkszept ios encode error:", err);
         iosSt.fail(gen);
         iosSyncMirror();
+        clearIosPreviewUrl(pickedAwayPreview);
         renderHistory();
         setStatus(iosLimitStatus(err) || "Błąd kompresji obrazu", "error");
         return;
@@ -8704,6 +8706,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
     if (!chosen) {
         iosSt.fail(gen);
         iosSyncMirror();
+        clearIosPreviewUrl(pickedAwayPreview);
         renderHistory();
         setStatus("Obraz jest za duży — nie mieści się w limicie nawet po kompresji", "error");
         return;
@@ -8732,6 +8735,7 @@ async function iosProcessBytes(bytes: Uint8Array): Promise<void> {
         if (!iosOperationCurrent(gen, operation)) return;
         iosSt.fail(gen);
         iosSyncMirror();
+        clearIosPreviewUrl(pickedAwayPreview);
         renderHistory();
         setStatus("Błąd kompresji obrazu", "error");
         return;
