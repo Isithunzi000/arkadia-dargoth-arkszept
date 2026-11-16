@@ -177,11 +177,15 @@ export class Reassembler {
         }
     }
 
-    /**
-     * Gasi timery i usuwa bufory spelniajace predykat (bez onTimeout).
-     * @param {(key: string) => boolean} predicate
-     * @returns {number} liczba usunietych buforow
-     */
+    /** Gasi wszystkie timery i czysci bufory (bez onTimeout). */
+    clear() {
+        for (const buf of this.buffers.values()) {
+            this.clearTimeoutFn(buf.timer);
+        }
+        this.buffers.clear();
+    }
+
+    /** Gasi timery i usuwa wylacznie bufory spelniajace predykat. */
     clearWhere(predicate) {
         let removed = 0;
         for (const [key, buf] of Array.from(this.buffers.entries())) {
@@ -191,14 +195,6 @@ export class Reassembler {
             removed += 1;
         }
         return removed;
-    }
-
-    /** Gasi wszystkie timery i czysci bufory (bez onTimeout). */
-    clear() {
-        for (const buf of this.buffers.values()) {
-            this.clearTimeoutFn(buf.timer);
-        }
-        this.buffers.clear();
     }
 
     /** @returns {number} liczba otwartych buforow */
@@ -211,9 +207,8 @@ export class Reassembler {
 export const HISTORY_CAP = 500;
 
 /**
- * Klucz bufora reassembly. Nadawca pozostaje pierwszym polem, bo limit
- * buforow jest naliczany per kontakt. Opcjonalny kontekst rozdziela wlasciciela
- * postaci, epoke parowania i nosnik; bez niego zachowany jest stary format.
+ * Klucz bufora reassembly: nadawca, opcjonalny wlasciciel, epoka i nosnik,
+ * a na koncu msgId. Nadawca zostaje pierwszym polem limitu per kontakt.
  * @param {string} sender
  * @param {string} msgId
  * @param {{owner: number|string, epoch: number|string, bearer: string}} [context]
@@ -464,6 +459,17 @@ export class TtlSet {
 }
 
 /**
+ * Kanonizacja swiadomie wpisywanego tekstu kompozera. Usuwa wylacznie
+ * koncowe biale znaki; poczatek i wnetrze pozostaja bajtowo nietkniete.
+ * Surowe serializery komend oraz buildery ramek nie stosuja tej funkcji.
+ * @param {string} value tresc kompozera
+ * @returns {string}
+ */
+export function normalizeComposerText(value) {
+    return String(value).replace(/\s+$/, "");
+}
+
+/**
  * Komenda szeptu klienta gry ("szepnij <celownik> <tresc>", pomoc gry:
  * szepnij <komu> - celownik, np. "szepnij andrzejowi"). Uzywana zarowno
  * dla szyfrogramu (payload z markerem) jak i dla jawnego szeptu
@@ -544,9 +550,10 @@ export function voiceBudgetBytes(lines) {
 }
 // 0-3 = Codec2 (3 = 700C, obslugiwany na drucie i przy dekodowaniu;
 // nadawcza drabinka w vos.js wybiera wylacznie 0/1/2), 6 = Opus/diet;
-// 4 = legacy Opus/WebM WYCIETY w 3.8.0 (decyzja ownera 2026-09-27:
-// zero kompatybilnosci wstecznej, brak userow) - ramki codec_id 4
-// traktowane jak nieznany kodek; 5 zarezerwowane pod MELP (nie wdrozone)
+// 4 = legacy Opus/WebM WYCIETY w 3.8.0
+// (decyzja ownera 2026-09-27: zero kompatybilnosci wstecznej, brak
+// userow) - ramki codec_id 4 traktowane jak nieznany kodek;
+// 5 zarezerwowane pod MELP (nie wdrozone)
 export const VOICE_KNOWN_CODECS = [0, 1, 2, 3, 6];
 
 /**
@@ -863,7 +870,7 @@ export function buildUnpairInner() {
 export const TIMED_TEXT_MAX_TTL_SEC = 3600;
 
 /**
- * TEXT_TIMED (ramka wewnetrzna): 0x03 + ttl 4B uint32 BE (sekundy)
+ * TEXT_TIMED (ramka wewnetrzna): 0x05 + ttl 4B uint32 BE (sekundy)
  * + tresc UTF-8. Znikajaca wiadomosc: odbiorca widzi placeholder do
  * klikniecia, odliczanie startuje od odczytania (warstwa UI).
  * ttl musi byc w zakresie 1..TIMED_TEXT_MAX_TTL_SEC.
@@ -1543,7 +1550,7 @@ export class Session2 {
         this.epoch = 0;
     }
 
-    /** Jedna kolejka dla seal/open/accept; epoka uniewaznia stare kontynuacje. */
+    /** Jedna kolejka operacji sesji; epoka uniewaznia stare kontynuacje. */
     enqueue(operation) {
         const run = this.operationQueue.then(() => operation(this.epoch));
         this.operationQueue = run.then(() => undefined, () => undefined);
@@ -1622,7 +1629,7 @@ export class Session2 {
      * wind forward RAM-only, bez zapisu.
      * @param {Uint8Array} frameBytes
      * @returns {Promise<{kind: "ok", inner: Uint8Array, counter: number, via?: "grace"}
-     *   | {kind: "dup"} | {kind: "badtag"} | {kind: "badframe"} | {kind: "inactive"}>}
+     *   | {kind: "inactive"} | {kind: "dup"} | {kind: "badtag"} | {kind: "badframe"}>}
      */
     open(frameBytes) {
         return this.enqueue(async (epoch) => {
@@ -1645,15 +1652,20 @@ export class Session2 {
                     return { kind: "ok", inner: pt, counter: frame.counter };
                 }
             }
+
             const grace = this.grace;
             if (grace) {
                 if (frame.counter <= grace.lastRecv) return { kind: "dup" };
                 const steps = frame.counter - Math.max(grace.lastRecv, 0);
                 if (steps > MAX_SKIP) return { kind: "badtag" };
                 const candidate = await ratchetForward(grace.kRecv, steps, this.crypt);
-                if (!this.epochCurrent(epoch) || this.grace !== grace) return { kind: "inactive" };
+                if (!this.epochCurrent(epoch) || this.grace !== grace) {
+                    return { kind: "inactive" };
+                }
                 const pt = await decryptMsg2(candidate, frame.counter, frame.ctTag, this.crypt);
-                if (!this.epochCurrent(epoch) || this.grace !== grace) return { kind: "inactive" };
+                if (!this.epochCurrent(epoch) || this.grace !== grace) {
+                    return { kind: "inactive" };
+                }
                 if (pt !== null) {
                     // grace RAM-only: wind forward koncowki lancucha, bez zapisu
                     grace.kRecv = candidate;
@@ -1685,6 +1697,7 @@ export class Session2 {
      * odbiorczy trafia do grace; liczniki od zera (pkt. 5.4).
      * @param {Uint8Array} kSend
      * @param {Uint8Array} kRecv
+     * @param {boolean} [persist] false gdy kandydat zapisano przed zmiana RAM
      */
     rekey(kSend, kRecv, persist = true) {
         this.epoch += 1;
@@ -1716,13 +1729,13 @@ export class Session2 {
 
 // ---------------------------------------------------------------------------
 // Maszyna stanow kontaktu v2 (WIRE-v2 pkt. 6, 7, 12): N/O/P, ceremonia
-// parowania 2-ramkowego, LO-priority W SILNIKU, echo 8B, najwyzej 1 oferta.
+// parowania 2-ramkowego, LO-priority W SILNIKU, echo 8B, jedna wlasna oferta.
 // Zero auto-send: metody rx* nigdy nie zwracaja ramek; ramke daja wylacznie
 // swiadome kliki (clickPair/clickAccept/clickUnpair/clickResetNotify).
 // Generator par kluczy, storage i timery wstrzykiwane przez adapter.
 // ---------------------------------------------------------------------------
 
-const PENDING_OFFERS_CAP = 1;
+const SNAPSHOT_PENDING_OFFERS_CAP = 1;
 
 export const MACHINE_SNAPSHOT_VERSION = 1;
 
@@ -1771,7 +1784,7 @@ export function parseMachineSnapshot2(value, decodeBase64) {
             return snapshotInvalid("state");
         }
         if (typeof value.verified !== "boolean") return snapshotInvalid("schema");
-        if (!Array.isArray(value.pending) || value.pending.length > PENDING_OFFERS_CAP) {
+        if (!Array.isArray(value.pending) || value.pending.length > SNAPSHOT_PENDING_OFFERS_CAP) {
             return snapshotInvalid("pending");
         }
         const pending = [];
@@ -1869,7 +1882,7 @@ export class ContactMachine2 {
      * @param {number} [opts.caps] wlasny bajt mozliwosci (ArkSzept v1 pkt. 5)
      * @param {object} [opts.crypt] adapter krypto {hmacSha256, aesGcmEncrypt,
      *   aesGcmDecrypt, sha256} — domyslnie WebCrypto (seam pod porty)
-     * @param {(epoch: number) => void} [opts.onEpochChange] hook zasobow epoki
+     * @param {(epoch: number) => void} [opts.onEpochChange] uniewaznia zasoby starej epoki
      */
     constructor(opts) {
         this.generateKeyPair = opts.generateKeyPair;
@@ -1884,7 +1897,7 @@ export class ContactMachine2 {
         /** @type {"niesparowany"|"oczekuje"|"sparowany"} */
         this.state = snap ? snap.state : "niesparowany";
         this.verified = snap ? snap.verified : false;
-        /** @type {{pub: Uint8Array, priv: Uint8Array}[]} najwyzej jedna oczekujaca oferta */
+        /** @type {{pub: Uint8Array, priv: Uint8Array}[]} najwyzej jedna wlasna oferta */
         this.pending = snap ? snap.pending.map((o) => ({ pub: o.pub, priv: o.priv })) : [];
         /** @type {Uint8Array|null} najswiezsza oferta od peera */
         this.incoming = snap ? snap.incoming : null;
@@ -1925,8 +1938,6 @@ export class ContactMachine2 {
         return this.persistCandidate(this.snapshot());
     }
 
-    // Kandydat trafia do storage przed zmiana RAM. Rzucenie przez adapter jest
-    // tym samym lokalnym odrzuceniem co false; po nim kontakt zostaje nietkniety.
     persistCandidate(snapshot) {
         try {
             return this.persistFn(snapshot) !== false;
@@ -1941,8 +1952,8 @@ export class ContactMachine2 {
 
     /**
      * Klik "Sparuj" (tez re-pair w P): najwyzej jedna wlasna oferta oczekuje.
-     * Kolejna wymaga swiadomego anulowania poprzedniej. Nowa oferta powstaje
-     * dopiero po pomyslnym persist; stara sesja dziala dalej.
+     * Kolejna wymaga swiadomego anulowania poprzedniej. Persist poprzedza
+     * zwrocenie ramki; stara sesja dziala dalej.
      * @returns {{ok: true, frame: Uint8Array} | {ok: false, reason: string}}
      */
     clickPair() {
@@ -1950,22 +1961,16 @@ export class ContactMachine2 {
             return { ok: false, reason: "istnieje oczekujaca oferta parowania" };
         }
         const previousState = this.state;
-        const previousFrame = this.lastOfferFrame;
+        const previousOfferFrame = this.lastOfferFrame;
         const kp = this.generateKeyPair();
         this.pending.push({ pub: kp.pub, priv: kp.priv });
         if (this.state === "niesparowany") this.state = "oczekuje";
         this.lastOfferFrame = buildPairOfferFrame(kp.pub, this.caps);
-        let persisted;
-        try {
-            persisted = this.persist();
-        } catch {
-            persisted = false;
-        }
-        if (!persisted) {
+        if (!this.persist()) {
             this.pending.pop();
             this.state = previousState;
-            this.lastOfferFrame = previousFrame;
-            return { ok: false, reason: "awaria zapisu stanu — wysylka przerwana" };
+            this.lastOfferFrame = previousOfferFrame;
+            return this.persistFailure();
         }
         return { ok: true, frame: this.lastOfferFrame };
     }
@@ -1975,23 +1980,17 @@ export class ContactMachine2 {
         if (this.pending.length === 0) {
             return { ok: false, reason: "brak oczekujacej oferty parowania" };
         }
-        const offer = this.pending[this.pending.length - 1];
+        const offer = this.pending[0];
         const previousState = this.state;
-        const previousFrame = this.lastOfferFrame;
+        const previousOfferFrame = this.lastOfferFrame;
         this.pending.pop();
         if (this.state === "oczekuje") this.state = "niesparowany";
         this.lastOfferFrame = null;
-        let persisted;
-        try {
-            persisted = this.persist();
-        } catch {
-            persisted = false;
-        }
-        if (!persisted) {
+        if (!this.persist()) {
             this.pending.push(offer);
             this.state = previousState;
-            this.lastOfferFrame = previousFrame;
-            return { ok: false, reason: "awaria zapisu stanu — wysylka przerwana" };
+            this.lastOfferFrame = previousOfferFrame;
+            return this.persistFailure();
         }
         return { ok: true };
     }
@@ -2071,11 +2070,11 @@ export class ContactMachine2 {
         });
     }
 
-    // Persist kandydata poprzedza rekey i konsumpcje oferty. Dzieki temu wynik
-    // ok:true nigdy nie oznacza sesji istniejacej wylacznie w RAM.
+    // Persist kandydata poprzedza rekey i konsumpcje oferty. Sukces nie moze
+    // oznaczac sesji istniejacej wylacznie w RAM.
     commitAccept(frame, keys, consumePending) {
         const candidate = this.snapshot();
-        if (consumePending) candidate.pending = [];
+        if (consumePending) candidate.pending.pop();
         candidate.state = "sparowany";
         candidate.verified = false;
         candidate.incoming = null;
@@ -2101,7 +2100,7 @@ export class ContactMachine2 {
      * Nieznane echo -> ignoruj. Self-pair (pub == pub oferty) -> ignoruj.
      * @param {Uint8Array} pub
      * @param {Uint8Array} echo 8 bajtow
-     * @returns {Promise<{kind: "paired"|"repaired"|"ignored"|"invalid", reason?: string}>}
+     * @returns {Promise<{kind: "paired"|"repaired"|"ignored"}>}
      */
     rxAccept(pub, echo, caps = 0) {
         return this.session.enqueue(async (epoch) => {
@@ -2286,7 +2285,7 @@ export class ContactMachine2 {
         return { ok: true };
     }
 
-    /** Wspolne czyszczenie: klucze w grace, oferty umieraja ze stanem. */
+    /** Wspolne czyszczenie: najpierw atomowy zapis, potem klucze w grace. */
     teardown() {
         const candidate = this.snapshot();
         candidate.state = "niesparowany";
@@ -2309,10 +2308,10 @@ export class ContactMachine2 {
 }
 
 // ---------------------------------------------------------------------------
-// Entropia (WIRE-v2 pkt. 9): wodospad zrodel. W JS pierwszy jest CSPRNG
-// (crypto.getRandomValues — odpowiednik /dev/urandom), fallbackiem pula
-// addytywna SHA-256 z progiem odmowy 64 zdarzen. Zuzycie: 32B na keygen,
-// zero losowosci per wiadomosc (nonce = licznik).
+// Entropia: klucze prywatne pochodza wylacznie z CSPRNG
+// (crypto.getRandomValues — odpowiednik /dev/urandom). Pula addytywna
+// SHA-256 pozostaje samodzielnym narzedziem zgodnosci, nie jest fallbackiem
+// keygenu. Zero losowosci per wiadomosc (nonce = licznik).
 // math.random NIGDY nie jest zrodlem entropii (zakaz twardy, jak w Lua).
 // ---------------------------------------------------------------------------
 
@@ -2320,7 +2319,7 @@ export class ContactMachine2 {
 export const ENTROPY_MIN_EVENTS = 64;
 
 /**
- * Pula entropii (fallback): addytywna, niedestrukcyjna.
+ * Pula entropii: addytywna, niedestrukcyjna, nieuzywana przez keygen.
  * Zdarzenie: pula = SHA-256(pula || skladnik). Pobor: SHA-256(pula ||
  * numer_poboru 8B BE) — unikalny i nie zmieniajacy puli. Stan (pula +
  * liczniki) persistowany per instalacja (pkt. 11).
@@ -2388,8 +2387,8 @@ export class EntropyPool2 {
 }
 
 /**
- * Fabryka generateKeyPair dla ContactMachine2. Nowe klucze wymagaja CSPRNG;
- * pula zdarzen ani zaden inny fallback nie moga zastepowac generatora.
+ * Fabryka generateKeyPair dla ContactMachine2 — wylacznie CSPRNG adaptera.
+ * Brak generatora, wyjatek, zly typ lub zla dlugosc przerywaja operacje.
  * @param {object} opts
  * @param {(n: number) => Uint8Array|null} opts.randomBytes
  * @returns {() => Promise<{priv: Uint8Array, pub: Uint8Array}>}

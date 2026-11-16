@@ -22,8 +22,14 @@ export const IMAGE_INPUT_MAX_BYTES = 32 * 1024 * 1024;
 export const IMAGE_SOURCE_MAX_DIM = 16384;
 export const IMAGE_SOURCE_MAX_PIXELS = 16 * 1024 * 1024;
 export const IMAGE_SOURCE_MAX_RGBA_BYTES = IMAGE_SOURCE_MAX_PIXELS * 4;
-export const IOS_DECODE_TIMEOUT_MS = 15000;
 export const IOS_RUNG_TIMEOUT_MS = 30000;
+export const IOS_DECODE_TIMEOUT_MS = 15000;
+
+// Ramka MSG i tag GCM sa liczone dokladnie raz przez estimateInnerLines.
+// inner IMAGE zawiera 8 B stalego naglowka, opcjonalne 4 B TTL, podpis i obraz.
+const IMAGE_MSG_OVERHEAD = 25;
+const IMAGE_INNER_HEADER = 8;
+const IMAGE_TTL_BYTES = 4;
 
 function iosLimitError(code, message) {
     const error = new Error(message);
@@ -168,12 +174,6 @@ export function withIosTimeout(value, timeoutMs) {
         if (timer !== null) clearTimeout(timer);
     });
 }
-
-// Ramka MSG i tag GCM sa liczone dokladnie raz przez estimateInnerLines.
-// inner IMAGE zawiera 8 B stalego naglowka, opcjonalne 4 B TTL, podpis i obraz.
-const IMAGE_MSG_OVERHEAD = 25;
-const IMAGE_INNER_HEADER = 8;
-const IMAGE_TTL_BYTES = 4;
 
 /** Dlugosc inner IMAGE przed szyfrowaniem. */
 export function imageInnerBytes(imageBytes, captionBytes, timed) {

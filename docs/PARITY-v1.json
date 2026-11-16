@@ -16,31 +16,68 @@
   "byteIdenticalFiles": [
     {
       "dargoth": "arkszept_audio_worklet.js",
-      "www": "src/arkadia_arkszept/arkszept_audio_worklet.js"
+      "www": "src/arkadia_arkszept/arkszept_audio_worklet.js",
+      "sha256": "79b9726b507375d20ac19622880438d7dc32873e94fc4e264d531c34ee139040"
     },
     {
       "dargoth": "arkszept_codec2.js",
-      "www": "src/arkadia_arkszept/arkszept_codec2.js"
+      "www": "src/arkadia_arkszept/arkszept_codec2.js",
+      "sha256": "fa58cc882fa5a5c05abd675d7e77c2e9caf48c5fc20cf4735dc37e21eda2b65b"
+    },
+    {
+      "dargoth": "avif_enc.js",
+      "www": "src/arkadia_arkszept/avif_enc.js",
+      "sha256": "c6805e62cae5c1b9870fcc0448437da9e4edfc58c3da264af52361281082c63c"
+    },
+    {
+      "dargoth": "avif_wasm.js",
+      "www": "src/arkadia_arkszept/avif_wasm.js",
+      "sha256": "588e31550505bec0aabfbdbe814e1bafe3e95b315da4f3f140118a3a5262ca07"
+    },
+    {
+      "dargoth": "character_context.js",
+      "www": "src/arkadia_arkszept/character_context.js",
+      "sha256": "d1167a53b07790f6e59ad36f6496860a163ebb8b11fbb17bf78176cf2343e4ab"
     },
     {
       "dargoth": "emoji.js",
-      "www": "src/arkadia_arkszept/emoji.js"
+      "www": "src/arkadia_arkszept/emoji.js",
+      "sha256": "127f4bf2794222e2d9ccdaa787755c71f8f01ccc5a0b68fc640aecd5fae02258"
     },
     {
       "dargoth": "ios.js",
-      "www": "src/arkadia_arkszept/ios.js"
+      "www": "src/arkadia_arkszept/ios.js",
+      "sha256": "0ddd69125d8b8facf78dcb010f82ee79ef6b13326a48be0fae674a402209ff05"
+    },
+    {
+      "dargoth": "ios_state.js",
+      "www": "src/arkadia_arkszept/ios_state.js",
+      "sha256": "26be88b71cac76baa398926ed8dd774f376c0fcb176346cb3945085d4feff099"
+    },
+    {
+      "dargoth": "storage.js",
+      "www": "src/arkadia_arkszept/storage.js",
+      "sha256": "181c5344c06cad16552887aba54a07b3342f4bf07cbc157a8afd08dd1c6bb09a"
     },
     {
       "dargoth": "vos.js",
-      "www": "src/arkadia_arkszept/vos.js"
+      "www": "src/arkadia_arkszept/vos.js",
+      "sha256": "36b9784c1023bffa990aab402ae1da71a310fdd31d2b279a2f9a761d0fbacea5"
+    },
+    {
+      "dargoth": "vos_wasm.js",
+      "www": "src/arkadia_arkszept/vos_wasm.js",
+      "sha256": "fa07c6d8721a9668d388e68676db41b13108f32ff3a795be1abfead5f6d451ee"
     },
     {
       "dargoth": "webm.js",
-      "www": "src/arkadia_arkszept/webm.js"
+      "www": "src/arkadia_arkszept/webm.js",
+      "sha256": "d32c0ed346d62d8816bf7be7f49b8f4c65862987276b0d8a54bbb989b88436f4"
     },
     {
       "dargoth": "wire.js",
-      "www": "src/arkadia_arkszept/wire.js"
+      "www": "src/arkadia_arkszept/wire.js",
+      "sha256": "dc1513bacac1024f169bec0b8b33cc964990f7737b9ae3aca171d36f959cfa86"
     }
   ],
   "byteIdenticalDocumentation": [
