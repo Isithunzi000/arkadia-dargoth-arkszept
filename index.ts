@@ -7422,6 +7422,8 @@ async function startVosRecording(): Promise<void> {
             void finishVosRecording();
         }, capMs);
         vosRecording = { tickTimer, stopTimer, startedAt, mode, capMs };
+        // Dopiero skuteczny start zastępuje ostatni obraz aktywnym nagraniem.
+        iosAbort();
         renderVosRecIndicator();
         const capSecTxt = capMs % 1000 === 0 ? String(capMs / 1000) : (capMs / 1000).toFixed(1).replace(".", ",");
         const maxTxt = mode === "multi" && !diet ? "max " + capSecTxt + " s — wielu odbiorców" : "max " + capSecTxt + " s";

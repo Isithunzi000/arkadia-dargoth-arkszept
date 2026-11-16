@@ -135,7 +135,7 @@ function compileHarness(vos, timers = null) {
       inlineGuardAction, lastSentAt, lastSentRef, busy, entropyPool, keygenAsync,
       spareKeyPair, mcMode, mcPicked, mcAutoNote, singlePaneView, helpOpen,
       sasViewOpen, bindCapturing, rootResizeObserver, onOutsideClick,
-      resetTransientOverlays, iosAbort, ios, ambiguousPendingSends, TAG,
+      resetTransientOverlays, ios, ambiguousPendingSends, TAG,
       voiceDietCapMs, voiceBudgetBytes, voiceTierLines, VOICE_DIET_BITRATE_BPS,
       bearerOf, TELEPATHY_MAX_LINES,
     } = deps;
@@ -147,6 +147,11 @@ function compileHarness(vos, timers = null) {
     let vosStartPending = null;
     let vosStopPending = null;
     let vosGeneration = 0;
+    const iosAbortCalls = [];
+    const iosAbort = () => {
+      iosAbortCalls.push({ recording: vosRecording !== null });
+      deps.iosAbort();
+    };
     let ttlMenuOpen = false;
     let settingsOpen = false;
     const renderHistory = () => undefined;
@@ -163,7 +168,7 @@ function compileHarness(vos, timers = null) {
     ${abort}
     ${destroy}
     return {
-      startVosRecording, vosAbort, destroy, statuses,
+      startVosRecording, vosAbort, destroy, statuses, iosAbortCalls,
       state: () => ({ vosRecording, vosPreview, vosStartPending, vosStopPending, vosGeneration }),
     };
   `);
@@ -203,6 +208,26 @@ test("UI audio destroy: aktywne nagrywanie przerywa sie bez oczekiwania na stop"
   stopGate.resolve({ pcm: new Int16Array(), sampleRate: 8000, webm: null });
   await destroying;
   assert.equal(h.state().vosRecording, null);
+});
+
+test("UI audio start: obraz znika dopiero po skutecznym starcie nagrania", async () => {
+  const failing = compileHarness({
+    start: async () => { throw new Error("brak mikrofonu"); },
+    close: async () => undefined,
+  });
+  await failing.startVosRecording();
+  assert.equal(failing.iosAbortCalls.length, 0, "blad startu musi zachowac ostatni obraz");
+  assert.equal(failing.state().vosRecording, null);
+
+  const h = compileHarness({
+    start: async () => undefined,
+    abort: async () => undefined,
+    close: async () => undefined,
+  });
+  await h.startVosRecording();
+  assert.equal(h.iosAbortCalls.length, 1, "skuteczny start musi zastapic stary obraz nagraniem");
+  assert.equal(h.iosAbortCalls[0].recording, true, "nagrywanie musi byc aktywne przed usunieciem obrazu");
+  h.vosAbort();
 });
 
 test("UI audio start: watchdog po 10 s przerywa adapter, raportuje jeden blad i pozwala ponowic", async () => {
