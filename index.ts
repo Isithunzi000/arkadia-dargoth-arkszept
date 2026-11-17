@@ -5012,7 +5012,7 @@ async function doPairClick(): Promise<void> {
         lastSentAt = Date.now();
         const sentRef: SendOperationRef = { contactName: c.name, ctrl: "pair-offer", controlOperationId: controlOperationId };
         lastSentRef = sentRef;
-        const r = await sendFrameLines(c, frame, "AAA", "szept");
+        const r = await sendFrameLines(c, frame, "AAA", "szept", sentRef);
         if (!characterOperationCurrent(operation)) return;
         // Rozpoznany blad tej operacji juz wykonal rollback i ustawil wynik.
         if (sentRef.failed) return;
@@ -5082,7 +5082,7 @@ async function doAcceptClick(): Promise<void> {
         lastSentAt = Date.now();
         const sentRef: SendOperationRef = { contactName: c.name, ctrl: "pair-accept", controlOperationId: controlOperationId };
         lastSentRef = sentRef;
-        const sent = await sendFrameLines(c, r.frame, "AAA", "szept");
+        const sent = await sendFrameLines(c, r.frame, "AAA", "szept", sentRef);
         if (!characterOperationCurrent(operation)) return;
         if (sentRef.failed) return;
         if (!sent.ok) {
@@ -5132,7 +5132,7 @@ async function doRejectClick(): Promise<void> {
         lastSentAt = Date.now();
         const sentRef: SendOperationRef = { contactName: c.name, ctrl: "pair-reject", controlOperationId: controlOperationId };
         lastSentRef = sentRef;
-        const sent = await sendFrameLines(c, frame, "AAA", "szept");
+        const sent = await sendFrameLines(c, frame, "AAA", "szept", sentRef);
         if (!characterOperationCurrent(operation)) return;
         // Rozpoznany blad juz ustawil wynik tej operacji.
         if (sentRef.failed) return;
@@ -5179,7 +5179,7 @@ async function doUnpairClick(): Promise<void> {
         lastSentAt = Date.now();
         const sentRef: SendOperationRef = { contactName: c.name, ctrl: "unpair", msgId: msgId, controlOperationId: controlOperationId };
         lastSentRef = sentRef;
-        const r = await sendFrameLines(c, frame, msgId);
+        const r = await sendFrameLines(c, frame, msgId, undefined, sentRef);
         if (!characterOperationCurrent(operation)) return;
         if (sentRef.failed) return;
         if (!r.ok) {
@@ -5254,7 +5254,7 @@ async function doResetNotifyClick(): Promise<void> {
         lastSentAt = Date.now();
         const sentRef: SendOperationRef = { contactName: c.name, ctrl: "reset", controlOperationId: controlOperationId };
         lastSentRef = sentRef;
-        const r = await sendFrameLines(c, frame, "AAA");
+        const r = await sendFrameLines(c, frame, "AAA", undefined, sentRef);
         if (!characterOperationCurrent(operation)) return;
         if (sentRef.failed) return;
         if (!r.ok) {
@@ -6581,7 +6581,7 @@ async function runWipe(): Promise<void> {
         lastSentAt = Date.now();
         const sentRef: SendOperationRef = { contactName: c.name, ctrl: "wipe", msgId: msgId, controlOperationId: controlOperationId };
         lastSentRef = sentRef;
-        const r = await sendFrameLines(c, sealed.frame, msgId);
+        const r = await sendFrameLines(c, sealed.frame, msgId, undefined, sentRef);
         if (!characterOperationCurrent(operation)) return;
         if (sentRef.failed) return;
         if (!r.ok) {
@@ -6652,7 +6652,7 @@ async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
             controlOperationId: controlOperationId,
         };
         lastSentRef = sentRef;
-        const r = await sendFrameLines(c, sealed.frame, msgId);
+        const r = await sendFrameLines(c, sealed.frame, msgId, undefined, sentRef);
         if (!characterOperationCurrent(operation)) return;
         if (sentRef.failed) return;
         if (!r.ok) {
@@ -6704,7 +6704,7 @@ async function mcDeleteLeg(host: Contact, entry: HistoryEntry, leg: McLeg, annou
             ctrl: "del-leg", msgId: msgId, controlOperationId: controlOperationId,
         };
         lastSentRef = sentRef;
-        const r = await sendFrameLines(rc, sealed.frame, msgId);
+        const r = await sendFrameLines(rc, sealed.frame, msgId, undefined, sentRef);
         if (!characterOperationCurrent(operation)) return false;
         if (sentRef.failed) return false;
         if (!r.ok) {
@@ -9450,7 +9450,7 @@ async function sendReactionQueued(c: Contact, e: HistoryEntry, emoji: number): P
     lastSentAt = Date.now();
     const sentRef: SendOperationRef = { contactName: c.name, ctrl: "react", msgId: msgId, controlOperationId: controlOperationId };
     lastSentRef = sentRef;
-    const r = await sendFrameLines(c, sealed.frame, msgId);
+    const r = await sendFrameLines(c, sealed.frame, msgId, undefined, sentRef);
     if (!characterOperationCurrent(operation)) return;
     if (sentRef.failed) {
         rollback();

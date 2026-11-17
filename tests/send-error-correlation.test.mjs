@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as wire from "../wire.js";
 
@@ -84,4 +85,21 @@ test("wiele linii tej samej operacji zachowuje niezalezne korelacje", OPTS, () =
   assert.equal(h.tracker.matchEcho(context("borii", "123ABDAAA-2")), true);
   assert.equal(h.tracker.matchError("szept"), multipart);
   assert.equal(h.tracker.matchError("szept"), null);
+});
+
+test("kazda akcja kontrolna przekazuje wlasna referencje do transportu", OPTS, () => {
+  const source = readFileSync(new URL("../index.ts", import.meta.url), "utf8");
+  const expectedCalls = [
+    'sendFrameLines(c, frame, "AAA", "szept", sentRef)',
+    'sendFrameLines(c, r.frame, "AAA", "szept", sentRef)',
+    'sendFrameLines(c, frame, msgId, undefined, sentRef)',
+    'sendFrameLines(c, frame, "AAA", undefined, sentRef)',
+    'sendFrameLines(c, sealed.frame, msgId, undefined, sentRef)',
+    'sendFrameLines(rc, sealed.frame, msgId, undefined, sentRef)',
+  ];
+  for (const call of expectedCalls) {
+    assert.ok(source.includes(call), "brak korelacji transportu: " + call);
+  }
+  const withoutReference = source.match(/sendFrameLines\([^\n]+\)/g) || [];
+  assert.deepEqual(withoutReference.filter((call) => !call.includes("sentRef")), []);
 });
