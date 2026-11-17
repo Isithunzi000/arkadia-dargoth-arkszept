@@ -1,0 +1,87 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import * as wire from "../wire.js";
+
+const OPTS = { timeout: 20000 };
+
+function harness(nowValue = 1000) {
+  let current = nowValue;
+  const tracker = new wire.SendErrorTracker({
+    timeoutMs: 3000,
+    now: () => current,
+  });
+  return {
+    tracker,
+    advance(ms) { current += ms; },
+  };
+}
+
+function context(recipient, payload, bearer = "szept") {
+  return { recipient, payload, bearer };
+}
+
+test("bledy gry koryguja operacje w kolejnosci odpowiedzi, nie ostatniej komendy", OPTS, () => {
+  const h = harness();
+  const first = { id: "pierwsza" };
+  const second = { id: "druga" };
+  h.tracker.register(first, context("borii", "123ABDAAA-1"));
+  h.tracker.register(second, context("celii", "123ABDBBB-2"));
+  assert.equal(h.tracker.matchError("szept"), first);
+  assert.equal(h.tracker.matchError("szept"), second);
+  assert.equal(h.tracker.matchError("szept"), null);
+});
+
+test("echo zamyka tylko wlasna korelacje takze przy odwrotnej kolejnosci", OPTS, () => {
+  const h = harness();
+  const first = { id: "pierwsza" };
+  const second = { id: "druga" };
+  h.tracker.register(first, context("borii", "123ABDAAA-1"));
+  h.tracker.register(second, context("celii", "123ABDBBB-2"));
+  assert.equal(h.tracker.matchEcho(context("Celii", "123ABDBBB-2")), true);
+  assert.equal(h.tracker.matchError("szept"), first);
+  assert.equal(h.tracker.matchError("szept"), null, "druga operacja ma juz poprawne echo");
+});
+
+test("pozny blad po echu pierwszej nogi trafia do drugiej", OPTS, () => {
+  const h = harness();
+  const first = { id: "pierwsza" };
+  const second = { id: "druga" };
+  h.tracker.register(first, context("borii", "123ABDAAA-1"));
+  h.tracker.register(second, context("celii", "123ABDBBB-2"));
+  assert.equal(h.tracker.matchEcho(context("borii", "123ABDAAA-1")), true);
+  assert.equal(h.tracker.matchError("szept"), second);
+});
+
+test("telepatia akceptuje kropke echa i nie konsumuje korelacji szeptu", OPTS, () => {
+  const h = harness();
+  const whisper = { id: "szept" };
+  const thought = { id: "telepatia" };
+  h.tracker.register(whisper, context("borii", "jawny szept"));
+  h.tracker.register(thought, context("borii", "123ABDAAA-1", "telepatia"));
+  assert.equal(h.tracker.matchEcho(context("Borii", "123ABDAAA-1.", "telepatia")), true);
+  assert.equal(h.tracker.matchError("telepatia"), null);
+  assert.equal(h.tracker.matchError("szept"), whisper);
+});
+
+test("odrzucenie lokalne i timeout usuwaja wylacznie techniczna korelacje", OPTS, () => {
+  const h = harness();
+  const rejected = { id: "odrzucona" };
+  const expired = { id: "przedawniona" };
+  const token = h.tracker.register(rejected, context("borii", "komenda-a"));
+  assert.equal(h.tracker.discard(token), true);
+  assert.equal(h.tracker.discard(token), false);
+  h.tracker.register(expired, context("celii", "komenda-b"));
+  h.advance(3001);
+  assert.equal(h.tracker.matchError("szept"), null);
+  assert.equal(h.tracker.matchEcho(context("celii", "komenda-b")), false);
+});
+
+test("wiele linii tej samej operacji zachowuje niezalezne korelacje", OPTS, () => {
+  const h = harness();
+  const multipart = { id: "wieloliniowa" };
+  h.tracker.register(multipart, context("borii", "123ABDAAA-1"));
+  h.tracker.register(multipart, context("borii", "123ABDAAA-2"));
+  assert.equal(h.tracker.matchEcho(context("borii", "123ABDAAA-2")), true);
+  assert.equal(h.tracker.matchError("szept"), multipart);
+  assert.equal(h.tracker.matchError("szept"), null);
+});

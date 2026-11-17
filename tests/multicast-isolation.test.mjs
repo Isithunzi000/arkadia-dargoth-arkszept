@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import test from "node:test";
+import { SendErrorTracker } from "../wire.js";
 
 const OPTS = { timeout: 20000 };
 const sourcePath = process.env.ARKSZEPT_TEST_INDEX
@@ -50,15 +51,17 @@ function concurrentTransportHarness() {
     const firstStarted = deferred();
     const releaseFirst = deferred();
     const conscious = functionSource("sendConsciousCommand")
-        .replace(/^async function sendConsciousCommand\([\s\S]*?\): Promise<boolean> \{/, "async function sendConsciousCommand(operation, command, sentRef) {");
+        .replace(/^async function sendConsciousCommand\([\s\S]*?\): Promise<boolean> \{/, "async function sendConsciousCommand(operation, command, sentRef) {")
+        .replace("    let errorCorrelation: unknown = null;", "    let errorCorrelation = null;");
     const transport = transportFunctionSource()
         .replace(/^async function sendFrameLines\([\s\S]*?\n\): Promise<[\s\S]*?> \{/, "async function sendFrameLines(c, frame, msgId, forceBearer, sentRef) {")
         .replace("    let lines: string[];", "    let lines;");
     const factory = new Function("deps", `
         const {
             captureCharacterOperation, characterOperationCurrent, syncCharacterContext,
-            refs, firstStarted, releaseFirst,
+            refs, firstStarted, releaseFirst, SendErrorTracker,
         } = deps;
+        const sendErrors = new SendErrorTracker({ timeoutMs: 3000, now: () => 1000 });
         let lastSentRef = null;
         const apiRef = { command: { async send(command) {
             refs.push(lastSentRef);
@@ -82,7 +85,7 @@ function concurrentTransportHarness() {
         captureCharacterOperation: (c) => ({ contact: c }),
         characterOperationCurrent: () => true,
         syncCharacterContext: () => true,
-        refs, firstStarted, releaseFirst,
+        refs, firstStarted, releaseFirst, SendErrorTracker,
     });
     return { api, refs, firstStarted, releaseFirst };
 }
@@ -129,8 +132,9 @@ function echoHarness() {
         const {
             apiRef, contacts, pendingSends, noticedEchoes, ambiguousPendingSends, window, controlEcho,
             trimEdges, MARKER2, ctlKey, isWindowOpen, renderHistory, printGame,
-            colorWhole, noticeEcho, noticeTelepathyEcho,
+            colorWhole, noticeEcho, noticeTelepathyEcho, SendErrorTracker,
         } = deps;
+        const sendErrors = new SendErrorTracker({ timeoutMs: 3000, now: () => 1000 });
         let activeContactName = null;
         ${functions}
         return handleEcho;
@@ -144,6 +148,7 @@ function echoHarness() {
         printGame: (text) => notices.push(text), colorWhole: (line) => ({ colored: line }),
         noticeEcho: (target) => "notka " + target,
         noticeTelepathyEcho: (target) => "notka telepatii " + target,
+        SendErrorTracker,
     });
     return { handle, notices, pendingSends, noticedEchoes };
 }

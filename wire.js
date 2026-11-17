@@ -355,6 +355,93 @@ export class EchoTracker {
 }
 
 /**
+ * Korelacja odpowiedzi gry z kolejnymi komendami jednej operacji lub wielu
+ * operacji. Blad bez adresata wybiera najstarsza oczekujaca komende danego
+ * nosnika; echo zdejmuje wylacznie rekord o zgodnym odbiorcy i payloadzie.
+ * Rejestr nie przechowuje wyniku operacji i nigdy go nie zmienia przy timeoutcie.
+ */
+export class SendErrorTracker {
+    /**
+     * @param {{timeoutMs: number, now: () => number}} opts
+     */
+    constructor(opts) {
+        this.timeoutMs = opts.timeoutMs;
+        this.now = opts.now;
+        /** @type {Array<{operation: any, sentAt: number, recipient: string,
+         * payload: string, bearer: string}>} */
+        this.records = [];
+    }
+
+    prune() {
+        const current = this.now();
+        this.records = this.records.filter((record) => current - record.sentAt <= this.timeoutMs);
+    }
+
+    /**
+     * @param {any} operation
+     * @param {{recipient: string, payload: string, bearer: string}} context
+     * @returns {any} token do selektywnego discard po lokalnym odrzuceniu
+     */
+    register(operation, context) {
+        this.prune();
+        const record = {
+            operation,
+            sentAt: this.now(),
+            recipient: String(context.recipient).trim().toLowerCase(),
+            payload: String(context.payload).trim(),
+            bearer: context.bearer,
+        };
+        this.records.push(record);
+        return record;
+    }
+
+    /** @param {any} token @returns {boolean} */
+    discard(token) {
+        const index = this.records.indexOf(token);
+        if (index < 0) return false;
+        this.records.splice(index, 1);
+        return true;
+    }
+
+    /**
+     * @param {{recipient: string, payload: string, bearer: string}} echo
+     * @returns {boolean} true tylko przy dokladnie jednym dopasowaniu
+     */
+    matchEcho(echo) {
+        this.prune();
+        const recipient = String(echo.recipient).trim().toLowerCase();
+        const payload = String(echo.payload).trim();
+        const hits = [];
+        for (let i = 0; i < this.records.length; i += 1) {
+            const record = this.records[i];
+            if (record.bearer !== echo.bearer || record.recipient !== recipient) continue;
+            let expected = record.payload;
+            if (record.bearer === "telepatia" && !expected.endsWith(".")) expected += ".";
+            if (record.payload !== payload && expected !== payload) continue;
+            hits.push(i);
+        }
+        if (hits.length !== 1) return false;
+        this.records.splice(hits[0], 1);
+        return true;
+    }
+
+    /**
+     * @param {string} bearer
+     * @returns {any|null} operacja najstarszej oczekujacej komendy nosnika
+     */
+    matchError(bearer) {
+        this.prune();
+        const index = this.records.findIndex((record) => record.bearer === bearer);
+        if (index < 0) return null;
+        return this.records.splice(index, 1)[0].operation;
+    }
+
+    clear() {
+        this.records.length = 0;
+    }
+}
+
+/**
  * Notka na ekran po stronie odbiorcy (zamiast linii szyfrogramu).
  * Swiadomie bez slowa "zaszyfrowana" - output.print laduje w logach sesji.
  * @param {string} sender imie nadawcy z regexa gry

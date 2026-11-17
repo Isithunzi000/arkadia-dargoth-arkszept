@@ -127,6 +127,7 @@ test("UI1 destroy resetuje caly stan transient i widokow", async () => {
     let inlineGuardAction = () => undefined;
     let lastSentAt = 0;
     let lastSentRef = {};
+    const sendErrors = { clear() {} };
     let busy = true;
     let entropyPool = {};
     let keygenAsync = {};

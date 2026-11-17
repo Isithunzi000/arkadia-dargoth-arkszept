@@ -7,6 +7,7 @@ import {
     MACHINE_SNAPSHOT_VERSION,
     MARKER2,
     Reassembler,
+    SendErrorTracker,
     TtlSet,
     armorPayload,
     base32Decode,
@@ -875,7 +876,7 @@ let enterSends = ENTER_SENDS_DEFAULT;
 // dirty state formularzy inline (dodaj/edytuj): opuszczenie brudnego
 // formularza (switch, menu, Escape, zamkniecie okna) pyta Zapisz/Odrzuc/Wroc
 let inlineDirty = false;
-let inlineSubmit: (() => void) | null = null;
+let inlineSubmit: (() => void | Promise<void>) | null = null;
 let inlineGuardAction: (() => void) | null = null;
 // okno kontekstowych bledow wysylki: ostatnia wyslana wiadomosc tekstowa
 // (gra zwraca "Szepnij komu co?" / "Slucham?" bez adresata)
@@ -892,8 +893,15 @@ type SendOperationRef = {
     msgId?: string;
     controlOperationId?: number;
     failed?: boolean;
+    sentLines?: number;
+    totalLines?: number;
+    transportComplete?: boolean;
 };
 let lastSentRef: SendOperationRef | null = null;
+const sendErrors = new SendErrorTracker({
+    timeoutMs: SEND_ERROR_WINDOW_MS,
+    now: () => Date.now(),
+});
 
 // ---------------------------------------------------------------------------
 // Small utilities
@@ -1188,16 +1196,26 @@ async function sendConsciousCommand(
     if (!characterOperationCurrent(operation)) return false;
     syncCharacterContext();
     if (!apiRef || !characterOperationCurrent(operation)) return false;
+    let errorCorrelation: unknown = null;
     try {
-        // Transporty niezaleznych operacji moga sie przeplatac miedzy awaitami.
-        // Bezposrednio przed kazda komenda przywracamy jej wlasna atrybucje.
+        // Kazda komenda ma wlasny rekord. Odpowiedz gry nie moze zostac
+        // przypisana do nowszej nogi tylko dlatego, ze jej transport sie zakonczyl.
         if (sentRef) {
             lastSentRef = sentRef;
             lastSentAt = Date.now();
+            const match = command.match(/^(szepnij|pomysl do) (\S+) ([\s\S]+)$/);
+            if (match) {
+                errorCorrelation = sendErrors.register(sentRef, {
+                    bearer: match[1] === "pomysl do" ? "telepatia" : "szept",
+                    recipient: match[2],
+                    payload: match[3],
+                });
+            }
         }
         await apiRef.command.send(command, false);
         return characterOperationCurrent(operation);
     } catch (err) {
+        if (errorCorrelation) sendErrors.discard(errorCorrelation);
         console.error("arkszept send error:", err);
         return false;
     }
@@ -1247,8 +1265,21 @@ async function sendFrameLines(
         };
     }
     let sentLines = 0;
+    if (sentRef) {
+        sentRef.sentLines = 0;
+        sentRef.totalLines = totalLines;
+    }
     for (const line of lines) {
         const sent = await sendConsciousCommand(operation, bearerCommandFor(bearer, c, line), sentRef);
+        if (sentRef && sentRef.failed) {
+            return {
+                ok: false,
+                status: sentLines > 0 ? "wyslano-czesciowo" : "nie-wyslano",
+                sentLines: sentLines,
+                totalLines: totalLines,
+                reason: "Błąd wysyłki w grze (linia " + (sentLines + 1) + "/" + totalLines + ")",
+            };
+        }
         if (!sent) {
             return {
                 ok: false,
@@ -1259,7 +1290,9 @@ async function sendFrameLines(
             };
         }
         sentLines += 1;
+        if (sentRef) sentRef.sentLines = sentLines;
     }
+    if (sentRef) sentRef.transportComplete = true;
     return { ok: true, status: "wyslano", sentLines: sentLines, totalLines: totalLines };
 }
 
@@ -1814,6 +1847,15 @@ const MC_ERROR_REASONS: Record<SendErrorKind, string> = {
     offline: "offline",
     inactive: "telepatia nie działa",
 };
+
+function mcFailureStatus(entry: HistoryEntry): string {
+    const legs = entry.recipients || [];
+    const failed = legs.filter((l) => l.status !== "wyslano" && l.status !== "pending");
+    if (failed.length === 0) return "";
+    const hasPartial = legs.some((l) => l.status === "wyslano-czesciowo");
+    return (hasPartial ? "Niepełny wynik: " : "Nie wysłano do ") +
+        failed.map((l) => l.name + " (" + humanizeSealReason(l.reason || "nie wysłano") + ")").join(", ");
+}
 // fala D: statusy bledu gry per akcja kontrolna (ctrl w lastSentRef) —
 // atrybucja nigdy nie spada na ostatnia wysylke tekstu
 const CTRL_ERROR_MSGS: Record<string, string> = {
@@ -1827,11 +1869,12 @@ const CTRL_ERROR_MSGS: Record<string, string> = {
     "react": "Nie wysłano reakcji do ",
 };
 
-function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind): AnsiAwareBuffer | null {
+function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind, bearer: Bearer): AnsiAwareBuffer | null {
     try {
         if (!apiRef) return line;
-        if (!lastSentRef || Date.now() - lastSentAt > SEND_ERROR_WINDOW_MS) return line;
-        const operation = lastSentRef;
+        const operation = sendErrors.matchError(bearer);
+        if (!operation) return line;
+        lastSentRef = operation;
         const contactName = operation.contactName;
         const entry = operation.entry;
         const mcLeg = operation.mcLeg;
@@ -1841,7 +1884,7 @@ function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind): AnsiAwa
         // Blad nalezy do tej konkretnej operacji. Kontynuacja po await
         // sprawdza operation.failed i nie moze nadpisac go sukcesem.
         operation.failed = true;
-        lastSentRef = null; // jednorazowe: kolejny blad w oknie = kolejna wysylka
+        lastSentRef = null;
         if (ctrl === "del-leg") {
             // C2: blad gry przy DELETE per noga — NIE ruszamy statusu
             // nogi wysylki (noga zostaje wyslano), tylko dedykowany
@@ -1911,22 +1954,25 @@ function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind): AnsiAwa
             if (isWindowOpen() && ui && activeContactName !== null) renderHistory();
             return null;
         }
-        let viewName = contactName;
-        if (mcLeg && entry) {
-            // U3: blad dotyczy biezacej nogi (kolejka szeregowa = jedna noga
-            // w locie); powod w wierszu statusu dymka, bez wpisu w historii
-            mcLeg.status = "nie-wyslano";
-            mcLeg.reason = MC_ERROR_REASONS[errKind];
-            mcAggregate(entry);
-        } else if (mcLeg) {
-            mcLeg.status = "nie-wyslano";
-            mcLeg.reason = MC_ERROR_REASONS[errKind];
+        if (mcLeg) {
+            const acceptedLines = Math.max(0, (operation.sentLines || 0) - (operation.transportComplete ? 1 : 0));
+            mcLeg.status = acceptedLines > 0 ? "wyslano-czesciowo" : "nie-wyslano";
+            mcLeg.reason = acceptedLines > 0
+                ? "wysłano częściowo: " + acceptedLines + " z " + operation.totalLines + " linii"
+                : MC_ERROR_REASONS[errKind];
+            if (entry) {
+                mcAggregate(entry);
+                const mcStatus = mcFailureStatus(entry);
+                if (mcStatus) setStatus(mcStatus, "error");
+            }
         } else if (entry) {
-            entry.status = "nie-wyslano";
+            const acceptedLines = Math.max(0, (operation.sentLines || 0) - (operation.transportComplete ? 1 : 0));
+            entry.status = acceptedLines > 0 ? "wyslano-czesciowo" : "nie-wyslano";
         }
+        let viewName = contactName;
         // zgas timeout echa, jesli wpis byl sledzony
         for (const [id, p] of pendingSends) {
-            if (p.entry === entry) {
+            if ((mcLeg && p.mcLeg === mcLeg) || (!mcLeg && p.entry === entry)) {
                 window.clearTimeout(p.timer);
                 pendingSends.delete(id);
                 if (p.viewName) viewName = p.viewName;
@@ -1937,7 +1983,7 @@ function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind): AnsiAwa
         if (c && !mcLeg) {
             appendHistory(c, { ts: Date.now(), dir: "info", kind: "error", text: msg });
         }
-        setStatus(msg, "error");
+        if (!mcLeg) setStatus(msg, "error");
         if (isWindowOpen() && ui && activeContactName === viewName) renderHistory();
         return null;
     } catch (err) {
@@ -1963,6 +2009,11 @@ function handleEcho(line: AnsiAwareBuffer, matches: RegExpMatchArray, bearer: Be
     try {
         if (!apiRef) return line;
         const tRaw = trimEdges(matches && matches[2] ? matches[2] : "");
+        sendErrors.matchEcho({
+            payload: tRaw,
+            recipient: matches && matches[1] ? matches[1] : "",
+            bearer: bearer,
+        });
         const tUpper = tRaw.toUpperCase();
         if (tUpper.indexOf(MARKER2) !== 0) return line;
 
@@ -6092,12 +6143,13 @@ function showInlineGuard(after: () => void): void {
     const save = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost", "Zapisz");
     const discard = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost", "Odrzuć");
     const back = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost", "Wróć");
-    save.addEventListener("click", () => {
+    save.addEventListener("click", async () => {
         // akcje odlozona bierzemy PRZED submit - pomyslny submit robi
-        // cancelInline, ktory czysci inlineGuardAction
+        // cancelInline, ktory czysci inlineGuardAction. Zapis jest asynchroniczny,
+        // wiec decyzje i odlozona akcje wykonujemy dopiero po jego zakonczeniu.
         const a = inlineGuardAction;
         const submit = inlineSubmit;
-        if (submit) submit();
+        if (submit) await submit();
         if (inlineMode === null) {
             // submit przeszedl (sam zrobil cancelInline) - odlozona akcja
             inlineGuardAction = null;
@@ -6215,7 +6267,7 @@ function buildAddInline(host: HTMLElement): void {
     err.style.display = "none";
 
     const submit = () => {
-        void confirmAddContact(nameInput.value, genitiveInput.value, dativeInput.value, err, nameInput, genitiveInput, dativeInput);
+        return confirmAddContact(nameInput.value, genitiveInput.value, dativeInput.value, err, nameInput, genitiveInput, dativeInput);
     };
     const onKey = (ev: KeyboardEvent) => {
         if (isImeKeyboardEvent(ev)) return;
@@ -6313,7 +6365,7 @@ function buildEditInline(host: HTMLElement): void {
     err.style.display = "none";
 
     const submit = () => {
-        void confirmEditContact(c, genitiveInput.value, dativeInput.value, err, genitiveInput, dativeInput);
+        return confirmEditContact(c, genitiveInput.value, dativeInput.value, err, genitiveInput, dativeInput);
     };
     const onKey = (ev: KeyboardEvent) => {
         if (isImeKeyboardEvent(ev)) return;
@@ -9217,6 +9269,7 @@ function resetCharacterRuntime(): void {
     inlineGuardAction = null;
     lastSentAt = -1e15;
     lastSentRef = null;
+    sendErrors.clear();
     busy = false;
     mcMode = "current";
     mcPicked = new Set<string>();
@@ -10233,22 +10286,22 @@ export async function init(api: PluginApi): Promise<PluginInfo> {
     );
         api.triggers.register(
         ERR_WHISPER_RE,
-        (line: AnsiAwareBuffer) => handleSendError(line, "generic"),
+        (line: AnsiAwareBuffer) => handleSendError(line, "generic", "szept"),
         TAG
     );
     api.triggers.register(
         ERR_TELEPATHY_RE,
-        (line: AnsiAwareBuffer) => handleSendError(line, "generic"),
+        (line: AnsiAwareBuffer) => handleSendError(line, "generic", "telepatia"),
         TAG
     );
     api.triggers.register(
         ERR_TELEPATHY_OFFLINE_RE,
-        (line: AnsiAwareBuffer) => handleSendError(line, "offline"),
+        (line: AnsiAwareBuffer) => handleSendError(line, "offline", "telepatia"),
         TAG
     );
     api.triggers.register(
         ERR_TELEPATHY_INACTIVE_RE,
-        (line: AnsiAwareBuffer) => handleSendError(line, "inactive"),
+        (line: AnsiAwareBuffer) => handleSendError(line, "inactive", "telepatia"),
         TAG
     );
 
@@ -10419,6 +10472,7 @@ export async function destroy(): Promise<void> {
     inlineGuardAction = null;
     lastSentAt = -1e15;
     lastSentRef = null;
+    sendErrors.clear();
     busy = false;
     apiRef = null;
     // A5: stan wyboru odbiorcow multicastu nie moze przetrwac destroy() -

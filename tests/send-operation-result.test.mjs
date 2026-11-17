@@ -22,10 +22,16 @@ function fnBody(name) {
 
 test("blad gry jest zapisany w referencji konkretnej operacji", OPTS, () => {
     const body = fnBody("handleSendError");
-    assert.match(body, /const operation = lastSentRef/);
+    assert.match(body, /const operation = sendErrors\.matchError\(bearer\)/);
     assert.match(body, /operation\.failed = true/);
     assert.ok(body.indexOf("operation.failed = true") < body.indexOf("lastSentRef = null"));
     assert.doesNotMatch(source, /pairCtrlSendFailed/);
+});
+
+test("blad jednej operacji nie czysci korelacji pozostalych", OPTS, () => {
+    const body = fnBody("handleSendError");
+    assert.match(body, /const operation = sendErrors\.matchError\(bearer\)/);
+    assert.doesNotMatch(body, /sendErrors\.clear\(\)/);
 });
 
 test("tekst rejestruje atrybucje przed transportem i nie nadpisuje bledu", OPTS, () => {

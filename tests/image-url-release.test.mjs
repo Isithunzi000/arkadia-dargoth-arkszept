@@ -336,6 +336,7 @@ test("zmiana postaci zwalnia historie wszystkich kontaktow bez duplikatow", OPTS
     const ambiguousPendingSends = { clear() {} };
     const controlEcho = { clear() {} };
     const noticedEchoes = { clear() {} };
+    const sendErrors = { clear() {} };
     const deletingEntries = { clear() {} };
     const claimedDrafts = { clear() {} };
     const window = { clearTimeout() {} };
