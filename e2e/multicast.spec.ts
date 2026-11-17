@@ -165,6 +165,9 @@ test.describe.serial('arkszept e2e: multicast (trzej gracze)', () => {
         await expect.poll(szepnijCount, {timeout: 15000}).toBe(n0 + 2);
         const msg = P.A.page.locator(`${POPUP} .arkszept-msg`, {hasText: 'kolejka szeregowa'}).first();
         await expect(msg.locator('.arkszept-mc-status')).toContainText('✓ wysłano: Bartek, Czeslaw');
+        // Po asercjach dostarcz zaległe echa. Bez tego rekordy tej operacji
+        // mogłyby przechwycić odmowę z następnego scenariusza w oknie 3 s.
+        await pumpAll(P.A, P.B, P.C);
     });
 
     test('04 blad gry przy nodze 2: fail z powodem u wlasciwego odbiorcy, noga 1 nietknieta', async () => {
