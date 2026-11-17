@@ -77,10 +77,20 @@ export async function installMockWebSocket(context: BrowserContext): Promise<voi
                     // zanim send() zwroci sterowanie do wtyczki. Opcjonalny
                     // fragment wybiera konkretna noge multicastu.
                     const rejection = rejectNextWhisper;
-                    if (rejection && /^szepnij\s/i.test(command) &&
-                        (rejection === true || command.toLowerCase().includes(rejection.toLowerCase()))) {
-                        rejectNextWhisper = null;
-                        globalScope.__pushText('Szepnij komu co?', 'comm');
+                    const whisper = command.match(/^szepnij\s+(\S+)\s+([\s\S]+)$/i);
+                    if (rejection && whisper) {
+                        if (rejection === true || command.toLowerCase().includes(rejection.toLowerCase())) {
+                            rejectNextWhisper = null;
+                            globalScope.__pushText('Szepnij komu co?', 'comm');
+                        } else {
+                            // Selektywna odmowa dotyczy pozniejszej nogi. Wczesniejsza
+                            // komenda musi najpierw otrzymac echo, aby tracker mogl
+                            // zwiazac odmowe z wlasciwa operacja.
+                            globalScope.__pushText(
+                                `Szepczesz do ${whisper[1]}: ${whisper[2]}`,
+                                'comm'
+                            );
+                        }
                     }
                 }
             }
