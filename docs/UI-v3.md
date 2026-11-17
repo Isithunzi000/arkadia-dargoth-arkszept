@@ -120,10 +120,10 @@ Dymki, TTL countdown, „nowe poniżej" i zwijanie duplikatów zostają bez
 zmian. Meta-wiersz pokazuje lokalny wynik świadomej operacji, nie stan
 odbiorcy:
 
-- wszystkie linie przekazane = `wyslano`;
+- wszystkie linie przekazane = `wyslano` (UI: „wysłano");
 - co najmniej jedna linia przekazana i co najmniej jedna nieprzekazana =
-  `wyslano-czesciowo`;
-- zero skutecznie przekazanych linii = `nie-wyslano`.
+  `wyslano-czesciowo` (UI: „wysłano częściowo");
+- zero skutecznie przekazanych linii = `nie-wyslano` (UI: „nie wysłano").
 
 Po błędzie wysyłka zatrzymuje się przed kolejną linią; nie ma
 automatycznego ponowienia, a szkic pozostaje dostępny do nowej,
@@ -359,3 +359,31 @@ klient; weryfikacja liczbowa odbywa się audytem na żywym kliencie
 (`getComputedStyle`), a nie stałymi z arkusza. Zmienne pośredniczące
 zostają celowo — rola semantyczna pluginu jest stabilna, nawet gdyby
 mapowanie miało się zmienić.
+
+## 17. Atomowe podglądy VoS i IoS
+
+Nowa operacja multimedialna nie niszczy ostatniego finalu przed własnym
+sukcesem. Błąd, anulowanie albo timeout zachowuje poprzedni opublikowany
+podgląd i szkic. Prowizoryczny obraz jest wyłącznie postępem i nie odblokowuje
+wysyłki. Dopiero skuteczny start nagrania usuwa stary obraz; dopiero
+opublikowany podgląd VoS usuwa obraz lub unieważnia jego przetwarzanie;
+dopiero opublikowany final obrazu przerywa stary VoS.
+
+Każda operacja ma własną generację. Późny wynik starej generacji jest
+ignorowany, a porażka zamyka wyłącznie własną operację. Zmiana `imgLast`,
+widoku panelu i listy odbiorców następuje po sukcesie, nie po rozpoczęciu
+przetwarzania. Wszystkie workery, timery, strumienie i Blob URL są zwalniane
+także po błędzie, anulowaniu, zmianie postaci i wyładowaniu.
+
+## 18. Wycofanie lokalnego DELETE po błędzie gry
+
+Lokalne przekazanie DELETE może usunąć wpis optymistycznie. Skorelowany błąd
+gry przywraca wpis, zdejmuje oznaczenie `deleted` z właściwej nogi i przywraca
+ręczne ponowienie. Dla multicastu wpis jest przywracany także wtedy, gdy
+usunęła go wcześniej inna noga. Pozostałe nogi i ich korelacje pozostają
+niezależne.
+
+Nowsze WIPE unieważnia oczekujące przywrócenie. Późny błąd DELETE nie może
+przywrócić wpisu po WIPE. Echo i timeout echa pełnią wyłącznie rolę
+techniczną i nie potwierdzają wykonania operacji u rozmówcy.
+

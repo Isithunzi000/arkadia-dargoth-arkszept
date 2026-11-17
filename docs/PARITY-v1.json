@@ -81,9 +81,12 @@
     }
   ],
   "byteIdenticalDocumentation": [
+    "docs/ARKSZEPT-v1.md",
     "docs/PORT.md",
     "docs/UI-v2.md",
-    "docs/WIRE-v2.md"
+    "docs/UI-v3.md",
+    "docs/WIRE-v2.md",
+    "docs/ZASADY-TRANSPORTU.md"
   ],
   "allowedArchitectureDifferences": [
     "www-shadow-dom",

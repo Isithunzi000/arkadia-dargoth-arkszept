@@ -67,7 +67,7 @@ Dark-first (wszystkie klienty docelowe są ciemne):
 | `arkszept-text` | #e6e8ec | tekst główny |
 | `arkszept-text-dim` | #9aa0ab | meta, timestampy |
 | `arkszept-accent` | #d99a4e | amber-miedź: akcent, CTA, stany ostrzegawcze |
-| `arkszept-ok` | #6fbf73 | zweryfikowano, dostarczono ✓ |
+| `arkszept-ok` | #6fbf73 | zweryfikowano, lokalny wynik „wysłano" ✓ |
 | `arkszept-danger` | #d9534f | akcje destrukcyjne |
 | `arkszept-border` | #2c313a | separatory |
 
@@ -85,7 +85,7 @@ Paleta awatarów kontaktów: kolory danych klienta `--popup-data-*`.
 
 ## 6. Ikony — uikit (jedna prawda dla wszystkich klientów)
 
-- **Jeden zestaw SVG** (źródło prawdy, stroke 1.5px, grid 24): kłódka-otwarta, kłódka-zamknięta, kłódka-przekreślona, tarcza-wykrzyknik, tarcza-check, plus, ⋮, strzałka-wstecz, check (dostarczono), zegar (częściowa dostawa), gwiazdka (nowa poniżej).
+- **Jeden zestaw SVG** (źródło prawdy, stroke 1.5px, grid 24): kłódka-otwarta, kłódka-zamknięta, kłódka-przekreślona, tarcza-wykrzyknik, tarcza-check, plus, ⋮, strzałka-wstecz, check (wysłano), zegar (przekazywanie), krzyżyk (nie wysłano), gwiazdka (nowa poniżej). Ikony opisują wyłącznie lokalny wynik transportu.
 - **Konsumencja per klient:** Dargoth/WWW → inline SVG (currentColor = tokeny). Mudlet/MudletWeb/CMUD → **rastery PNG** (16/24/32px, dwie wersje kolorystyczne: dim + accent) generowane raz z tego samego źródła SVG; brak fontów ikon (nieprzenośne). Fallback awaryjny w klientach Lua: znaki unicode (🔒/🔓/⚠/✓) tylko jeśli klient nie umie obrazków — nigdy jako wariant podstawowy.
 - Zero zależności zewnętrznych (żadnych CDN): zasoby w paczce.
 
@@ -96,7 +96,7 @@ Paleta awatarów kontaktów: kolory danych klienta `--popup-data-*`.
 
 ## 8. Zachowania v1 zachowane (nie ruszać w F3)
 
-Wybór kontaktu z listy, „nowe poniżej"/nieprzeczytane, formularze inline (dodaj/edytuj/usuń), znacznik „(jawnie)", ✓ dostarczono, częściowa dostawa — zegar → klik = pokaż brakujące części, wielolinijkowe dymki, zwijanie duplikatów (jeśli dostępne w kliencie).
+Wybór kontaktu z listy, „nowe poniżej"/nieprzeczytane, formularze inline (dodaj/edytuj/usuń), znacznik „(jawnie)", lokalne wyniki „wysłano", „wysłano częściowo" i „nie wysłano" wraz z liczbą linii oraz powodem błędu, wielolinijkowe dymki, zwijanie duplikatów (jeśli dostępne w kliencie).
 
 ## 9. Dostępność
 

@@ -19,8 +19,8 @@ ramki VoS na drucie (4 kodeki × tiery 6/3/2/1). 4.0.1: etykieta
 kodeka per odbiorca w podglądzie głosówki. 4.0.2 (fala naprawcza A1-A7):
 pendingSends pod kluczem kontakt:msgId + namespace ctl: dla echa kontrolek,
 vint EBML powyżej 32 bitów (2**), cap 32767 ms na SimpleBlock, teardown
-stanu multicastu w destroy(), walidacja Reassembler przed buforem,
-rotacja EntropyPool przy draw — wiersz „Do:" pokazuje
+stanu multicastu w destroy(), walidacja Reassembler przed buforem —
+wiersz „Do:" pokazuje
 per wariant „odbiorcy: kodek (N linii/linie/linii)", warianty łączone
 „ · " (plan zbiorczy pkt 2; meta zbiorcza „jakość: ..." bez zmian).
 4.0.3: dystrybucja — teksty audytowe z `6f9d75e` trafiły do
@@ -53,7 +53,7 @@ z otwartego pickera odbiorców na podglądzie VoS/IoS zamykał podgląd
 w stosie ESC; picker renderuje się na podglądem, więc w stosie musi
 być nad nim (pin TestC1EscStackOrder, e2e vos6.spec.ts webkit-b).
 4.0.16 (2026-10-27, fala AUDIO/UI): pełne `strictNullChecks`, poprawione
-sprzątanie dostarczonych nóg multicastu, AudioWorklet z ACK i kompletny
+sprzątanie technicznych korelacji nóg multicastu (bez potwierdzania odbioru), AudioWorklet z ACK i kompletny
 cykl życia nagrania; dirty guardy, jednolity stos Escape, outside-click,
 geometria emoji, modalny zoom z fokusem oraz teardown listenerów i
 obserwatorów bez kasowania trwałych danych. Wire/GMCP/LPC bez zmian.

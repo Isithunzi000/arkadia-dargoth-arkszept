@@ -326,35 +326,19 @@ Zużycie: 32 bajty na każdy keygen (każda wysłana oferta, każda
 akceptacja w stanie „niesparowany"). Zero losowości per wiadomość
 (nonce = licznik).
 
-Wodospad źródeł:
+Źródłem musi być CSPRNG hosta: **`/dev/urandom`** przez `io.open` w
+PUC Lua (Linux/macOS), backend `crypto.getRandomValues` w wasmoon oraz
+natywne `crypto.getRandomValues` w JS (Dargoth/WWW). Brak sprawnego
+CSPRNG przerywa keygen; nie wolno zastępować go własnym generatorem.
 
-1. **`/dev/urandom`** przez `io.open` — domyślne: PUC Lua (Linux/
-   macOS); wasmoon (mudlet-web, też przeglądarki mobilne) jako
-   wirtualne urządzenie Emscriptena z backendem
-   `crypto.getRandomValues`. W JS (Dargoth/WWW):
-   `crypto.getRandomValues` natywnie.
-2. **Pula entropii** (fallback, jedyna ścieżka na Windows desktop):
-   addytywna `SHA-256(pula ‖ nowy_składnik)`. Składniki: `os.time()`,
-   adresy sterty (`tostring({})`, ASLR), **timingi zdarzeń
-   sieciowych** z adaptera (jitter — niezależny od CPU i OS),
-   opcjonalny „mash" użytkownika (treść + timingi).
-3. **Próg odmowy**: pula nie wydaje pierwszego keygenu przed
-   zebraniem minimum **64 niezależnych zdarzeń czasowych** (sekundy
-   po zalogowaniu). Potem akumuluje dalej; każdy pobór to
-   `SHA-256(pula ‖ numer_poboru)` — niedestrukcyjne, niepowtarzalne.
-
-Ekstrakcja klucza prywatnego: `SHA-256(pula ‖ numer_poboru)` (32B),
-potem standardowy clamp X25519.
+CSPRNG wydaje 32 bajty klucza prywatnego, potem następuje standardowy
+clamp X25519.
 
 **Zakazy (twarde):** `math.random`/`math.randomseed` jako entropia
 (Lua 5.1: bez seeda deterministyczne, z `os.time()` ~31 bitów);
 `os.clock()` jako entropia (czas CPU, zależny od procesora); losowe
 nonce per wiadomość; konstrukcje wymagające WebCrypto w warstwie
 protokołu.
-
-Uczciwość: fallback słabszy niż CSPRNG, ale ≥64 zdarzeń × ~4–8 bitów
-daje 256+ bitów, a atakujący z modelu nie obserwuje wnętrza klienta
-ani timingów. Wystarczające z zapasem.
 
 ## 10. Diakrytyki i kodowanie
 
@@ -372,8 +356,7 @@ Brak kluczy instalacji — w spoczynku leży wyłącznie materiał aktywnych
 sesji i oczekujących ofert. Per kontakt: pub rozmówcy, ctx, klucze
 kierunkowe (albo shared + wyprowadzanie na starcie), send_counter,
 recv_counter, stan, flaga zweryfikowania, **najwyżej jedna oczekująca
-oferta (pub, priv)**. Per instalacja: stan puli entropii (licznik
-zdarzeń i poborów).
+oferta (pub, priv)**.
 
 Zasady (twarde):
 

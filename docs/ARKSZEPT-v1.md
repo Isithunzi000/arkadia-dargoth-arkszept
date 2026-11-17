@@ -441,21 +441,13 @@ kontakt); weryfikacja opcjonalna — szyfrowanie działa bez niej.
 Zużycie: 32 bajty na każdy keygen. Zero losowości per wiadomość
 (nonce = licznik).
 
-Wodospad źródeł:
+Źródłem musi być CSPRNG hosta: `/dev/urandom` przez `io.open` w PUC Lua
+(Linux/macOS), backend `crypto.getRandomValues` w wasmoon oraz natywne
+`crypto.getRandomValues` w JS (Dargoth/WWW). Brak sprawnego CSPRNG
+przerywa keygen; nie wolno zastępować go własnym generatorem.
 
-1. `/dev/urandom` przez `io.open` — PUC Lua (Linux/macOS); wasmoon
-   jako wirtualne urządzenie Emscriptena z backendem
-   `crypto.getRandomValues`. W JS (Dargoth/WWW): `crypto.getRandomValues`
-   natywnie.
-2. Pula entropii (fallback, jedyna ścieżka na Windows desktop):
-   addytywna `SHA-256(pula ‖ nowy_składnik)`. Składniki: `os.time()`,
-   adresy sterty, timingi zdarzeń sieciowych z adaptera, opcjonalny
-   „mash" użytkownika.
-3. Próg odmowy: pula nie wydaje pierwszego keygenu przed zebraniem
-   minimum 64 niezależnych zdarzeń czasowych.
-
-Ekstrakcja klucza prywatnego: `SHA-256(pula ‖ numer_poboru)` (32B),
-potem standardowy clamp X25519.
+CSPRNG wydaje 32 bajty klucza prywatnego, potem następuje standardowy
+clamp X25519.
 
 Zakazy (twarde): `math.random`/`math.randomseed` jako entropia;
 `os.clock()` jako entropia; losowe nonce per wiadomość; konstrukcje
@@ -476,8 +468,7 @@ Brak kluczy instalacji — w spoczynku leży wyłącznie materiał aktywnych
 sesji i oczekujących ofert. Per kontakt: pub rozmówcy, ctx, klucze
 kierunkowe (albo shared + wyprowadzanie na starcie), send_counter,
 recv_counter, stan, flaga zweryfikowania, **caps rozmówcy (1B)**,
-najwyżej jedna własna oczekująca oferta (pub, priv). Per instalacja:
-stan puli entropii.
+najwyżej jedna własna oczekująca oferta (pub, priv).
 
 Klucze storage (Dargoth, localStorage — prefiks `arkszept.`):
 
@@ -492,7 +483,6 @@ Klucze storage (Dargoth, localStorage — prefiks `arkszept.`):
 - `arkszept.enter_sends` — preferencja „Enter wysyła" (UI,
   niezależna od wersji protokołu).
 - `arkszept.v3.machine` — stan maszyny protokołu v3.
-- `arkszept.v3.entropy` — stan puli entropii (pkt. 8).
 - `arkszept.v3.ios.cooldown` — timestamp ostatniej wysyłki IMAGE
   (cooldown I2, pkt. 15.3; decyzja 28).
 
