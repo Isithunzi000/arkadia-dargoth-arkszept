@@ -210,6 +210,8 @@ type HistoryEntry = {
     // zwijany (mcExpanded = rozwiniety RAM-only)
     recipients?: McLeg[];
     mcExpanded?: boolean;
+    // Wpis zdjety przez zbiorcze DELETE; pozny blad dowolnej nogi moze go przywrocic.
+    deleteRemovalPending?: boolean;
     // VoS (U4b): bitstream glosowki RAM-only (efemerycznosc z zalozenia,
     // pkt. 16.7); replay dowolny w ramach sesji
     voice?: { codecId: number; durationMs: number; caption: string; bitstream: Uint8Array };
@@ -892,6 +894,9 @@ type SendOperationRef = {
     ctrl?: SendCtrl;
     msgId?: string;
     controlOperationId?: number;
+    hostName?: string;
+    entryIndex?: number;
+    entryRemovedByDelete?: boolean;
     failed?: boolean;
     sentLines?: number;
     totalLines?: number;
@@ -1869,6 +1874,17 @@ const CTRL_ERROR_MSGS: Record<string, string> = {
     "react": "Nie wysłano reakcji do ",
 };
 
+function sentHost(entry: HistoryEntry | undefined, hostName: string | undefined): Contact | null {
+    return hostName ? contacts.get(hostName) || null : null;
+}
+
+function restoreDeletedEntry(c: Contact, entry: HistoryEntry, entryIndex: number | undefined): void {
+    const originalIndex = Number.isInteger(entryIndex) && (entryIndex as number) >= 0
+        ? Math.min(entryIndex as number, c.history.length)
+        : c.history.length;
+    c.history.splice(originalIndex, 0, entry);
+}
+
 function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind, bearer: Bearer): AnsiAwareBuffer | null {
     try {
         if (!apiRef) return line;
@@ -1886,12 +1902,18 @@ function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind, bearer: 
         operation.failed = true;
         lastSentRef = null;
         if (ctrl === "del-leg") {
+            controlEcho.discard(ctlKey(msgId || "AAA"), controlOperationId);
             // C2: blad gry przy DELETE per noga — NIE ruszamy statusu
             // nogi wysylki (noga zostaje wyslano), tylko dedykowany
-            // status; × zostaje do retry
-            // fala discard: serwer ramki nie przyjal — echo nie nadejdzie,
-            // wiec oczekiwanie kasujemy od razu (symetria pair-offer/accept)
-            controlEcho.discard(ctlKey(msgId || "AAA"), controlOperationId);
+            // status; × zostaje do retry. Pozny blad cofa takze wpis
+            // zdjety przez inna noge tej samej operacji grupowej.
+            if (mcLeg) mcLeg.deleted = false;
+            const host = sentHost(entry, operation.hostName);
+            if (host && entry && entry.deleteRemovalPending && !host.history.includes(entry)) {
+                restoreDeletedEntry(host, entry, operation.entryIndex);
+                entry.deleteRemovalPending = false;
+            }
+            if (host && isWindowOpen() && ui && activeContactName !== null) renderHistory();
             setStatus("Nie wysłano usunięcia do " + contactName, "error");
             if (isWindowOpen() && ui && activeContactName !== null) renderHistory();
             return null;
@@ -1945,6 +1967,13 @@ function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind, bearer: 
         // Ta galaz nie zmienia historii; WIPE zatwierdza lokalne czyszczenie
         // dopiero po pelnym transporcie, wiec blad zostawia ja bez zmian.
         if (ctrl && CTRL_ERROR_MSGS[ctrl]) {
+            if (ctrl === "del") {
+                const c = contacts.get(contactName);
+                if (c && entry && operation.entryRemovedByDelete && !c.history.includes(entry)) {
+                    restoreDeletedEntry(c, entry, operation.entryIndex);
+                }
+                if (c && isWindowOpen() && ui && activeContactName !== null) renderHistory();
+            }
             // fala discard: ramki odrzucone przez gre nie dostana echa —
             // kasujemy oczekiwanie od razu. Klucz "AAA" dla ramek
             // pozasesyjnych (pair-reject/reset), msgId dla szyfrowanych
@@ -6549,6 +6578,7 @@ async function confirmDeleteContact(): Promise<void> {
 function commitWipeLocal(c: Contact): void {
     releaseContactImageUrls(c);
     vosPurgeContact(c.name); // U4b: wipe obejmuje glos (16.7)
+    for (const entry of c.history) entry.deleteRemovalPending = false;
     c.history = [];
     c.unseenCount = 0;
     if (isWindowOpen() && ui) {
@@ -6650,6 +6680,7 @@ async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
         const sentRef: SendOperationRef = {
             contactName: c.name, entry: e, ctrl: "del", msgId: msgId,
             controlOperationId: controlOperationId,
+            entryIndex: c.history.indexOf(e),
         };
         lastSentRef = sentRef;
         const r = await sendFrameLines(c, sealed.frame, msgId, undefined, sentRef);
@@ -6661,6 +6692,7 @@ async function doDeleteRemote(c: Contact, e: HistoryEntry): Promise<void> {
             return;
         }
         removeEntry(c, e);
+        sentRef.entryRemovedByDelete = !c.history.includes(e);
         setStatus("Wysłano żądanie usunięcia do " + c.name, "success");
     } catch (err) {
         if (!characterOperationCurrent(operation)) return;
@@ -6702,6 +6734,7 @@ async function mcDeleteLeg(host: Contact, entry: HistoryEntry, leg: McLeg, annou
         const sentRef: SendOperationRef = {
             contactName: rc.name, entry: entry, mcLeg: leg,
             ctrl: "del-leg", msgId: msgId, controlOperationId: controlOperationId,
+            hostName: host.name, entryIndex: host.history.indexOf(entry),
         };
         lastSentRef = sentRef;
         const r = await sendFrameLines(rc, sealed.frame, msgId, undefined, sentRef);
@@ -6754,7 +6787,10 @@ function mcDelLegSent(meta: { hostName?: string; entry?: HistoryEntry; leg?: McL
     const completed = legs.every((l) => l.deleted || l.status === "nie-wyslano");
     if (completed) {
         const host = meta.hostName ? contacts.get(meta.hostName) : null;
-        if (host) removeEntry(host, meta.entry);
+        if (host && host.history.includes(meta.entry)) {
+            removeEntry(host, meta.entry);
+            meta.entry.deleteRemovalPending = true;
+        }
     }
     if (isWindowOpen() && ui && activeContactName !== null) renderHistory();
     return completed;

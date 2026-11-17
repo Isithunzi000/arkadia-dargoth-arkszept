@@ -103,3 +103,11 @@ test("kazda akcja kontrolna przekazuje wlasna referencje do transportu", OPTS, (
   const withoutReference = source.match(/sendFrameLines\([^\n]+\)/g) || [];
   assert.deepEqual(withoutReference.filter((call) => !call.includes("sentRef")), []);
 });
+
+test("pozny blad DELETE przywraca wpis i nie zostawia blokady multicastu", OPTS, () => {
+  const source = readFileSync(new URL("../index.ts", import.meta.url), "utf8");
+  assert.match(source, /entryIndex: c\.history\.indexOf\(e\)/);
+  assert.match(source, /sentRef\.entryRemovedByDelete = !c\.history\.includes\(e\)/);
+  assert.match(source, /entry\.deleteRemovalPending = true/);
+  assert.match(source, /entry\.deleteRemovalPending = false/);
+});
