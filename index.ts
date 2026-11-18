@@ -149,7 +149,7 @@ const ERR_TELEPATHY_RE = /^Slucham\?$/;
 const ERR_TELEPATHY_OFFLINE_RE = /^Wydaje sie, ze nikt cie nie uslyszal\.$/;
 // telepatia niedostepna (albo zla skladnia) - gra odpowiada tak samo
 const ERR_TELEPATHY_INACTIVE_RE = /^Pomysl sobie \[co\] \?$/;
-const ERR_WHISPER_RE = /^Szepnij komu co\?$/;
+const ERR_WHISPER_RE = /^(?:Szepnij komu co\?|Nie widzisz takiej postaci\.)$/;
 
 
 

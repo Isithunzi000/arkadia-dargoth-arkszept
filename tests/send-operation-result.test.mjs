@@ -75,3 +75,13 @@ test("kazda kontrolka sprawdza blad wlasnej operacji po await", OPTS, () => {
         assert.match(body, guard, `${name}: brak ochrony wyniku`);
     }
 });
+
+test("blad szeptu rozpoznaje brak argumentow i nieznana postac", OPTS, () => {
+    const declaration = source.match(/^const ERR_WHISPER_RE = (.+);$/m);
+    assert.ok(declaration, "brak deklaracji ERR_WHISPER_RE");
+    const pattern = new Function(`return (${declaration[1]});`)();
+    assert.equal(pattern.test("Szepnij komu co?"), true);
+    assert.equal(pattern.test("Nie widzisz takiej postaci."), true);
+    assert.equal(pattern.test("Nie widzisz zadnego wyjscia."), false);
+    assert.equal(pattern.test("Slucham?"), false, "telepatia ma osobny trigger");
+});
