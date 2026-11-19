@@ -6,7 +6,7 @@ import test from "node:test";
 
 import { createIosPreviewState } from "../ios_state.js";
 import { assertImageWireFit } from "../ios.js";
-import { buildImageInner } from "../wire.js";
+import { buildImageInner, telepathyCommand, whisperCommand } from "../wire.js";
 
 const OPTS = { timeout: 20000 };
 const sourcePath = process.env.ARKSZEPT_TEST_INDEX
@@ -147,6 +147,8 @@ function contactFixture() {
   return {
     name: "KontaktTest",
     bearer: "szept",
+    dative: "KontaktowiTest",
+    genitive: "KontaktuTest",
     encryptOut: true,
     history: [],
     unseenCount: 0,
@@ -210,7 +212,7 @@ function uiHarness() {
 function sendHarness() {
   const iosSt = createIosPreviewState();
   const contact = contactFixture();
-  const calls = { transport: 0, cooldown: 0, statuses: [], operations: 0 };
+  const calls = { transport: 0, cooldown: 0, statuses: [], operations: 0, commands: [] };
   const gate = deferred();
   const body = `
     let iosPreview = null;
@@ -242,8 +244,10 @@ function sendHarness() {
     const renderBackBadge = () => undefined;
     const renderNewBelow = () => undefined;
     const renderContactList = () => undefined;
-    const sendMulticastLeg = async (_host, _recipient, _entry, leg) => {
+    const sendMulticastLeg = async (_host, _recipient, entry, leg, _inner, forceBearer) => {
       deps.calls.transport += 1;
+      const selectedBearer = forceBearer || bearerOf(contact);
+      deps.calls.commands.push(bearerCommandFor(selectedBearer, contact, "PAYLOAD"));
       leg.status = "wyslano";
       await deps.gate.promise;
     };
@@ -254,6 +258,10 @@ function sendHarness() {
     const appendHistory = (c, entry) => { c.history.push(entry); };
     const buildImageInner = deps.buildImageInner;
     const assertImageWireFit = deps.assertImageWireFit;
+    const telepathyCommand = deps.telepathyCommand;
+    const whisperCommand = deps.whisperCommand;
+    ${functionSource("normalizeComposerText")}
+    ${functionSource("bearerCommandFor")}
     ${functionSource("missingForms")}
     ${functionSource("gateForms")}
     ${optionalFunctionSource("clearIosPreviewUrl")}
@@ -269,6 +277,7 @@ function sendHarness() {
   return {
     ...compile(body, {
       iosSt, contact, calls, gate, buildImageInner, assertImageWireFit,
+      telepathyCommand, whisperCommand,
     }),
     iosSt,
     contact,
@@ -400,6 +409,28 @@ test("5.11 brak form kontaktu blokuje obraz przed transportem", OPTS, async () =
   assert.ok(h.calls.statuses.some(([text, kind]) =>
     kind === "error" && text.includes("Brakuje form dla KontaktTest: celownik (wysyłka obrazu)")
   ));
+});
+
+test("5.12 obraz zachowuje nosnik wpisu, komendy i ikony", OPTS, async () => {
+  for (const bearer of ["telepatia", "szept"]) {
+    const h = sendHarness();
+    h.contact.bearer = bearer;
+    publishReady(h);
+    const pending = h.sendIosPreview();
+    await new Promise((resolve) => setImmediate(resolve));
+    h.gate.resolve();
+    await pending;
+    const image = h.contact.history.find((entry) => entry.image);
+    assert.equal(image?.bearer, bearer, "wpis obrazu zachowuje nosnik kontaktu");
+    assert.equal(h.calls.transport, 1);
+    assert.equal(h.calls.commands.length, 1);
+    assert.match(h.calls.commands[0], bearer === "telepatia"
+      ? /^pomysl do KontaktuTest PAYLOAD$/
+      : /^szepnij KontaktowiTest PAYLOAD$/);
+  }
+  const render = functionSource("renderHistory");
+  assert.match(render, /e\.bearer === "telepatia"/);
+  assert.match(render, /swIcon\("telepathy"\)/, "wpis telepatii ma widoczna ikone nosnika");
 });
 
 test("5.11 dwa wywolania tworza najwyzej jedna operacje", OPTS, async () => {

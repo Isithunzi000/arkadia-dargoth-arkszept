@@ -9195,6 +9195,7 @@ async function sendIosPreview(): Promise<void> {
         ts: Date.now(),
         dir: "out",
         text: imageLabelText(p.width, p.height, p.caption),
+        bearer: bearerOf(c),
         status: "pending",
         image: { format: p.format, width: p.width, height: p.height, caption: p.caption, bytes: p.encoded },
     };
