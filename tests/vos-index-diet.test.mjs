@@ -8,8 +8,8 @@
 //     (zapisany w stanie vosRecording), nie do VOICE_HARD_STOP_SOLO_MS
 //   * vosProcessAudioFile: PCM w oryginalnej probkowaniu, cap solo =
 //     8720 ms (nie 30 s), encodeOpusWebm ZAWSZE gdy jest plan diety
-//     (przed fala: tylko <= 2600 ms — to byl glowny zrodlo "chujowej
-//     jakosci"), bitrate z tieru, dla N >= 4 brak enkodowania Opus
+//     (przed zmiana: tylko <= 2600 ms — to byl glowny zrodlo niskiej
+//     jakosci), bitrate z tieru, dla N >= 4 brak enkodowania Opus
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
