@@ -901,6 +901,7 @@ type SendOperationRef = {
     sentLines?: number;
     totalLines?: number;
     transportComplete?: boolean;
+    successEntry?: HistoryEntry;
 };
 let lastSentRef: SendOperationRef | null = null;
 const sendErrors = new SendErrorTracker({
@@ -1927,6 +1928,7 @@ function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind, bearer: 
             const c = contacts.get(contactName);
             if (c) {
                 c.machine.clickPairFailed();
+                if (operation.successEntry) removeEntry(c, operation.successEntry);
                 appendHistory(c, {
                     ts: Date.now(),
                     dir: "info",
@@ -5050,12 +5052,13 @@ async function doPairClick(): Promise<void> {
             setStatus("Nie wysłano: " + humanizeSealReason(r.reason), "error");
             return;
         }
-        appendHistory(c, {
+        sentRef.successEntry = {
             ts: Date.now(),
             dir: "info",
             kind: "info",
             text: "Wysłano ofertę parowania dla " + c.name,
-        });
+        };
+        appendHistory(c, sentRef.successEntry);
         printGame("Wysłano zaproszenie do tajemniczej rozmowy dla " + c.name);
         setStatus("Wysłano ofertę parowania dla " + c.name, "success");
         renderHistory();

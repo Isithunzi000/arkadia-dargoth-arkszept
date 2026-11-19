@@ -85,3 +85,86 @@ test("blad szeptu rozpoznaje brak argumentow i nieznana postac", OPTS, () => {
     assert.equal(pattern.test("Nie widzisz zadnego wyjscia."), false);
     assert.equal(pattern.test("Slucham?"), false, "telepatia ma osobny trigger");
 });
+
+
+function pairRollbackHarness() {
+    const contact = {
+        name: "KontaktTest",
+        history: [],
+        machine: {
+            clickPair: () => ({ ok: true, frame: new Uint8Array([1]) }),
+            clickPairFailed: () => { contact.rollbacks += 1; },
+        },
+        rollbacks: 0,
+    };
+    const statuses = [];
+    let operation = null;
+    const pair = fnBody("doPairClick")
+        .replace("async function doPairClick(): Promise<void> {", "async function doPairClick() {")
+        .replace("        let frame: Uint8Array;", "        let frame;")
+        .replace("const sentRef: SendOperationRef =", "const sentRef =");
+    const failure = fnBody("handleSendError")
+        .replace("function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind, bearer: Bearer): AnsiAwareBuffer | null {", "function handleSendError(line, errKind, bearer) {");
+    const factory = new Function("deps", `
+        const {
+            contact, statuses, setOperation, getOperation,
+        } = deps;
+        const apiRef = {};
+        const activeContactName = contact.name;
+        const contacts = new Map([[contact.name, contact]]);
+        const ui = null;
+        let lastSentAt = -1;
+        let lastSentRef = null;
+        const activeContact = () => contact;
+        const captureCharacterOperation = () => ({});
+        const characterOperationCurrent = () => true;
+        const gateForms = () => true;
+        const hasSubtle = () => true;
+        const setBusy = () => undefined;
+        const humanizeSealReason = String;
+        const registerControlEcho = () => 7;
+        const sendFrameLines = async (_c, _frame, _msgId, _bearer, sentRef) => {
+            setOperation(sentRef);
+            return { ok: true };
+        };
+        const appendHistory = (c, entry) => { c.history.push(entry); };
+        const removeEntry = (c, entry) => { c.history = c.history.filter((item) => item !== entry); };
+        const printGame = () => undefined;
+        const setStatus = (...args) => { statuses.push(args); };
+        const renderHistory = () => undefined;
+        const renderPairZone = () => undefined;
+        const controlEcho = { discard: () => undefined };
+        const ctlKey = (value) => value;
+        const isWindowOpen = () => false;
+        const sendErrors = { matchError: () => getOperation() };
+        ${pair}
+        ${failure}
+        return { pair: doPairClick, fail: () => handleSendError({}, "generic", "szept") };
+    `);
+    return {
+        ...factory({
+            contact, statuses,
+            setOperation: (value) => { operation = value; },
+            getOperation: () => operation,
+        }),
+        contact,
+        statuses,
+    };
+}
+
+test("pozny blad oferty usuwa wczesniejszy optymistyczny sukces", OPTS, async () => {
+    const h = pairRollbackHarness();
+    await h.pair();
+    assert.deepEqual(h.contact.history.map((entry) => entry.text), [
+        "Wysłano ofertę parowania dla KontaktTest",
+    ]);
+    assert.equal(h.fail(), null);
+    assert.equal(h.contact.rollbacks, 1);
+    assert.deepEqual(h.contact.history.map((entry) => entry.text), [
+        "Nie wysłano oferty parowania do KontaktTest — spróbuj ponownie",
+    ]);
+    assert.deepEqual(h.statuses.at(-1), [
+        "Nie wysłano oferty parowania do KontaktTest — spróbuj ponownie",
+        "error",
+    ]);
+});
