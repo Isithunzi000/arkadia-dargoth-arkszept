@@ -251,8 +251,11 @@ function sendHarness() {
     const iosCooldownStart = async () => { deps.calls.cooldown += 1; return true; };
     const humanizeSealReason = () => "blad";
     const renderImgGate = () => undefined;
+    const appendHistory = (c, entry) => { c.history.push(entry); };
     const buildImageInner = deps.buildImageInner;
     const assertImageWireFit = deps.assertImageWireFit;
+    ${functionSource("missingForms")}
+    ${functionSource("gateForms")}
     ${optionalFunctionSource("clearIosPreviewUrl")}
     ${optionalFunctionSource("iosSendOperation")}
     ${optionalFunctionSource("iosSendDisabled")}
@@ -379,6 +382,24 @@ test("5.11 brak szyfrowania lub odbiorcy oznacza zero operacji transportu", OPTS
   await noRecipient.sendIosPreview();
   noRecipient.gate.resolve();
   assert.equal(noRecipient.calls.transport, 0, "brak aktualnego odbiorcy");
+});
+
+test("5.11 brak form kontaktu blokuje obraz przed transportem", OPTS, async () => {
+  const h = sendHarness();
+  publishReady(h);
+  h.contact.dative = "";
+  const pending = h.sendIosPreview();
+  await new Promise((resolve) => setImmediate(resolve));
+  const transportCalls = h.calls.transport;
+  h.gate.resolve();
+  await pending;
+  assert.equal(transportCalls, 0, "pusty celownik nie moze trafic na drut");
+  assert.equal(h.calls.cooldown, 0, "odrzucony obraz nie uruchamia blokady czasowej");
+  const image = h.contact.history.find((entry) => entry.image);
+  assert.equal(image?.status, "nie-wyslano");
+  assert.ok(h.calls.statuses.some(([text, kind]) =>
+    kind === "error" && text.includes("Brakuje form dla KontaktTest: celownik (wysyłka obrazu)")
+  ));
 });
 
 test("5.11 dwa wywolania tworza najwyzej jedna operacje", OPTS, async () => {

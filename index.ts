@@ -9217,6 +9217,13 @@ async function sendIosPreview(): Promise<void> {
     }
     // IoS 1-do-1: jedna noga, szeptem (telepatia zakazana - v1.4)
     const leg: McLeg = { name: c.name, status: "pending" };
+    if (!gateForms(c, bearerOf(c), "wysyłka obrazu")) {
+        leg.status = "nie-wyslano";
+        leg.reason = "zła forma";
+        entry.status = "nie-wyslano";
+        if (isWindowOpen() && ui && activeContactName === c.name) renderHistory();
+        return;
+    }
     try {
         await sendMulticastLeg(c, c, entry, leg, inner, bearerOf(c) === "telepatia" ? undefined : "szept");
     } catch (err) {
