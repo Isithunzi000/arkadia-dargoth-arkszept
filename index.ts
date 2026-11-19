@@ -7247,6 +7247,12 @@ async function sendMulticast(host: Contact, m: string, draft: DraftOperation): P
         }
         if (leg.status !== "wyslano") failed.push({ name: leg.name, reason: leg.reason || "nie wysłano" });
     }
+    // Pozny blad gry moze zmienic wczesniejsza noge podczas obslugi kolejnej.
+    // Koncowy komunikat zawsze korzysta z aktualnych stanow wszystkich nog.
+    failed.length = 0;
+    for (const leg of legs) {
+        if (leg.status !== "wyslano") failed.push({ name: leg.name, reason: leg.reason || "nie wysłano" });
+    }
     mcAggregate(entry);
     if (entry.status === "wyslano") {
         if (ttlSec !== null) entry.expiresAt = Date.now() + ttlSec * 1000;

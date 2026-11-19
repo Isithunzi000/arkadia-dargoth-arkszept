@@ -198,7 +198,7 @@ test("transport uzywa nosnika przechwyconego dla operacji", OPTS, () => {
     assert.match(leg, /sendFrameLines\(rc, sealed\.frame, msgId, bearer, sentRef\)/);
 });
 
-function multicastHarness() {
+function multicastHarness(options = {}) {
     const host = { name: "KontaktA", history: [], unseenCount: 1 };
     const targets = [
         { name: "KontaktB", encryptOut: true },
@@ -240,8 +240,16 @@ function multicastHarness() {
         captureCharacterOperation: () => ({}), noteSent: () => ({}),
         sendConsciousCommand: async () => true, bearerCommandFor: () => "", characterOperationCurrent: () => true,
         gateForms: () => true, mcTextInner: () => new Uint8Array([1]),
-        sendMulticastLeg: async (_host, rc, _entry, leg) => {
+        sendMulticastLeg: async (_host, rc, entry, leg) => {
             attempts.push(rc.name);
+            if (rc.name === "KontaktB" && options.lateFirstFailure) {
+                leg.status = "wyslano";
+                return;
+            }
+            if (rc.name === "KontaktC" && options.lateFirstFailure) {
+                entry.recipients[0].status = "nie-wyslano";
+                entry.recipients[0].reason = "zła forma albo offline";
+            }
             if (rc.name === "KontaktB") throw new Error("awaria testowa nogi");
             leg.status = "wyslano";
         },
@@ -269,4 +277,18 @@ test("awaria jednej nogi nie zatrzymuje pozostalych i nie czysci szkicu", OPTS, 
     assert.equal(entry.expiresAt, undefined);
     assert.equal(h.clearCount, 0);
     assert.equal(h.statuses.at(-1)[1], "error");
+});
+
+
+test("pozny blad pierwszej nogi wraca do koncowego komunikatu multicastu", OPTS, async () => {
+    const h = multicastHarness({ lateFirstFailure: true });
+    await h.run();
+    const entry = h.host.history[0];
+    assert.deepEqual(entry.recipients.map((leg) => leg.status), ["nie-wyslano", "wyslano"]);
+    assert.equal(entry.status, "wyslano-czesciowo");
+    assert.equal(h.clearCount, 0, "czesciowy wynik nie moze wyczyscic szkicu");
+    assert.deepEqual(h.statuses.at(-1), [
+        "Nie wysłano do KontaktB (zła forma albo offline)",
+        "error",
+    ]);
 });
