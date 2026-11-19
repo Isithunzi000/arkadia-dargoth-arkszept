@@ -1495,7 +1495,7 @@ function dispatchInner(
     }
     if (r.kind === "reaction") {
         // U6c: reakcja odbierana cicho (toggle na wpisie, zero odpowiedzi)
-        reactionIncoming(contact, r.emoji, r.counter);
+        reactionIncoming(contact, r.emoji, r.counter, r.dir);
         return;
     }
     // nieznany typ wewnetrzny (np. ramka z innej wersji): cicho polkniety
@@ -1510,7 +1510,7 @@ function deleteIncoming(contact: Contact, counters: number[]): void {
     const set = new Set(counters);
     let removed = 0;
     contact.history = contact.history.map((e) => {
-        if (e.counter === undefined || !set.has(e.counter)) return e;
+        if (e.dir !== "in" || e.counter === undefined || !set.has(e.counter)) return e;
         if (e.sessionFp !== fp) return e; // inna epoka sesji - cicho
         revokeImageUrl(e);
         removed++;
@@ -9484,7 +9484,7 @@ async function sendReactionQueued(c: Contact, e: HistoryEntry, emoji: number): P
     renderHistory();
     let sealed: { ok: true; frame: Uint8Array } | { ok: false; reason: string };
     try {
-        sealed = await c.machine.session.seal(buildReactionInner(emoji, e.counter));
+        sealed = await c.machine.session.seal(buildReactionInner(emoji, e.counter, e.dir));
         if (!characterOperationCurrent(operation)) return;
     } catch (err) {
         if (!characterOperationCurrent(operation)) return;
@@ -9520,10 +9520,11 @@ async function sendReactionQueued(c: Contact, e: HistoryEntry, emoji: number): P
 
 // odebrana reakcja: toggle na wpisie z biezacej epoki; brak wpisu = cicho
 // (idempotentne, replay-safe, zero odpowiedzi na drut - jak DELETE)
-function reactionIncoming(contact: Contact, emoji: number, counter: number): void {
+function reactionIncoming(contact: Contact, emoji: number, counter: number, sourceDir: "in" | "out" | undefined): void {
     const fp = fp8Hex(contact.machine.fp8);
+    const targetDir = sourceDir === "in" ? "out" : sourceDir === "out" ? "in" : null;
     const target = contact.history.find(
-        (e) => e.counter === counter && e.sessionFp === fp
+        (e) => (targetDir === null || e.dir === targetDir) && e.counter === counter && e.sessionFp === fp
     );
     if (target) {
         toggleReactionLocal(target, emoji, contact.name);

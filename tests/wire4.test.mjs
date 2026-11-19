@@ -20,6 +20,21 @@ describe("U6c: ramka REACTION", () => {
         assert.equal(inner.length, 6);
     });
 
+    test("rozszerzony layout przenosi kierunek wpisu reagujacego", () => {
+        const kp = { priv: new Uint8Array(32).fill(5) };
+        kp.pub = x25519Base(kp.priv);
+        const m = new ContactMachine2({ generateKeyPair: () => kp, persist: () => true, caps: 0x1f });
+        const inner = buildReactionInner(2, 300, "in");
+        assert.equal(inner.length, 7);
+        assert.equal(inner[6], 1);
+        const r = m.applyInner(inner);
+        assert.deepEqual({ kind: r.kind, emoji: r.emoji, counter: r.counter, dir: r.dir },
+            { kind: "reaction", emoji: 2, counter: 300, dir: "in" });
+        assert.equal(m.applyInner(buildReactionInner(2, 300, "out")).dir, "out");
+        assert.throws(() => buildReactionInner(2, 300, "info"));
+        assert.equal(m.applyInner(new Uint8Array([0x07, 2, 0, 0, 1, 44, 2])).kind, "unknown");
+    });
+
     test("walidacja: emoji_id poza zakresem i counter poza uint32 odrzucane", () => {
         assert.throws(() => buildReactionInner(-1, 1));
         assert.throws(() => buildReactionInner(REACTION_EMOJIS.length, 1));

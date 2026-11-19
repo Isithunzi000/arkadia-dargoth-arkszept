@@ -258,7 +258,7 @@ Ramki wewnętrzne (plaintext wewnątrz MSG, pierwszy bajt):
 | 0x04 | IMAGE | rekord IoS (pkt. 15.2) | obraz do historii (moduł IoS) |
 | 0x05 | TEXT_TIMED | ttl_sec(4B BE) ‖ UTF-8 | znikająca wiadomość (F9; numeracja z cesury v3) |
 | 0x06 | DELETE | count(1) ‖ liczniki(4B BE × count) | kasowanie wiadomości (F10; numeracja z cesury v3) |
-| 0x07 | REACTION | emoji_id(1) ‖ counter(4B BE) | reakcja emoji (U6c): toggle per osoba, cel = licznik MSG z bieżącej epoki sesji (jak DELETE); odbiorca nigdy nie odpowiada; paleta: 0=👍 1=👎 2=❤️ 3=🙂 4=🙁 |
+| 0x07 | REACTION | emoji_id(1) ‖ counter(4B BE) [‖ dir(1)] | reakcja emoji (U6c): toggle per osoba, cel = licznik MSG z bieżącej epoki sesji (jak DELETE); nowa ramka przenosi kierunek wpisu reagującego (`0=out`, `1=in`), a odbiorca go odwraca; stary format 6-bajtowy zachowuje dotychczasowy fallback; odbiorca nigdy nie odpowiada; paleta: 0=👍 1=👎 2=❤️ 3=🙂 4=🙁 |
 
 Uwagi projektowe:
 

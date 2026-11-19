@@ -194,6 +194,35 @@ test("zdalne DELETE zwalnia tylko wpis biezacej epoki i jest idempotentne", OPTS
   assert.equal(oldEpoch.image.url, "blob:stara-epoka");
 });
 
+test("zdalne DELETE nie usuwa wlasnej wiadomosci o tym samym liczniku", OPTS, () => {
+  const incoming = imageEntry("blob:przychodzacy", { counter: 7, sessionFp: "epoka" });
+  const outgoing = imageEntry("blob:wychodzacy", {
+    counter: 7, sessionFp: "epoka", dir: "out",
+  });
+  const contact = {
+    name: "KontaktA",
+    history: [incoming, outgoing],
+    unseenCount: 2,
+    machine: { fp8: new Uint8Array(8) },
+  };
+  const calls = { revoked: [] };
+  const h = compile(`
+    const URL = deps.URL;
+    const activeContactName = null;
+    const ui = null;
+    const fp8Hex = () => "epoka";
+    const isWindowOpen = () => false;
+    ${functionSource("revokeImageUrl")}
+    ${functionSource("deleteIncoming")}
+    return { deleteIncoming };
+  `, { URL: { revokeObjectURL: (url) => calls.revoked.push(url) } });
+  h.deleteIncoming(contact, [7]);
+  assert.equal(contact.history[0].kind, "info");
+  assert.equal(contact.history[1], outgoing, "wlasny wpis odbiorcy musi zostac");
+  assert.equal(outgoing.dir, "out");
+  assert.deepEqual(calls.revoked, ["blob:przychodzacy"]);
+});
+
 test("lokalne usuniecie wpisu zwalnia jego URL dokladnie raz", OPTS, () => {
   const entry = imageEntry("blob:usuwany");
   const other = { ts: 2, dir: "in", text: "zostaje" };

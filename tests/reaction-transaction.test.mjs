@@ -44,6 +44,7 @@ function stripTypes(code) {
         .replace(/: Contact/g, "")
         .replace(/: number/g, "")
         .replace(/: string/g, "")
+        .replace(/: "in" \| "out" \| undefined/g, "")
         .replace(/: void/g, "")
         .replace(/: \{ emoji: number; from: string \} \| null/g, "")
         .replace("let sealed: { ok: true; frame: Uint8Array } | { ok: false; reason: string };", "let sealed;");
@@ -255,4 +256,40 @@ test("REACTION: usuniecie lub TTL celu podczas porazki nie reanimuje wpisu", asy
     await h.run(0);
     assert.deepEqual(h.contact.history, []);
     assert.equal(h.transports.length, 1);
+});
+
+
+test("REACTION: przychodzaca reakcja nie trafia we wlasny wpis o tym samym liczniku", () => {
+    const outgoing = { dir: "out", counter: 7, sessionFp: "epoka", reactions: [] };
+    const incoming = { dir: "in", counter: 7, sessionFp: "epoka", reactions: [] };
+    const contact = {
+        name: "KontaktA",
+        history: [outgoing, incoming],
+        machine: { fp8: new Uint8Array(8) },
+    };
+    const parts = ["toggleReactionLocal", "reactionIncoming"]
+        .map((name) => stripTypes(functionSource(name))).join("\n");
+    const factory = new Function("deps", `
+        const { fp8Hex, isWindowOpen, toggleReactionLeg } = deps;
+        const contacts = new Map();
+        const ui = null;
+        const activeContactName = null;
+        ${parts}
+        return { reactionIncoming, contacts };
+    `);
+    const h = factory({
+        fp8Hex: () => "epoka",
+        isWindowOpen: () => false,
+        toggleReactionLeg: () => assert.fail("nie ma nog multicastu"),
+    });
+    h.contacts.set(contact.name, contact);
+    h.reactionIncoming(contact, 3, 7, "out");
+    assert.deepEqual(incoming.reactions, [{ emoji: 3, from: "KontaktA" }]);
+    assert.deepEqual(outgoing.reactions, [], "wlasny wpis nie jest celem reakcji rozmowcy");
+
+    const ownTarget = { dir: "out", counter: 7, sessionFp: "epoka", reactions: [] };
+    contact.history = [ownTarget];
+    h.reactionIncoming(contact, 4, 7, "in");
+    assert.deepEqual(ownTarget.reactions, [{ emoji: 4, from: "KontaktA" }],
+        "reakcja odbiorcy trafia we wlasna wiadomosc nadawcy");
 });
