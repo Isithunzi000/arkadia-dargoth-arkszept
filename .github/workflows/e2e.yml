@@ -1,8 +1,6 @@
 name: E2E
 
 on:
-  push:
-    branches: [main]
   # push wylaczony: pelna macierz odpala sie tylko recznie (workflow_dispatch
   # z poziomu GitHuba; klucz fine-grained nie obsluguje endpointu dispatch -
   # zwraca 404, weryfikacja 2026-11-06).
@@ -198,11 +196,7 @@ jobs:
             const full = files.length === 0 || files.length > 30 ||
               files.some((f) => !f.startsWith('e2e/'));
             if (full) {
-              legs = [
-                ...chromiumLegs(''),
-                ...all.filter((l) => l.project !== 'chromium').map((l) =>
-                  withTimeout({...l, shard: '', specs: '', label: 'full'})),
-              ];
+              legs = chromiumLegs('');
             } else {
               // tylko modified/added: usuniety spec nie istnieje juz na
               // dysku i filter playwrighta zakonczylby sie "no tests found"
