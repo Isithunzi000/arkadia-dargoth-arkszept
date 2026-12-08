@@ -1,8 +1,8 @@
 # ArkSzept Dargoth 4.1.0 — pełny audyt UI, danych wejściowych i protokołu
 
 Data: 2026-11-06  
-Audytowany HEAD: `d7642f5e60bfafe03fb3a4eaeec36b8b3fec9c00`  
-Wydanie: `v4.1.0`, commit `6c3c0d69b4becf41d119a5b6cbcdfe71b8d25265`  
+Audytowany HEAD: `1d1c042f46b0cdb4bfeb3c2610167df7f88f130f`  
+Wydanie: `v4.1.0`, commit `0c59aa10d882aadce7b03a84f7bc78959d67880c`  
 Status: dokument historyczny i źródło ustaleń dla planu napraw.
 
 ## Zasada utrwalenia
@@ -23,8 +23,8 @@ Dokumentu nie należy używać do wnioskowania, że timeout, brak echa albo brak
 Raport pełnego audytu ArkSzept Dargoth UI 4.1.0
 1. Zakres i wiarygodność ustaleń
 Audyt objął stan main wskazany w handoffie:
-HEAD: d7642f5e60bfafe03fb3a4eaeec36b8b3fec9c00;
-commit wydania: 6c3c0d69b4becf41d119a5b6cbcdfe71b8d25265;
+HEAD: 1d1c042f46b0cdb4bfeb3c2610167df7f88f130f;
+commit wydania: 0c59aa10d882aadce7b03a84f7bc78959d67880c;
 wersja: v4.1.0;
 główne pliki: index.ts, wire.js, vos.js, arkszept_audio.js, arkszept_audio_worklet.js, webm.js, ios.js, ios_state.js, emoji.js, testy oraz dokumentacja.
 Zweryfikowano rozmiarem i git-SHA1 161 z 163 blobów. Nie uzyskano kompletnych:
