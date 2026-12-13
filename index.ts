@@ -1540,7 +1540,14 @@ async function handleControlFrame2(
     frame: { type: string; pub?: Uint8Array; echo?: Uint8Array; caps?: number }
 ): Promise<void> {
     const c = sender !== "" ? findContactCi(sender) : null;
-    if (!c) return; // ramki od nieznajomych: cicho
+    if (!c) {
+        // L1-3a: oferta od postaci spoza kontaktow — notka w konsoli gry
+        // (panel moze byc zamkniety); styl [nazwa] jak imperium_cal, ASCII
+        if (sender !== "" && frame.type === "offer" && frame.pub) {
+            printGame("[ArkSzept] " + sender + " zaprasza Cie do tajemniczej rozmowy - dodaj " + sender + " do kontaktow i sparujcie sie.");
+        }
+        return;
+    }
     if (frame.type === "offer" && frame.pub) {
         const r = c.machine.rxOffer(frame.pub, frame.caps);
         appendHistory(c, {
@@ -4473,6 +4480,17 @@ function renderBanner(): void {
             text.textContent = "Obie strony wysłały ofertę naraz — poczekaj, aż rozmówca zaakceptuje Twoją.";
             text.title = text.textContent;
             banner.appendChild(text);
+            // L1-3b: wlasna oferta nadal oczekuje — Anuluj dostepny takze
+            // przy skrzyzowaniu LO z incoming (parity z www renderPairZoneInner)
+            if (m.pendingCount > 0) {
+                const cancel = makeButton(
+                    "popup-btn popup-btn--control popup-btn--sm popup-btn--ghost arkszept-banner-cta",
+                    "Anuluj ofertę",
+                    "Anuluje wyłącznie lokalną oczekującą ofertę — bez wysyłania komendy"
+                );
+                cancel.addEventListener("click", doCancelPairOfferClick);
+                banner.appendChild(cancel);
+            }
         }
         ui.bannerHost.appendChild(banner);
         return;
