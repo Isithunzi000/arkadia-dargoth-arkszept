@@ -1897,7 +1897,12 @@ function handleSendError(line: AnsiAwareBuffer, errKind: SendErrorKind, bearer: 
     try {
         if (!apiRef) return line;
         const operation = sendErrors.matchError(bearer);
-        if (!operation) return line;
+        if (!operation) {
+            // L2-5: odmowa serwera po echue (rejestracja skonsumowana) —
+            // linia nigdy nie wraca surowo; zostaje status z rodzaju błędu
+            setStatus(SEND_ERROR_MSGS[errKind], "error");
+            return null;
+        }
         lastSentRef = operation;
         const contactName = operation.contactName;
         const entry = operation.entry;
@@ -2060,15 +2065,24 @@ function handleEcho(line: AnsiAwareBuffer, matches: RegExpMatchArray, bearer: Be
             const echoTarget = matches && matches[1] ? matches[1] : "";
             // Techniczne echo kontrolne: pelny payload, odbiorca, nosnik oraz
             // nadal aktualna epoka i postac. Niejednoznacznosc niczego nie konsumuje.
+            const isCurrentCtrlEcho = (meta) => {
+                const host = contacts.get(meta.contactName);
+                return !!host && host.characterGeneration === meta.characterGeneration &&
+                    host.machine.session.epoch === meta.epoch;
+            };
             const controlMatched = controlEcho.matchEcho(ctlKey(msgId), {
                 payload: tUpper,
                 recipient: trimEdges(echoTarget),
                 bearer: bearer,
-            }, (meta) => {
-                const host = contacts.get(meta.contactName);
-                return !!host && host.characterGeneration === meta.characterGeneration &&
-                    host.machine.session.epoch === meta.epoch;
-            });
+            }, isCurrentCtrlEcho) || controlEcho.matchEcho(ctlKey(msgId), {
+                // L2-8: echo gry niesie dopelniacz celu; rejestracja ramki
+                // kontrolnej trzyma miejscownik dla szeptu — przy imionach o
+                // roznych formach druga proba z miejscownikiem kontaktu
+                // rozpoznanego po dopelniaczu
+                payload: tUpper,
+                recipient: dativeByGenitive(echoTarget),
+                bearer: bearer,
+            }, isCurrentCtrlEcho);
             if (controlMatched) return null;
             // A1: kontrolka PRZED pendingSends i klucz per kontakt - zderzenie
             // "ctl:AAA" z "Ktos:AAA" obsluguje matchEcho, zderzenie dwoch
@@ -2721,6 +2735,15 @@ function findByGenitive(genitive: string): Contact[] {
         if (c.genitive !== "" && c.genitive === lc) out.push(c);
     }
     return out;
+}
+
+// L2-8: miejscownik kontaktu rozpoznanego jednoznacznie po dopelniaczu
+// z linii echa; pusty wynik = brak jednoznacznego kontaktu (druga proba
+// korelacji echa kontrolnego po prostu nie trafia)
+function dativeByGenitive(genitiveRaw: string): string {
+    const cands = findByGenitive(trimEdges(genitiveRaw).toLowerCase());
+    if (cands.length !== 1) return "";
+    return cands[0].dative || "";
 }
 
 // miejscownik - druga legalna forma celu echa ("szepczesz do kogo/czego")

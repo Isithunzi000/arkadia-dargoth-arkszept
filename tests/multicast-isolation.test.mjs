@@ -118,11 +118,12 @@ function echoHarness() {
     const noticedEchoes = new Set();
     const ambiguousPendingSends = new Set();
     const notices = [];
-    const names = ["pendingKey", "findByGenitive", "findByDative", "resolvePendingKey", "handleEcho"];
+    const names = ["pendingKey", "findByGenitive", "findByDative", "dativeByGenitive", "resolvePendingKey", "handleEcho"];
     const functions = names.map(functionSource).join("\n")
         .replace("function pendingKey(name: string, msgId: string): string {", "function pendingKey(name, msgId) {")
         .replace("function findByGenitive(genitive: string): Contact[] {", "function findByGenitive(genitive) {")
         .replace("function findByDative(dative: string): Contact[] {", "function findByDative(dative) {")
+        .replace("function dativeByGenitive(genitiveRaw: string): string {", "function dativeByGenitive(genitiveRaw) {")
         .replace("function resolvePendingKey(msgId: string, echoTarget: string): string | null {", "function resolvePendingKey(msgId, echoTarget) {")
         .replace(/^(?:async )?function handleEcho\([\s\S]*?\): AnsiAwareBuffer \| null \{/m, "function handleEcho(line, matches, bearer) {")
         .replaceAll("    const out: Contact[] = [];", "    const out = [];")
