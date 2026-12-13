@@ -5878,34 +5878,6 @@ function renderPicker(): void {
 // U2 (UI-v3 pkt 8): widok Ustawien - podmiana strefy historii (wzorzec
 // Pomocy). W3a: bez master Telepatia; autoplay glosowek (domyslnie
 // ON, konsumowany przez VoS w fali U4), odnosnik do licencji.
-function renderIosGraySetting(view: HTMLElement): void {
-    const grayLabel = document.createElement("label");
-    grayLabel.className = "popup-check";
-    grayLabel.title = "Zapisz preferencję skali szarości dla kolejnych obrazów";
-    const grayCheck = document.createElement("input");
-    grayCheck.type = "checkbox";
-    grayCheck.className = "arkszept-ios-gray-setting";
-    grayCheck.checked = loadIosGray();
-    const grayText = document.createElement("span");
-    grayText.textContent = "Wyślij w skali szarości (mniej linii)";
-    grayLabel.appendChild(grayCheck);
-    grayLabel.appendChild(grayText);
-    grayCheck.addEventListener("change", () => {
-        void (async () => {
-            const previous = loadIosGray();
-            const next = grayCheck.checked;
-            grayCheck.disabled = true;
-            const saved = await saveIosGray(next);
-            grayCheck.disabled = false;
-            if (!saved) {
-                grayCheck.checked = previous;
-                setStatus("Nie zapisano ustawienia skali szarości", "error");
-            }
-        })();
-    });
-    view.appendChild(grayLabel);
-}
-
 function renderSettingsView(): void {
     if (!ui) return;
     const view = document.createElement("div");
@@ -5951,7 +5923,6 @@ function renderSettingsView(): void {
         })();
     });
     view.appendChild(autoplayLabel);
-    renderIosGraySetting(view);
 
     // U6b: bind nagrywania glosowki (key-capture; wlasny nasluch,
     // nie slot functional bind klienta)
