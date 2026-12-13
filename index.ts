@@ -8928,12 +8928,12 @@ async function iosReencodeGray(gray: boolean): Promise<void> {
     await paintYield();
     if (!iosOperationCurrent(gen, operation)) return;
     const allPresets = IOS_PRESETS[p.format === IMAGE_FORMAT_AVIF ? "avif" : "webp"][gray ? "gray" : "color"];
-    let presets = allPresets;
     const speed = iosSpeed[p.format];
-    if (speed && speed.n > 0 && speed.avg > 1200) {
-        const idx = allPresets.findIndex((preset: number[]) => preset[0] <= 640);
-        if (idx > 0) presets = allPresets.slice(idx);
-    }
+    // Re-enkod ZAWSZE pelna drabinka (ustal. 7 z testow live 2026-12-13):
+    // ucinanie rungow > 640 px przy wolnym enkoderze (avg > 1200 ms, blok
+    // w swiezym picku) psulo dobor — kolor 5 linii -> gray 3 -> powrot
+    // koloru 3 zamiast 5.
+    const presets = allPresets;
     const lineCap = bearerOf(c) === "telepatia" ? TELEPATHY_MAX_LINES : 6;
     let chosen: { encoded: Uint8Array; maxDim: number; quality: number } | null = null;
     try {
@@ -9091,7 +9091,7 @@ function renderIosPreview(): void {
         void iosReencodeGray(grayBox.checked);
     });
     grayRow.appendChild(grayBox);
-    grayRow.appendChild(document.createTextNode(" Wyślij w skali szarości (mniej linii)"));
+    grayRow.appendChild(document.createTextNode(" Wyślij w skali szarości"));
     view.appendChild(grayRow);
 
     const capLabel = document.createElement("label");

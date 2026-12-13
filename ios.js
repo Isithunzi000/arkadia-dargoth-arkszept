@@ -251,11 +251,14 @@ export function imageBudgetBytes(lines) {
  * Rozmiary rung (noise, najgorszy przypadek) sa scisle malejace, ostatni
  * rung miesci sie w 6 liniach nawet dla szumu (11275 <= 13944 B).
  *
- * Tabele gray startuja z tych samych rung — enkod szary (AVIF subsample 0,
- * WebP z filtru grayscale) jest zawsze <= kolorowi przy tych parametrach
- * (pomiar: foto -24..-37%, screenshot -2..-13%), wiec ta sama drabinka
- * daje gray co najmniej taki sam dobor; struktura .color/.gray zostaje
- * rozdzielona, zeby przyszle strojenie moglo je rozjechac.
+ * Tabele gray przemierzone 2026-12-14 tym samym harness (te same fixture
+ * i sciezki enkodowania co runtime: downscale drawImage, AVIF subsample 0,
+ * WebP grayscale + toBlob). Regula doboru rungu i: gray musi zmiescic sie
+ * w rozmiarze color rungu i na KAZDYM fixture — drabinka gray nigdy nie
+ * odmawia tam, gdzie kolor miescil. AVIF: luma szumu niesie entropie
+ * koloru, wiec budzet nie zostawia luzu i gray = parzystosc rung color.
+ * WebP: chroma po grayscale(1) jest stala, dwa ostatnie rungi gray
+ * dostaja +10 jakosci w budzecie color (400/q40 -> q50, 320/q40 -> q50).
  */
 export const IOS_PRESETS = {
     avif: {
@@ -271,9 +274,9 @@ export const IOS_PRESETS = {
     webp: {
         // kolor: pomiar natywny canvas.toBlob 2026-09-19 (screenshot
         // 1080x2408) — toBlob zawsze enkodowal kolor, wiec tabela
-        // pozostaje w mocy; gray startuje z tych samych rung (patrz wyzej)
+        // pozostaje w mocy; gray przemierzone 2026-12-14 (patrz wyzej)
         color: [[640, 30], [640, 20], [480, 40], [480, 30], [400, 40], [320, 40]],
-        gray: [[640, 30], [640, 20], [480, 40], [480, 30], [400, 40], [320, 40]],
+        gray: [[640, 30], [640, 20], [480, 40], [480, 30], [400, 50], [320, 50]],
     },
 };
 

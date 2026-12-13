@@ -647,12 +647,22 @@ presetów różne (WebP jest ~40–70% cięższy od AVIF przy tej samej
 rozdzielczości). Presety mają strukturę dwupoziomową: **kolor
 (`.color`) i skala szarości (`.gray`)** — użytkownik przełącza
 szarość checkboxem w podglądzie (decyzja A3/1a), wybór trwa w
-localStorage per postać (`arkszept.v3.ios.gray`). Tabela `.gray`
-startuje z tych samych rung: enkod szary (AVIF `subsample: 0`,
-WebP z filtru `grayscale(1)`) jest zawsze ≤ kolorowi przy tych
-parametrach (pomiar 2026-09-29: foto −24…−37%, screenshot −2…−13%),
-więc ta sama drabinka daje szarości co najmniej równie dobór, a
-struktura `.color`/`.gray` pozwala stroić tabele osobno.
+localStorage per postać (`arkszept.v3.ios.gray`). Tabele `.gray`
+przemierzone **2026-12-14** tym samym enkoderem docelowym, na tych
+samych fixture i ścieżkach enkodowania co runtime (downscale
+`drawImage`, AVIF `subsample: 0`, WebP `grayscale(1)` + `toBlob`).
+Reguła doboru rungu *i*: rozmiar gray ≤ rozmiar color rungu *i* na
+**każdym** z trzech fixture — drabinka szarości nigdy nie odmawia
+tam, gdzie kolor się mieścił (dowód: pomiar; twardy guard w teście
+`ios_gray_ladder` / `ios-gray-ladder`). Wynik: AVIF — luma szumu
+niesie entropię koloru, budżet nie zostawia luzu, `.gray` = parzystość
+rung `.color`; WebP — chroma po `grayscale(1)` jest stała, dwa
+ostatnie rungi `.gray` dostały +10 jakości w budżecie koloru
+(400/q40→q50, 320/q40→q50). Re-enkod z toggle'a szarości jedzie
+zawsze pełną drabinką; adaptacyjne ucinanie rungów >640 px przy
+wolnym enkoderze (avg > 1200 ms) zostaje wyłącznie dla świeżego
+picku (ustal. 7 z testów live 2026-12-13). Etykieta „mniej linii"
+wycofana — nie była prawdziwa.
 
 Rozmiary zmierzone **2026-09-29** na trzech fixture 1080×2408
 (foto: gradient + plamy + szum; screenshot: płaskie bloki UI +

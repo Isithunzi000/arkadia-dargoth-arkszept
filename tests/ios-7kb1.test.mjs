@@ -52,9 +52,10 @@ test("7K-B1: index.ts zawiera komplet markerow (prowizorka, worker, adaptacja, g
     ];
     const missing = markers.filter(([, re]) => !re.test(src)).map(([name]) => name);
     assert.deepEqual(missing, [], "brakujace markery 7K-B1: " + missing.join(", "));
-    // prog 1200 wystepuje w obu przejazdach drabinki (pick + reencode)
-    assert.ok((src.match(/speed\.avg > 1200/g) || []).length >= 2,
-        "adaptacyjny prog w iosProcessBytes i iosReencodeGray");
+    // prog 1200 wystepuje wylacznie w swiezym picku (fala 7, ustal. 7:
+    // re-enkod gray zawsze pelna drabinka) — guard ios-gray-ladder
+    assert.ok((src.match(/speed\.avg > 1200/g) || []).length === 1,
+        "adaptacyjny prog tylko w iosProcessBytes (re-enkod pelna drabinka)");
 });
 
 // --- (b) runtime: protokol WORKER_DISPATCH evalowany z mockiem Module ---
