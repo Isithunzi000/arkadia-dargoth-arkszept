@@ -3,8 +3,9 @@
  * pory media byly testowane tylko w vitest na syntetycznym sprzecie).
  *
  * Glos: Chromium z --use-fake-device-for-media-stream (faktyczny tor
- * getUserMedia -> ScriptProcessor -> PCM + MediaRecorder -> webm/opus ->
- * drut -> u B natywne decodeAudioData -> AudioContext -> glosniki).
+ * getUserMedia -> ScriptProcessor -> PCM; kodek wybiera drabinka
+ * nosnika/budzetu: dieta-Opus (WASM) na Szept, Codec2 na Telepatia ->
+ * drut -> u B natywne decodeAudioData lub WASM decode -> AudioContext).
  * Odtwarzanie u B weryfikuje sonda na AudioContext.prototype (buffer
  * wrzucony do createBufferSource.start z energia i dlugoscia nagrania).
  *
@@ -41,6 +42,13 @@ import {
 // Launcher macierzy przegladarek (fala E0) jest wspolny:
 // audit-helpers.launchGameBrowser (silnik wg projektu, fake media na
 // chromium/firefox; webkit bez fake mic - test glosu skipuje sie nizej).
+
+// przelacz nosnik kontaktu chipem w naglowku rozmowy (wzorzec telepatia.spec)
+async function setBearerMedia(page: Player['page'], bearer: 'Szept' | 'Telepatia'): Promise<void> {
+    await page.locator(`${POPUP} .arkszept-bearer-chip`).click({timeout: 15000});
+    await page.locator(`${POPUP} .arkszept-bearer-menu .arkszept-menu-item:has-text("${bearer}")`).click({timeout: 15000});
+    await expect(page.locator(`${POPUP} .arkszept-bearer-chip`)).toContainText(bearer, {timeout: 15000});
+}
 
 // animowany GIF 48x36, 2 klatki (Pillow, seed wzorzec gradient+prostokat)
 const ANIMATED_GIF_B64 = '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';
@@ -244,22 +252,21 @@ test.describe('arkszept e2e: glos i obraz na zywym kliencie (fake mic)', () => {
         // V6: pierwsza wysylka odpalila cooldown 120 s - test wysyla druga
         // glosowke, wiec cooldown zdejmujemy recznie (wzorzec jak w unitach)
         await clearVosCooldown(P.A.page);
-        // drugi szczebel: wymuszony tor Codec2 (MediaRecorder.isTypeSupported
-        // -> false, wiec webm=null i drabinka spada na Codec2). W przegladarce
-        // oznacza to inicjalizacje WASM codec2 u A (encode) i u B (decode) -
-        // przed fixem locateFile ten tor rzucal Invalid URL (blob: base).
-        await P.A.page.evaluate(() => {
-            const w = window as any;
-            if (w.MediaRecorder) w.MediaRecorder.isTypeSupported = () => false;
-        });
+        // drugi szczebel: mic-diet liczy diete deterministycznie z PCM przez
+        // WASM — wylacznik przegladarkowy (isTypeSupported) jest martwy.
+        // Kontrolowany spadek na Codec2: nośnik telepatia — budzet 2 linie
+        // (4640 B) odrzuca diete > 4,64 s; w przegladarce oznacza to
+        // inicjalizacje WASM codec2 u A (encode) i u B (decode) - przed
+        // fixem locateFile ten tor rzucal Invalid URL (blob: base).
+        await setBearerMedia(P.A.page, 'Telepatia');
         const playedBefore = await P.B.page.evaluate(() => (window as any).__playedAudio.length);
         await P.A.page.locator(`${POPUP} .arkszept-tool-mic`).click({timeout: 15000});
         await expect(P.A.page.locator(`${POPUP} .arkszept-status`)).toContainText('Nagrywanie', {timeout: 15000});
-        // 4 s: start audio na obciazonym runnerze CI zjada czesc okna
+        // 6 s: start audio na obciazonym runnerze CI zjada czesc okna
         // (flak w run 35721445070: 2.5 s okno -> nagranie < 2 s -> prog
-        // 16000 probek nie osiagniety). 4 s miesci sie w codec2 3200
-        // (200 ramek x 8 B = 1600 <= 2305), wiec szczebel bez zmian.
-        await P.A.page.waitForTimeout(4000);
+        // 16000 probek nie osiagniety). 6 s: dieta odpada (budzet tele
+        // 4640 B), 3200 wchodzi (300 ramek x 8 B = 2400 <= 4640).
+        await P.A.page.waitForTimeout(6000);
         await P.A.page.locator(`${POPUP} .arkszept-tool-mic`).click();
         const prev2 = P.A.page.locator(`${POPUP} .arkszept-vos-preview`);
         await prev2.waitFor({state: 'visible', timeout: 20000});
@@ -274,6 +281,8 @@ test.describe('arkszept e2e: glos i obraz na zywym kliencie (fake mic)', () => {
                 await P.B.page.evaluate(() => (window as any).__playedAudio);
             return all.slice(playedBefore).some((p) => p.sampleRate === 8000 && p.length > 16000 && p.rms > 0.001);
         }, {timeout: 30000}).toBe(true);
+        // powrot na Szept: kolejne testy ('obraz') wspoldziela graczy P
+        await setBearerMedia(P.A.page, 'Szept');
     });
 
     test('obraz: PNG -> decodeImage -> AVIF WASM -> drut -> <img> dekodowany natywnie u B', async () => {
