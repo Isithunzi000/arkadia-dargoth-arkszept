@@ -761,7 +761,7 @@ test.describe('arkszept ArkSzept-v1 UI F3 - dwaj gracze, pelna macierz', () => {
             .toContainText('Nie można odszyfrować wiadomości');
         expect(await menuItemTexts(pageB))
             .toEqual(['Ustawienia', 'Zweryfikuj', 'Wyczyść rozmowę', 'Edytuj kontakt',
-                      'Usuń kontakt', 'Usuń parowanie', 'Usuń parowanie lokalnie', 'Pomoc']);
+                      'Usuń kontakt', 'Usuń parowanie', 'Pomoc']);
         await closeMenu(pageB);
         await shot(pageB, '15-desync-reprint');
 

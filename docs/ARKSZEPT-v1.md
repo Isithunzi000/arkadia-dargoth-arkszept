@@ -268,8 +268,8 @@ Uwagi projektowe:
 - **Usuń parowanie** wysyła UNPAIR i nie rusza historii. Kolejność
   nadawcy: szyfruje i zapisuje → świadomie wysyła → dopiero po pomyślnej
   wysyłce kasuje lokalne klucze (z oknem grace, pkt. 6.6). Błąd pozostawia
-  klucze bez zmian. Osobne **Usuń parowanie lokalnie** kasuje klucze bez
-  UNPAIR i bez wysyłania komendy.
+  klucze bez zmian. Lokalnej pozycji menu nie ma (ustalenia z testów live
+  2026-12-13): parowanie kasuje wyłącznie zdalny UNPAIR.
 - PAIR_REJECT (fala B6, 2026-10-07) — jawne odrzucenie oferty
   parowania: kasuje NADAWCY jego jedyną własną oczekującą ofertę
   (stan O wraca do N); oferta przychodząca odrzucającego

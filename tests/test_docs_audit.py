@@ -261,14 +261,16 @@ class TestConsciousTransportDocumentation(unittest.TestCase):
         self.assertIn('ui.bearerChip.textContent = (eff === "telepatia" ? "Telepatia" : "Szept") + " ▾"', code)
         self.assertIn('arkszept-banner-cta", "Sparuj"', code)
         self.assertIn('arkszept-empty-cta", "Sparuj"', code)
-        self.assertIn('menuItem("Usuń parowanie lokalnie"', code)
+        self.assertNotIn('menuItem("Usuń parowanie lokalnie"', code)
+        self.assertNotIn("Usuń parowanie lokalnie", code)
         text = read("README.md")
         self.assertIn("Szept ▾", text)
         self.assertIn("Telepatia ▾", text)
         self.assertRegex(text, r"Sparuj\*\* w (?:banerze|pigułce)")
-        self.assertIn("Usuń parowanie lokalnie", text)
         for stale in (
             "checkbox **Telepatia**",
+            "Usuń parowanie lokalnie",
+
             "menu ⋮ → **Nośnik: telepatia**",
             "Menu ⋮ → **Sparuj**",
         ):
@@ -341,11 +343,11 @@ class TestConsciousTransportDocumentation(unittest.TestCase):
                 self.assertIn("nadawca + właściciel postaci + epoka parowania + nośnik + msgId", text)
                 self.assertProseRegex(text, r"kolizj.{0,160}(?:rekey|epok)")
 
-    def test_remote_unpair_differs_from_local_removal(self):
+    def test_remote_unpair_is_the_only_removal(self):
         for rel in ("README.md", "docs/UI-v3.md", "docs/ARKSZEPT-v1.md"):
             text = read(rel)
             with self.subTest(rel=rel):
-                self.assertIn("Usuń parowanie lokalnie", text)
+                self.assertNotIn("Usuń parowanie lokalnie", text)
                 self.assertProseRegex(text, r"Usuń parowanie.{0,200}UNPAIR")
                 self.assertProseRegex(text, r"(?:błąd|błędzie|niepowodzenie).{0,180}(?:klucze|parowanie).{0,100}(?:zostają|pozostaje|bez zmian)")
 

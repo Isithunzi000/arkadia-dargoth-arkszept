@@ -102,7 +102,7 @@ Zdalne „Usuń parowanie” musi zachować kolejność: poprawne seal, trwały 
 
 Po przekazaniu UNPAIR nie czeka się na odpowiedź. Odebrany UNPAIR usuwa lokalne parowanie bez odpowiedzi na drut.
 
-„Usuń parowanie lokalnie” jest osobną operacją: nie przygotowuje ramki i niczego nie wysyła. Nazwa i opis muszą jasno różnić ją od zdalnego UNPAIR.
+Parowanie kasuje wyłącznie zdalny UNPAIR. Lokalna pozycja menu „Usuń parowanie lokalnie” została wycofana (ustalenia z testów live 2026-12-13); wewnętrzne `removePairingLocally` maszyny zostaje jako wyłącznie finalizacja zdalnego UNPAIR i nie jest osobną akcją użytkownika.
 
 „Napraw szyfrowanie” wysyła RESET_NOTIFY wyłącznie po kliknięciu. Błąd odbioru pokazuje jedynie lokalny komunikat i propozycję działania.
 

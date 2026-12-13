@@ -91,11 +91,10 @@ Wiersz kontaktu:
   (jak v2).
 - **Tarcza stanu** — 4 stany bez zmian (UI-v2 pkt. 3), klik → SAS.
 - **Menu ⋮** — wyłącznie akcje rozmowy: Zweryfikuj, Wyczyść rozmowę,
-  Edytuj kontakt, Usuń kontakt, Usuń parowanie, Usuń parowanie lokalnie
+  Edytuj kontakt, Usuń kontakt, Usuń parowanie
   (czerwone, na dole), Pomoc. **Usuń parowanie** wysyła UNPAIR i kasuje
   klucze dopiero po pomyślnej wysyłce; przy błędzie klucze zostają bez
-  zmian. **Usuń parowanie lokalnie** kasuje je wyłącznie lokalnie, bez
-  komendy. Pozycje „Dodaj kontakt" i „Sparuj" znikają z menu (patrz
+  zmian. Pozycje „Dodaj kontakt" i „Sparuj" znikają z menu (patrz
   pkt. 3 i 5). W3b: bez aktywnego kontaktu menu było martwe — przycisk
   zamienia się wtedy w bezpośrednią Pomoc (ikona „?"), z kontaktem
   wraca ⋮.

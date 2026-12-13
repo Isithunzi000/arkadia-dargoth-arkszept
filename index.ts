@@ -4617,7 +4617,7 @@ function renderPairZone(): void {
 // ---------------------------------------------------------------------------
 
 let menuOpen = false;
-let pendingConfirm: null | "wipe" | "unpair" | "unpair-local" = null;
+let pendingConfirm: null | "wipe" | "unpair" = null;
 let helpOpen = false;
 let ttlMenuOpen = false;
 let delConfirmEntry: HistoryEntry | null = null;
@@ -4813,7 +4813,6 @@ function renderMenu(): void {
             renderMenu();
             if (action === "wipe") void runWipe();
             else if (action === "unpair") void doUnpairClick();
-            else doUnpairLocalClick();
         });
         no.addEventListener("click", () => {
             pendingConfirm = null;
@@ -4900,12 +4899,6 @@ function renderMenu(): void {
             menu.appendChild(
                 menuItem("Usuń parowanie", "Wysyła UNPAIR i kasuje klucze dopiero po pomyślnej wysyłce", "arkszept-menu-danger", () => {
                     pendingConfirm = "unpair";
-                    renderMenu();
-                })
-            );
-            menu.appendChild(
-                menuItem("Usuń parowanie lokalnie", "Kasuje klucze wyłącznie u Ciebie — bez wysyłania komendy", "arkszept-menu-danger", () => {
-                    pendingConfirm = "unpair-local";
                     renderMenu();
                 })
             );
@@ -5284,27 +5277,6 @@ async function doUnpairClick(): Promise<void> {
     } finally {
         if (characterOperationCurrent(operation)) setBusy(false);
     }
-}
-
-function doUnpairLocalClick(): void {
-    const c = activeContact();
-    if (!c) return;
-    const removed = c.machine.removePairingLocally();
-    if (!removed.ok) {
-        setStatus("Nie usunięto parowania: " + humanizeSealReason(removed.reason), "error");
-        renderPairZone();
-        return;
-    }
-    appendHistory(c, {
-        ts: Date.now(),
-        dir: "info",
-        kind: "info",
-        text: "Parowanie usunięte lokalnie — nie wysłano żadnej komendy",
-    });
-    setStatus("Parowanie usunięte lokalnie — nie wysłano żadnej komendy", "info");
-    c.desync = false;
-    sasViewOpen = false;
-    renderPairZone();
 }
 
 async function doResetNotifyClick(): Promise<void> {

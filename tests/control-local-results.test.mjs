@@ -208,16 +208,6 @@ test("UI resetu: lokalne ok:false blokuje transport i sukces", OPTS, async () =>
     assert.deepEqual(h.statuses.at(-1), ["Nie wysłano: reset-test", "error"]);
 });
 
-test("UI lokalnego UNPAIR: ok:false nie pokazuje usuniecia", OPTS, () => {
-    const h = loadUi("doUnpairLocalClick", {
-        removePairingLocally: () => ({ ok: false, reason: "usuniecie-test" }),
-    });
-    h.run();
-    assert.equal(h.commands.length, 0);
-    assert.equal(h.history.length, 0);
-    assert.equal(h.contact.desync, true);
-    assert.deepEqual(h.statuses.at(-1), ["Nie usunięto parowania: usuniecie-test", "error"]);
-});
 
 test("UI weryfikacji: ok:false nie pokazuje zweryfikowanego kontaktu", OPTS, () => {
     const h = loadUi("doVerifyClick", {
@@ -249,7 +239,6 @@ test("statyczna tabela kontrolek sprawdza kazdy lokalny wynik", OPTS, () => {
         ["doAcceptClick", ["if (!r.ok)"]],
         ["doRejectClick", ["if (!cleared.ok)"]],
         ["doUnpairClick", ["if (!prepared.ok)", "if (!removed.ok)"]],
-        ["doUnpairLocalClick", ["if (!removed.ok)"]],
         ["doResetNotifyClick", ["if (!prepared.ok)"]],
         ["doVerifyClick", ["if (!verified.ok)"]],
         ["runWipe", ["if (!sealed.ok)"]],

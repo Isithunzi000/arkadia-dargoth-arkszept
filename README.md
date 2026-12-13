@@ -21,7 +21,7 @@ Klucze sesji ustalane są automatycznie przy parowaniu (X25519) — bez haseł d
 - Porównajcie kod bezpieczeństwa (4×4 cyfry) bezpiecznym kanałem poza grą i kliknijcie **Zweryfikuj** — to potwierdza, że nikt nie podmienił kluczy.
 - Piszcie — serwer gry widzi wyłącznie zaszyfrowane ramki.
 - **Wyczyść rozmowę** czyści historię u Ciebie i u rozmówcy.
-- **Usuń parowanie** wysyła UNPAIR i dopiero po pomyślnej wysyłce kasuje klucze; przy błędzie klucze zostają bez zmian. **Usuń parowanie lokalnie** kasuje klucze wyłącznie u Ciebie i nie wysyła żadnej komendy. Ponowne parowanie jest zawsze świadome.
+- **Usuń parowanie** wysyła UNPAIR i dopiero po pomyślnej wysyłce kasuje klucze; przy błędzie klucze zostają bez zmian. Ponowne parowanie jest zawsze świadome.
 - Checkbox „Szyfruj szepty" przy kontakcie wyłącza szyfrowanie wychodzących (domyślnie włączony; ustawienie chwilowe, po restarcie klienta wraca włączone).
 - Sparowanie przeżywa restart klienta — stan jest trzymany lokalnie.
 

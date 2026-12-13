@@ -463,10 +463,10 @@ test.describe('audyt 4: wizualny i tekstowy UI', () => {
             await pairBoth(P.A.page, P.B.page, P.A.pump, P.B.pump);
             await openMenu(P.A.page);
             const items = await menuItemTexts(P.A.page);
-            audit.check('4.08: menu sparowanego (8 pozycji)',
+            audit.check('4.08: menu sparowanego (7 pozycji)',
                 JSON.stringify(items) === JSON.stringify(
                     ['Ustawienia', 'Zweryfikuj', 'Wyczyść rozmowę', 'Edytuj kontakt', 'Usuń kontakt',
-                     'Usuń parowanie', 'Usuń parowanie lokalnie', 'Pomoc']));
+                     'Usuń parowanie', 'Pomoc']));
             // F-1b: menu jest nakladka pod paskiem kontaktu - ramka menu w
             // calosci w kadrze okna, a kazda pozycja da sie wyciagnac scrollen
             // (wczesniej "Usun parowanie"/"Pomoc" ucinala krawedz panelu;

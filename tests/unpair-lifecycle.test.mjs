@@ -230,10 +230,8 @@ test("powtorny klik po sukcesie nie wysyla drugiego UNPAIR", OPTS, async () => {
     assert.deepEqual(h.statuses.at(-1), ["Nie wysłano: sesja zamknieta", "error"]);
 });
 
-test("osobna akcja lokalna nie zawiera transportu ani oczekiwania na echo", OPTS, () => {
-    const local = functionSource("doUnpairLocalClick");
-    assert.match(local, /removePairingLocally\(\)/);
-    assert.doesNotMatch(local, /clickUnpair\(|sendFrameLines|sendConsciousCommand|command\.send|registerControlEcho/);
+test("lokalna akcja UI usunieta; zdalna finalizuje przez removePairingLocally", OPTS, () => {
+    assert.ok(!/function doUnpairLocalClick\(/.test(source), "brak lokalnej akcji UI");
+    assert.ok(!source.includes("Usuń parowanie lokalnie"), "brak pozycji menu");
     assert.match(functionSource("doUnpairClick"), /removePairingLocally\(\)/);
-    assert.match(source, /Usuń parowanie lokalnie/);
 });
