@@ -38,6 +38,7 @@ function compileUi(vos, trim = null) {
     .replaceAll("async function finishVosRecording(): Promise<void>", "async function finishVosRecording()")
     .replace('const mode: "solo" | "multi" =', "const mode =")
     .replace("let res: VosStopResult;", "let res;")
+    .replace("let micDiet: Uint8Array | null = null;", "let micDiet = null;")
     .replace("function vosAbort(): void", "function vosAbort()")
     .replace("function onVoiceBindKeyup(ev: KeyboardEvent): void", "function onVoiceBindKeyup(ev)")
     .replace("function onWindowBlur(): void", "function onWindowBlur()");

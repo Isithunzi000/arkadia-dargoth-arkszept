@@ -46,7 +46,8 @@ const START_SNIPPET = functionSource("startVosRecording", "finishVosRecording")
 
 const FINISH_SNIPPET = functionSource("finishVosRecording", "renderVosRecIndicator")
     .replace("async function finishVosRecording(): Promise<void>", "async function finishVosRecording()")
-    .replace("let res: VosStopResult;", "let res;");
+    .replace("let res: VosStopResult;", "let res;")
+    .replace("let micDiet: Uint8Array | null = null;", "let micDiet = null;");
 
 const FILE_SNIPPET = functionSource("vosProcessAudioFile", "renderVosPreview")
     .replace("async function vosProcessAudioFile(bytes: Uint8Array, name: string, fileGeneration: number | null = null): Promise<void>", "async function vosProcessAudioFile(bytes, name, fileGeneration = null)")
@@ -227,52 +228,46 @@ test("vosDietPlan: solo-tele (budzet 2 linie) — dieta fizycznie nie wchodzi, n
 
 // ---------- startVosRecording ----------
 
-test("start solo: vos.start dostaje {bitrateBps: 12000}, cap 8720, status 'max 8,7 s'", async () => {
+test("start solo: vos.start() bez opcji, dietBitrateBps 12000 w stanie, cap 8720, status 'max 8,7 s'", async () => {
     const calls = [];
     const contact = { encryptOut: true };
     const h = compileStart([contact], {
-        start: async (options) => { calls.push(options); },
+        // fala 3: start() bez opcji (MediaRecorder wykreslony); bitrate
+        // trafia do enkodera przy finishVosRecording przez stan nagrania
+        start: async (...args) => { calls.push(args); },
         stop: async () => ({ pcm: new Int16Array(800), sampleRate: 8000, webm: null }),
     });
     await h.startVosRecording();
-    assert.deepEqual(calls, [{ bitrateBps: 12000 }]);
+    assert.deepEqual(calls, [[]], "start() bez opcji");
+    assert.equal(h.state().vosRecording.dietBitrateBps, 12000);
     assert.equal(h.state().vosRecording.capMs, 8720);
     assert.ok(h.state().statuses.some((s) => s.text.includes("max 8,7 s")), JSON.stringify(h.state().statuses));
 });
 
-test("start duo: bitrate 8000, cap 6320, status 'max 6,3 s'", async () => {
-    const calls = [];
+test("start duo: dietBitrateBps 8000, cap 6320, status 'max 6,3 s'", async () => {
     const a = { encryptOut: true };
     const b = { encryptOut: true };
-    const h = compileStart([a, b], {
-        start: async (options) => { calls.push(options); },
-    });
+    const h = compileStart([a, b], { start: async () => undefined });
     await h.startVosRecording();
-    assert.deepEqual(calls, [{ bitrateBps: 8000 }]);
+    assert.equal(h.state().vosRecording.dietBitrateBps, 8000);
     assert.equal(h.state().vosRecording.capMs, 6320);
     assert.ok(h.state().statuses.some((s) => s.text.includes("max 6,3 s")));
 });
 
-test("start solo-tele: dieta nie wchodzi w 2 linie — bitrate domyslny 6000, cap v1.8 30 s", async () => {
-    const calls = [];
+test("start solo-tele: dieta nie wchodzi w 2 linie — dietBitrateBps null, cap v1.8 30 s", async () => {
     const contact = { encryptOut: true, bearer: "telepatia" };
-    const h = compileStart([contact], {
-        start: async (options) => { calls.push(options); },
-    });
+    const h = compileStart([contact], { start: async () => undefined });
     await h.startVosRecording();
-    assert.deepEqual(calls, [{ bitrateBps: 6000 }]);
+    assert.equal(h.state().vosRecording.dietBitrateBps, null);
     assert.equal(h.state().vosRecording.capMs, 30000);
     assert.ok(h.state().statuses.some((s) => s.text.includes("max 30 s")));
 });
 
-test("start N=4: brak diety — bitrate domyslny 6000, cap 10 s", async () => {
-    const calls = [];
+test("start N=4: brak diety — dietBitrateBps null, cap 10 s", async () => {
     const targets = [{ encryptOut: true }, { encryptOut: true }, { encryptOut: true }, { encryptOut: true }];
-    const h = compileStart(targets, {
-        start: async (options) => { calls.push(options); },
-    });
+    const h = compileStart(targets, { start: async () => undefined });
     await h.startVosRecording();
-    assert.deepEqual(calls, [{ bitrateBps: 6000 }]);
+    assert.equal(h.state().vosRecording.dietBitrateBps, null);
     assert.equal(h.state().vosRecording.capMs, 10000);
     assert.ok(h.state().statuses.some((s) => s.text.includes("max 10 s")));
 });
@@ -286,8 +281,10 @@ test("finish solo: podglad capowany do 8720 ms mimo nagrania 9 s", async () => {
         stop: async () => ({
             pcm: new Int16Array(8000 * 9).fill(1000),
             sampleRate: 8000,
-            webm: new Uint8Array([1, 2, 3]),
+            webm: null,
         }),
+        // fala 3: dieta mic z enkodera — tu brak Opusa, drabinka Codec2
+        encodeOpusWebm: async () => { throw new Error("brak Opus w tym tescie"); },
     });
     await h.startVosRecording();
     await h.finishVosRecording();
@@ -295,6 +292,7 @@ test("finish solo: podglad capowany do 8720 ms mimo nagrania 9 s", async () => {
     assert.ok(preview);
     assert.equal(preview.durationMs, 8720);
     assert.equal(preview.sampleRate, 8000);
+    assert.equal(preview.diet, null, "awaria enkodera = diet null (Codec2)");
 });
 
 // ---------- vosProcessAudioFile ----------

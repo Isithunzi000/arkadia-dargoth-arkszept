@@ -86,35 +86,6 @@ async function decodeAllPackets(webm) {
   return { pcm, packets: d.packets };
 }
 
-describe("start({bitrateBps}) -> MediaRecorder", () => {
-  test("bitrate tieru 12000 laduje w audioBitsPerSecond", async () => {
-    const kit = makeAudioEnv({ mediaRecorder: true });
-    kit.install();
-    try {
-      const vos = createWebVosAdapter();
-      await vos.start({ bitrateBps: 12000 });
-      assert.equal(kit.recorders.length, 1);
-      assert.equal(kit.recorders[0].options.audioBitsPerSecond, 12000);
-      await vos.abort();
-    } finally {
-      kit.restore();
-    }
-  });
-
-  test("start() bez opcji: domyslne 6000 bps (stare zachowanie)", async () => {
-    const kit = makeAudioEnv({ mediaRecorder: true });
-    kit.install();
-    try {
-      const vos = createWebVosAdapter();
-      await vos.start();
-      assert.equal(kit.recorders[0].options.audioBitsPerSecond, 6000);
-      await vos.abort();
-    } finally {
-      kit.restore();
-    }
-  });
-});
-
 describe("decodeAudioFile: oryginalna probkowanie", () => {
   test("zwraca {pcm, sampleRate} bez resamplu (44.1 kHz stereo)", async () => {
     const seconds = 0.5;

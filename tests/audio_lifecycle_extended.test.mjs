@@ -146,19 +146,6 @@ test("adapter: zachowany handler starego workleta nie zasila nowej sesji", async
   });
 });
 
-test("adapter: pozny MediaRecorder starej sesji nie zasila nowego WebM", async () => {
-  await withEnv({ mediaRecorder: true }, async (kit) => {
-    const a = await adapter();
-    await a.start();
-    const oldHandler = kit.recorders[0].ondataavailable;
-    await a.close();
-    await a.start();
-    oldHandler({ data: new Blob(["stare"]) });
-    const result = await a.stop();
-    assert.equal(result.webm, null);
-  });
-});
-
 test("adapter: abort nagrania nie zamyka kontekstu odtwarzania, close zamyka", async () => {
   await withEnv({}, async (kit) => {
     const a = await adapter();
@@ -230,83 +217,6 @@ test("5.6 adapter: fallback 44,1/48/96 kHz filtruje sygnal powyzej Nyquista", as
         `pozostaly alias przy ${deviceRate} Hz: ${rms(result.pcm)} >= ${rms(aliased) * 0.35}`);
     });
   }
-});
-
-test("5.7 adapter: brak onstop ma timeout, pozne zdarzenie jest bezskuteczne i nowe nagranie dziala", async () => {
-  await withEnv({ mediaRecorder: true, noRecorderStop: "first" }, async (kit) => {
-    const a = await adapter({ recorderTimeoutMs: 20 });
-    await a.start();
-    const recorder = kit.recorders[0];
-    let settlements = 0;
-    const stopping = a.stop();
-    const lateStop = recorder.onstop;
-    stopping.then(() => { settlements += 1; }, () => { settlements += 1; });
-    const outcome = await within(stopping).then(() => null, (error) => error);
-    // Na starej bazie to zwalnia celowo zawieszony Promise po udowodnieniu RED.
-    lateStop();
-    await stopping.catch(() => undefined);
-    assert.match(String(outcome), /MediaRecorder onstop timeout/i);
-    assert.equal(recorder.stopCalls, 1);
-    assert.equal(kit.tracks[0].stopped, true);
-    assert.equal(kit.contexts[0].closed, true);
-    assert.equal(recorder.onstop, null);
-    assert.equal(recorder.onerror, null);
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(settlements, 1);
-
-    await a.start();
-    await a.stop();
-    assert.equal(kit.recorders.length, 2);
-    assert.equal(kit.recorders[1].stopCalls, 1);
-    assert.ok(kit.tracks.every((track) => track.stopped));
-  });
-});
-
-test("5.7 adapter: onerror wygrywa z pozniejszym onstop i rozstrzyga operacje raz", async () => {
-  await withEnv({ mediaRecorder: true, recorderError: true }, async (kit) => {
-    const a = await adapter({ recorderTimeoutMs: 20 });
-    await a.start();
-    const recorder = kit.recorders[0];
-    let settlements = 0;
-    const stopping = a.stop();
-    const lateStop = recorder.onstop;
-    stopping.then(() => { settlements += 1; }, () => { settlements += 1; });
-    await assert.rejects(stopping, /syntetyczny blad MediaRecorder/);
-    lateStop();
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(settlements, 1);
-    assert.equal(kit.tracks[0].stopped, true);
-    assert.equal(kit.contexts[0].closed, true);
-  });
-});
-
-test("5.7 adapter: close podczas oczekiwania na onstop konczy stop i zwalnia zasoby", async () => {
-  await withEnv({ mediaRecorder: true, noRecorderStop: true }, async (kit) => {
-    const a = await adapter({ recorderTimeoutMs: 1000 });
-    await a.start();
-    const stopping = a.stop();
-    await waitFor(() => kit.recorders[0].stopCalls === 1);
-    const lateStop = kit.recorders[0].onstop;
-    const closed = a.close();
-    const outcome = await within(stopping).then(() => null, (error) => error);
-    lateStop();
-    await stopping.catch(() => undefined);
-    await within(closed);
-    assert.match(String(outcome), /zamkn|przerw/i);
-    assert.equal(kit.tracks[0].stopped, true);
-    assert.equal(kit.contexts[0].closed, true);
-  });
-});
-
-test("adapter: MediaRecorder konczy sie przed jedynym flushem workleta", async () => {
-  await withEnv({ mediaRecorder: true }, async (kit) => {
-    const a = await adapter();
-    await a.start();
-    await a.stop();
-    assert.equal(kit.recorders[0].stopCalls, 1);
-    assert.equal(kit.flushCalls, 1);
-    assert.ok(kit.events.indexOf("recorder-stop") < kit.events.indexOf("flush"));
-  });
 });
 
 test("adapter: abort podczas ACK konczy stop natychmiast i zwalnia zasoby", async () => {
