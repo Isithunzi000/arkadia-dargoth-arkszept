@@ -89,7 +89,7 @@ class TestArkSzeptV2Ratchet(unittest.TestCase):
         self.assertIn("Wersja dokumentu: 1.1", head)
         self.assertIn("Status: normatywny", head)
         self.assertIn("Stan implementacji", head, "brak jawnego stanu implementacji")
-        self.assertIn("4.2.3", head, "stan musi wskazywac wersje docelowa 4.2.3")
+        self.assertIn("4.2.4", head, "stan musi wskazywac wersje docelowa 4.2.4")
 
     def test_v2_sections_present(self):
         self.assertIn("## 6.7.", self.t, "brak sekcji 6.7 (ratchet)")
@@ -172,10 +172,10 @@ class TestB6DocErrata(unittest.TestCase):
 
 class TestVersion262(unittest.TestCase):
     def test_plugin_json_version(self):
-        self.assertIn('"version": "4.2.3"', read("plugin.json"))
+        self.assertIn('"version": "4.2.4"', read("plugin.json"))
 
     def test_index_ts_version(self):
-        self.assertIn('PLUGIN_VERSION = "4.2.3"', read("index.ts"))
+        self.assertIn('PLUGIN_VERSION = "4.2.4"', read("index.ts"))
 
 
 class TestCodec700CDocumentation(unittest.TestCase):
