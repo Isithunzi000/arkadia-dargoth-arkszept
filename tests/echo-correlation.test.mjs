@@ -101,3 +101,23 @@ test("adapter i UI nie uzywaja delivered ani braku echa jako bledu", OPTS, () =>
   assert.match(index, /"wyslano-czesciowo"/);
   assert.match(index, /controlEcho\.matchEcho\(ctlKey\(msgId\),\s*\{/);
 });
+
+test("autokorekta gry: koncowa kropka echa nie psuje korelacji ramki kontrolnej", OPTS, () => {
+  const h = harness();
+  h.tracker.register("ctl:AAA", meta("123ABDAAAOFFER1", "Rozmowca"));
+  // gra z autokorekta ON kapitalizuje i dokleja kropke do echa szeptu;
+  // rejestracja trzyma czysty armor (base32 bez kropki) — kropka nie
+  // moze zablokowac korelacji (live: szyfrogram oferty na ekranie)
+  assert.equal(h.tracker.matchEcho("ctl:AAA", echo("123ABDAAAOFFER1.", "Rozmowca")), true);
+  assert.equal(h.matched.length, 1);
+});
+
+test("autokorekta gry: koncowa kropka echa telepatii nie psuje korelacji", OPTS, () => {
+  const h = harness();
+  h.tracker.register("ctl:AAA", meta("123ABDAAAOFFER2", "Rozmowca", { bearer: "telepatia" }));
+  assert.equal(
+    h.tracker.matchEcho("ctl:AAA", { payload: "123ABDAAAOFFER2.", recipient: "Rozmowca", bearer: "telepatia" }),
+    true,
+  );
+  assert.equal(h.matched.length, 1);
+});

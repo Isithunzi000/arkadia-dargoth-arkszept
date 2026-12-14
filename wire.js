@@ -306,10 +306,16 @@ export class EchoTracker {
         const bucket = this.pending.get(id);
         if (!bucket) return false;
         const recipient = String(expected.recipient).trim().toLowerCase();
+        // autokorekta gry (opcja postaci): echo bywa konczone zdaniowa kropka,
+        // ktorej armor base32 nigdy nie nosi — porownanie dopuszcza jedna
+        // koncowa kropke po stronie echa. Bez tego wlasna ramka kontrolna
+        // spadala do sciezki "obcego echa" i szyfrogram ladowal na ekranie.
+        const expectedRaw = String(expected.payload).trim();
+        const expectedPayload = expectedRaw.endsWith(".") ? expectedRaw.slice(0, -1) : expectedRaw;
         const hits = [];
         for (const [operationId, entry] of bucket) {
             const meta = entry.meta;
-            if (meta.payload !== expected.payload) continue;
+            if (meta.payload !== expectedRaw && meta.payload !== expectedPayload) continue;
             if (String(meta.recipient).trim().toLowerCase() !== recipient) continue;
             if (meta.bearer !== expected.bearer) continue;
             if (isCurrent && !isCurrent(meta)) continue;
@@ -412,12 +418,18 @@ export class SendErrorTracker {
         const recipient = String(echo.recipient).trim().toLowerCase();
         const payload = String(echo.payload).trim();
         const hits = [];
+        // autokorekta gry (opcja postaci): echo bywa konczone zdaniowa kropka,
+        // ktorej armor base32 nigdy nie nosi — porownanie dopuszcza jedna
+        // koncowa kropke po stronie echa dla kazdego nosnika. Bez tego
+        // kropkowane echo nie zamykaloby korelacji i pozniejszy blad gry
+        // poszedlby na niewlasciwa operacje.
+        const dotted = payload.endsWith(".") ? payload.slice(0, -1) : payload;
         for (let i = 0; i < this.records.length; i += 1) {
             const record = this.records[i];
             if (record.bearer !== echo.bearer || record.recipient !== recipient) continue;
             let expected = record.payload;
             if (record.bearer === "telepatia" && !expected.endsWith(".")) expected += ".";
-            if (record.payload !== payload && expected !== payload) continue;
+            if (record.payload !== payload && expected !== payload && record.payload !== dotted) continue;
             hits.push(i);
         }
         if (hits.length !== 1) return false;
