@@ -59,12 +59,6 @@ i musi być sparowany. Działa dla tekstu i głosu.
 - Klient nie ma znaczenia, może być oficjalny WWW lub Dargoth. Każdy gracz
   może używać dowolnego klienta. W przyszłości również Mudlet.
 
-## Licencje
-
-ArkSzept: **AGPL-3.0**. Komponenty: Codec2 (LGPL-2.1), libopus
-(BSD-3-Clause), enkoder AVIF — libavif (BSD-2-Clause) i @jsquash
-(Apache-2.0), glue Emscripten (MIT). Pełne teksty: `THIRD-PARTY-NOTICES.md`.
-
 ## Instalacja
 
 ### Z paczki ZIP
@@ -88,3 +82,9 @@ ArkSzept: **AGPL-3.0**. Komponenty: Codec2 (LGPL-2.1), libopus
   starej wersji:
   1. **Wtyczki** → zakładka **Zainstalowane** → usuń starą wersję.
   2. **Dodaj plugin** → **Importuj ZIP** z nowej paczki.
+
+## Licencje
+
+ArkSzept: **AGPL-3.0**. Komponenty: Codec2 (LGPL-2.1), libopus
+(BSD-3-Clause), enkoder AVIF — libavif (BSD-2-Clause) i @jsquash
+(Apache-2.0), glue Emscripten (MIT). Pełne teksty: `THIRD-PARTY-NOTICES.md`.
