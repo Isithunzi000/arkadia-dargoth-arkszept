@@ -17,7 +17,7 @@ EXPECTED_AUTHOR = "Isithunzi000"
 # pisana przez nazwe wlasna (ArkSzept, nie arkszept) i opis katalogowy
 # bez wzmianek o serwerze - dokladnie taki, jak ustalono z ownerem.
 EXPECTED_NAME = "ArkSzept"
-EXPECTED_DESCRIPTION = "Prywatne, szyfrowane szepty między graczami (alias /arkszept)"
+EXPECTED_DESCRIPTION = "E2E szyfrowany komunikator: teksty, obrazki i wiadomości głosowe między sparowanymi graczami. Serwer gry widzi wyłącznie zaszyfrowane ramki. Alias /arkszept."
 
 
 class TestMetadata(unittest.TestCase):

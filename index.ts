@@ -90,7 +90,7 @@ import { createCharacterContext } from "./character_context.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "4.2.4";
+const PLUGIN_VERSION = "4.2.5";
 const PLUGIN_BUILD_DATE = "14-12-2026";
 
 const TAG = "arkszept";
@@ -10245,7 +10245,7 @@ export async function init(api: PluginApi): Promise<PluginInfo> {
         name: "ArkSzept",
         version: PLUGIN_VERSION,
         author: "Isithunzi000",
-        description: "Prywatne, szyfrowane szepty między graczami (alias /arkszept)",
+        description: "E2E szyfrowany komunikator: teksty, obrazki i wiadomości głosowe między sparowanymi graczami. Serwer gry widzi wyłącznie zaszyfrowane ramki. Alias /arkszept.",
     };
     enterSends = loadEnterSends();
 
