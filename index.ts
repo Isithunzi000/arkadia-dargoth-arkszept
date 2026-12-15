@@ -91,7 +91,7 @@ import { createCharacterContext } from "./character_context.js";
 // ---------------------------------------------------------------------------
 
 const PLUGIN_VERSION = "4.3.0";
-const PLUGIN_BUILD_DATE = "14-12-2026";
+const PLUGIN_BUILD_DATE = "15-12-2026";
 
 const TAG = "arkszept";
 const POPUP_ID = "arkszept";
