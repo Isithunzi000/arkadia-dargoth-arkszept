@@ -1,0 +1,13 @@
+{
+  "name": "arkadia-dargoth-arkszept",
+  "private": true,
+  "type": "module",
+  "description": "ArkSzept - E2E szyfrowany komunikator dla gry Arkadia MUD (klient Dargoth)",
+  "scripts": {
+    "build": "node scripts/build.js",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

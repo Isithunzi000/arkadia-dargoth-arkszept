@@ -242,6 +242,14 @@ class TestConsciousTransportDocumentation(unittest.TestCase):
         "docs/ARKSZEPT-v1.md",
     )
 
+    # Kontrakty normatywne dokumentowane wylacznie w docs/ — README to
+    # opis dla gracza (uproszczony 2026-12-15), bez regul transportu.
+    contract_docs = (
+        "docs/UI-v3.md",
+        "docs/WIRE-v2.md",
+        "docs/ARKSZEPT-v1.md",
+    )
+
     def test_no_delivery_read_or_echo_timeout_status(self):
         forbidden = (
             re.compile(r"\bdelivered\b", re.I),
@@ -263,21 +271,19 @@ class TestConsciousTransportDocumentation(unittest.TestCase):
         self.assertIn('arkszept-empty-cta", "Sparuj"', code)
         self.assertNotIn('menuItem("Usuń parowanie lokalnie"', code)
         self.assertNotIn("Usuń parowanie lokalnie", code)
+        # README (opis dla gracza) nie nosi nazw kontrolek — pilnujemy
+        # wylacznie braku wycofanych zwrotow.
         text = read("README.md")
-        self.assertIn("Szept ▾", text)
-        self.assertIn("Telepatia ▾", text)
-        self.assertRegex(text, r"Sparuj\*\* w (?:banerze|pigułce)")
         for stale in (
             "checkbox **Telepatia**",
             "Usuń parowanie lokalnie",
-
             "menu ⋮ → **Nośnik: telepatia**",
             "Menu ⋮ → **Sparuj**",
         ):
             self.assertNotIn(stale, text)
 
     def test_local_results_and_echo_contract_everywhere(self):
-        for rel in self.current_docs:
+        for rel in self.contract_docs:
             text = read(rel)
             for status in ("wyslano", "wyslano-czesciowo", "nie-wyslano"):
                 with self.subTest(rel=rel, status=status):
@@ -286,7 +292,7 @@ class TestConsciousTransportDocumentation(unittest.TestCase):
             self.assertProseRegex(text, r"(?:ACK|potwierdzenia).{0,100}(?:brak|nie)")
 
     def test_multipart_stops_and_preserves_draft(self):
-        for rel in self.current_docs:
+        for rel in self.contract_docs:
             text = read(rel)
             with self.subTest(rel=rel):
                 self.assertProseRegex(text, r"wszystkie linie.{0,100}wyslano")
@@ -296,7 +302,7 @@ class TestConsciousTransportDocumentation(unittest.TestCase):
                 self.assertProseRegex(text, r"szkic.{0,120}(?:zachowan|pozostaje)")
 
     def test_multicast_has_independent_leg_results(self):
-        for rel in self.current_docs:
+        for rel in self.contract_docs:
             text = read(rel)
             with self.subTest(rel=rel):
                 self.assertProseRegex(text, r"(?:każda noga|wynik per noga|per noga multicastu)")
@@ -308,7 +314,7 @@ class TestConsciousTransportDocumentation(unittest.TestCase):
             "TTL nadawcy startuje po pełnym, pomyślnym wysłaniu, "
             "a TTL odbiorcy po poprawnym złożeniu i odszyfrowaniu."
         )
-        for rel in self.current_docs:
+        for rel in self.contract_docs:
             text = read(rel)
             with self.subTest(rel=rel):
                 self.assertIn(sentence, self.prose(text))
@@ -344,7 +350,10 @@ class TestConsciousTransportDocumentation(unittest.TestCase):
                 self.assertProseRegex(text, r"kolizj.{0,160}(?:rekey|epok)")
 
     def test_remote_unpair_is_the_only_removal(self):
-        for rel in ("README.md", "docs/UI-v3.md", "docs/ARKSZEPT-v1.md"):
+        # WIRE-v2.md cytuje ten zwrot wprost (celowo udokumentowane
+        # historyczne zachowanie lokalnego kasowania), README nie nosi
+        # regul transportu — audyt obu wyłącznie w UI-v3 i ARKSZEPT-v1.
+        for rel in ("docs/UI-v3.md", "docs/ARKSZEPT-v1.md"):
             text = read(rel)
             with self.subTest(rel=rel):
                 self.assertNotIn("Usuń parowanie lokalnie", text)
