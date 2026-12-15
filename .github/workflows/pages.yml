@@ -40,11 +40,11 @@ jobs:
       - name: Tests (python)
         run: python3 -m unittest discover -s tests -t .
 
-      - name: Tests (node)
-        run: node --test tests/*.test.mjs
-
       - name: Build Pages package
         run: node scripts/build.js
+
+      - name: Tests (node)
+        run: node --test tests/*.test.mjs
 
       - if: github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3

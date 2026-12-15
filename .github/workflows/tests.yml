@@ -31,5 +31,11 @@ jobs:
         with:
           node-version: "24"
 
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build bundle for smoke test
+        run: node scripts/build.js
+
       - name: Run wire logic tests (node:test)
         run: node --test tests/*.test.mjs
