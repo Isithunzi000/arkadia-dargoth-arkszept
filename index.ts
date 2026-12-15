@@ -2063,18 +2063,16 @@ function handleEcho(line: AnsiAwareBuffer, matches: RegExpMatchArray, bearer: Be
         if (tUpper.length >= 9) {
             const msgId = tUpper.slice(6, 9);
             const echoTarget = matches && matches[1] ? matches[1] : "";
-            // Techniczne echo kontrolne: pelny payload, odbiorca, nosnik oraz
-            // nadal aktualna epoka i postac. Niejednoznacznosc niczego nie konsumuje.
-            const isCurrentCtrlEcho = (meta) => {
-                const host = contacts.get(meta.contactName);
-                return !!host && host.characterGeneration === meta.characterGeneration &&
-                    host.machine.session.epoch === meta.epoch;
-            };
+            // Techniczne echo kontrolne: pelny payload, odbiorca i nosnik.
+            // Gag NIE zalezy od epoki sesji, istnienia kontaktu ani generacji
+            // postaci: unpair/reset/relogin w oknie echa nie wolno przepuszczac
+            // wlasnego szyfrogramu (matchEcho i tak wymaga dokladnie 1
+            // trafienia i konsumuje wpis; wpisy wygasaja timeoutem).
             const controlMatched = controlEcho.matchEcho(ctlKey(msgId), {
                 payload: tUpper,
                 recipient: trimEdges(echoTarget),
                 bearer: bearer,
-            }, isCurrentCtrlEcho) || controlEcho.matchEcho(ctlKey(msgId), {
+            }) || controlEcho.matchEcho(ctlKey(msgId), {
                 // L2-8: echo gry niesie dopelniacz celu; rejestracja ramki
                 // kontrolnej trzyma miejscownik dla szeptu — przy imionach o
                 // roznych formach druga proba z miejscownikiem kontaktu
@@ -2082,7 +2080,7 @@ function handleEcho(line: AnsiAwareBuffer, matches: RegExpMatchArray, bearer: Be
                 payload: tUpper,
                 recipient: dativeByGenitive(echoTarget),
                 bearer: bearer,
-            }, isCurrentCtrlEcho);
+            });
             if (controlMatched) return null;
             // A1: kontrolka PRZED pendingSends i klucz per kontakt - zderzenie
             // "ctl:AAA" z "Ktos:AAA" obsluguje matchEcho, zderzenie dwoch
@@ -9292,7 +9290,9 @@ function resetCharacterRuntime(): void {
     }
     pendingSends.clear();
     ambiguousPendingSends.clear();
-    controlEcho.clear();
+    // controlEcho celowo nietknięte: wpisy wygasają własnym timeoutem, a
+    // relogin w oknie echa ma nadal gaggować własną ramkę kontrolną
+    // (owner 2026-12-15: po reloginie nie chce widzieć szyfrogramów).
     noticedEchoes.clear();
     if (iosCooldownTimer !== null) {
         window.clearTimeout(iosCooldownTimer);

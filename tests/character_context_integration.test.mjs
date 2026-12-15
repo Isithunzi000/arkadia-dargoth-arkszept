@@ -219,10 +219,15 @@ test("wszystkie komendy przechodza przez swiadomy transport kontekstu", OPTS, ()
 test("zmiana postaci korzysta ze wspolnego sprzatania zasobow", OPTS, () => {
   const cleanup = functionSource("resetCharacterRuntime");
   for (const fragment of [
-    "reassembly.clear()", "pendingSends.clear()", "controlEcho.clear()",
+    "reassembly.clear()", "pendingSends.clear()",
     "noticedEchoes.clear()", "vosAbort()", "iosAbort()", "vosQueue.length = 0",
     "clearTimeout(iosCooldownTimer)", "clearTimeout(vosCooldownTimer)", "revokeImageUrl",
   ]) assert.ok(cleanup.includes(fragment), `sprzatanie nie zawiera: ${fragment}`);
+  // controlEcho celowo nietknięte (owner 2026-12-15): wpisy wygasają timeoutem,
+  // a relogin w oknie echa ma nadal gaggować własną ramkę kontrolną —
+  // po reloginie nie wolno pokazać szyfrogramu.
+  assert.ok(!cleanup.includes("controlEcho.clear()"),
+    "resetCharacterRuntime kasuje korelację echa kontrolnego — relogin puści szyfrogram");
   assert.doesNotMatch(cleanup, /command\.send/);
   const switching = functionSource("syncCharacterContext");
   assert.match(switching, /resetCharacterRuntime/);
