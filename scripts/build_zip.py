@@ -33,6 +33,7 @@ FILES = [
     "ios.js",
     "ios_state.js",
     "plugin.json",
+    "profile.js",
     "storage.js",
     "vos.js",
     "vos_wasm.js",

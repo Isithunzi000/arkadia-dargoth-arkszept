@@ -1,32 +1,31 @@
-// Maszyna stanów podglądu obrazu (fala B4) — identyczny moduł w dg i www
-// (strażnik parity porównuje 1:1). Jawny stan zastępuje wiszące flagi
-// iosEncoding/iosPreview; licznik generacji unieważnia sieroty drabinki;
-// wysyłka możliwa tylko ze stanu GOTOWY i tylko z zamrożonej migawki.
+// Image preview state machine (wave B4) - identical module in dg and www
+// (the parity guard compares 1:1). An explicit state replaces dangling
+// iosEncoding/iosPreview flags; a generation counter invalidates ladder orphans;
+// sending is possible only from the READY state and only from a frozen snapshot.
 //
-// Stany:  PUSTY -> (pick) -> PROWIZORKA -> (final) -> GOTOWY
-//               \-> (błąd) -------------/        \-> (re-enkod szarości) -> GOTOWY
-// Zasady:
-//   * nowy pick ZAWSZE wygrywa — koniec milczących odrzutów;
-//   * wynik rungu z obcej generacji ląduje w koszu (sierota drabinki
-//     nie nadpisze nowszego podglądu);
-//   * re-enkod szarości zostawia stary final na ekranie z notką;
-//   * porażka zachowuje ostatni dobry podgląd, gdy taki istniał.
+// States:  EMPTY -> (pick) -> PROVISIONAL -> (final) -> READY
+//               \-> (error) -------------/        \-> (grayscale re-encode) -> READY
+// Rules:
+//   * a new pick ALWAYS wins - an end to silent rejections;
+//   * a rung result from a foreign generation lands in the trash (a ladder
+//     orphan must not overwrite a newer preview);
+//   * grayscale re-encode leaves the old final on screen with a note;
+//   * failure keeps the last good preview, if one existed.
+
+import { arkadiaProfile } from "./profile.js";
 
 export const IMG_STATE_EMPTY = "empty";
 export const IMG_STATE_PROVISIONAL = "provisional";
 export const IMG_STATE_READY = "ready";
 
-// Kontrakt napisów B4 (zamrożony, identyczny w obu klientach, znak do znaku)
-export const IMG_NOTE_PROCESSING =
-    "Szybki podgląd — obraz pełnej jakości jeszcze się przetwarza…";
-export const IMG_NOTE_GRAY =
-    "Przeliczam na wersję szarą — to chwilę potrwa…";
-export const IMG_NOTE_SEND_WAIT =
-    "Poczekaj na obraz pełnej jakości";
-export const IMG_ERR_WITH_PREV =
-    "Nie udało się przetworzyć obrazu. Ostatni dobry podgląd jest zachowany — możesz wybrać obraz ponownie.";
-export const IMG_ERR_NO_PREV =
-    "Nie udało się przetworzyć obrazu. Spróbuj wybrać go ponownie.";
+// B4 label contract (frozen, identical in both clients, character for character).
+// Values come from the host profile; the constants stay exported for client
+// compatibility (Arkadia defaults = arkadiaProfile.image).
+export const IMG_NOTE_PROCESSING = arkadiaProfile.image.noteProcessing;
+export const IMG_NOTE_GRAY = arkadiaProfile.image.noteGray;
+export const IMG_NOTE_SEND_WAIT = arkadiaProfile.image.noteSendWait;
+export const IMG_ERR_WITH_PREV = arkadiaProfile.image.errWithPrev;
+export const IMG_ERR_NO_PREV = arkadiaProfile.image.errNoPrev;
 
 function validFinalPreview(value) {
     return !!value && value.provisional !== true &&
@@ -37,15 +36,15 @@ function validFinalPreview(value) {
         typeof value.caption === "string";
 }
 
-export function createIosPreviewState() {
+export function createIosPreviewState(profile = arkadiaProfile) {
     let state = IMG_STATE_EMPTY;
     let generation = 0;
     let revision = 0;
-    let preview = null;     // aktualny podgląd (prowizorka albo final)
-    let rollback = null;    // ostatni final zachowany na wypadek porażki nowego picku
-    let encoding = false;   // drabinka w toku
-    let grayRecalc = false; // faza: przeliczanie wersji szarej
-    let grayTarget = null;  // cel przeliczania (boolean), fala B5
+    let preview = null;     // current preview (provisional or final)
+    let rollback = null;    // last final kept in case the new pick fails
+    let encoding = false;   // ladder in progress
+    let grayRecalc = false; // phase: grayscale version recomputation
+    let grayTarget = null;  // recompute target (boolean), wave B5
 
     function versioned(value) {
         revision += 1;
@@ -60,9 +59,9 @@ export function createIosPreviewState() {
         get grayRecalc() { return grayRecalc; },
         get grayTarget() { return grayTarget; },
 
-        // Nowy wybór obrazu: ZAWSZE wygrywa — stara drabinka unieważniona.
-        // Ostatni final zostaje widoczny do pierwszej udanej publikacji i
-        // stanowi punkt powrotu przy każdej porażce nowej operacji.
+        // New image pick: ALWAYS wins - the old ladder is invalidated.
+        // The last final stays visible until the first successful publication and
+        // is the return point on every failure of the new operation.
         beginPick() {
             generation += 1;
             encoding = true;
@@ -81,7 +80,7 @@ export function createIosPreviewState() {
             return generation;
         },
 
-        // Publikacja prowizorki WebP (rung-0) — tylko dla bieżącej generacji.
+        // Publication of the provisional WebP (rung-0) - only for the current generation.
         publishProvisional(gen, prov) {
             if (gen !== generation) return false;
             preview = versioned(prov);
@@ -89,7 +88,7 @@ export function createIosPreviewState() {
             return true;
         },
 
-        // Publikacja finalu — tylko dla bieżącej generacji.
+        // Publication of the final - only for the current generation.
         publishFinal(gen, final) {
             if (gen !== generation || !validFinalPreview(final)) return false;
             preview = versioned(final);
@@ -99,12 +98,12 @@ export function createIosPreviewState() {
             return true;
         },
 
-        // Re-enkod szarości: dozwolony tylko z GOTOWY; stary final zostaje
-        // widoczny, wysyłka zablokowana do końca przeliczania. Cel (gray)
-        // pamiętany w maszynie: UI renderuje checkbox z celu, a powtórzony
-        // klik w ten sam cel NIE restartuje drabinki — restart osieracał
-        // bieżący enkod, a na wolnym silniku pętla restartów nigdy nie
-        // kończyła się w budżecie czasu (fala B5, RED dg-e2e webkit-a).
+        // Grayscale re-encode: allowed only from READY; the old final stays
+        // visible, sending blocked until the recomputation ends. The target (gray)
+        // is remembered by the machine: the UI renders the checkbox from the target, and a repeated
+        // click at the same target does NOT restart the ladder - a restart would orphan
+        // the current encode, and on a slow engine a restart loop never
+        // ended within the time budget (wave B5, RED dg-e2e webkit).
         beginGrayRecalc(gray) {
             if (state !== IMG_STATE_READY) return false;
             if (grayRecalc && grayTarget === gray) return false;
@@ -116,7 +115,7 @@ export function createIosPreviewState() {
             return generation;
         },
 
-        // Koniec re-enkodu — nowy final podmienia podgląd.
+        // End of re-encode - the new final replaces the preview.
         publishGray(gen, final) {
             if (gen !== generation || !validFinalPreview(final)) return false;
             preview = versioned(final);
@@ -127,11 +126,11 @@ export function createIosPreviewState() {
             return true;
         },
 
-        // Porażka drabinki: komunikat zależy od tego, co było na ekranie.
-        // Zwraca kontraktowy napis błędu albo null dla obcej generacji.
+        // Ladder failure: the message depends on what was on screen.
+        // Returns the contractual error string or null for a foreign generation.
         fail(gen) {
             if (gen !== generation) return null;
-            generation += 1; // porażka zamyka transakcję i odrzuca jej późne wyniki
+            generation += 1; // failure closes the transaction and discards its late results
             encoding = false;
             grayRecalc = false;
             grayTarget = null;
@@ -139,22 +138,22 @@ export function createIosPreviewState() {
                 preview = versioned(rollback);
                 state = IMG_STATE_READY;
                 rollback = null;
-                return IMG_ERR_WITH_PREV;
+                return profile.image.errWithPrev;
             }
             rollback = null;
             if (state === IMG_STATE_PROVISIONAL) {
                 preview = null;
                 state = IMG_STATE_EMPTY;
-                return IMG_ERR_NO_PREV;
+                return profile.image.errNoPrev;
             }
             if (state === IMG_STATE_READY && validFinalPreview(preview)) {
                 preview = versioned(preview);
-                return IMG_ERR_WITH_PREV;
+                return profile.image.errWithPrev;
             }
-            return IMG_ERR_NO_PREV;
+            return profile.image.errNoPrev;
         },
 
-        // Anulowanie / wysyłka: stan czysty, bieżący enkod unieważniony.
+        // Cancel / send: clean state, the current encode invalidated.
         clear() {
             generation += 1;
             state = IMG_STATE_EMPTY;
@@ -165,23 +164,23 @@ export function createIosPreviewState() {
             grayTarget = null;
         },
 
-        // Podpis należy do konkretnego obiektu podglądu. Odłączone pole
-        // starszego renderu nie może zmienić nowszego finalu.
+        // The signature belongs to a specific preview object. A detached field
+        // of an older render must not change a newer final.
         updateCaption(owner, caption) {
             if (!owner || owner !== preview || typeof caption !== "string") return false;
             preview.caption = caption;
             return true;
         },
 
-        // Wysyłka wymaga spokojnego, aktualnego i kompletnego finalu.
+        // Sending requires a calm, current and complete final.
         canSend() {
             return state === IMG_STATE_READY && !encoding &&
                 validFinalPreview(preview) &&
                 preview.generation === generation && preview.revision === revision;
         },
 
-        // Migawka do wysyłki kopiuje także bajty. Późniejsza mutacja podglądu
-        // ani samej migawki nie zmienia drugiej strony.
+        // The send snapshot also copies the bytes. A later mutation of the preview
+        // or of the snapshot itself does not change the other side.
         snapshot() {
             if (!this.canSend()) return null;
             return Object.freeze(Object.assign({}, preview, {
@@ -191,18 +190,11 @@ export function createIosPreviewState() {
     };
 }
 
-// Etykieta podglądu — jedno brzmienie w obu klientach (kontrakt B4):
-// prowizorka: "N linii, ~X s · WebP 480 px q30 · W×H[ · skala szarosci]"
-// final:      "N linii, ~X s · AVIF · W×H · jakość Q[ · skala szarosci]"
-export function imagePreviewLabel(p, lines, etaText) {
-    const fmtName = p.format === 3 ? "AVIF" : "WebP";
-    if (p.provisional) {
-        return lines + " linii, " + etaText + " · " +
-            fmtName + " " + p.maxDim + " px q" + p.quality +
-            " · " + p.width + "×" + p.height +
-            (p.gray ? " · skala szarości" : "");
-    }
-    return lines + " linii, " + etaText + " · " +
-        fmtName + " · " + p.width + "×" + p.height + " · jakość " + p.quality +
-        (p.gray ? " · skala szarości" : "");
+// Preview label - one wording in both clients (B4 contract); the builders
+// live in the host profile (default: arkadiaProfile.image).
+// provisional: "N lines, ~X s - WebP 480 px q30 - WxH[ - grayscale scale]"
+// final:       "N lines, ~X s - AVIF - WxH - quality Q[ - grayscale scale]"
+export function imagePreviewLabel(p, lines, etaText, profile = arkadiaProfile) {
+    if (p.provisional) return profile.image.previewLabelProvisional(p, lines, etaText);
+    return profile.image.previewLabelFinal(p, lines, etaText);
 }

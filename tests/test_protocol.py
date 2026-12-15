@@ -43,7 +43,9 @@ class TestSecretNotices(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.ts = (ROOT / "index.ts").read_text(encoding="utf-8")
-        cls.wire = (ROOT / "wire.js").read_text(encoding="utf-8")
+        # lańcuchy notice żyją w profilu hosta (profile.js), wire.js je
+        # tylko renderuje - pinuje je vendor-guard biblioteki
+        cls.wire = (ROOT / "profile.js").read_text(encoding="utf-8")
 
     def test_notice_strings_in_wire(self):
         self.assertIn(NOTICE_IN, self.wire)

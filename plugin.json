@@ -3,7 +3,7 @@
   "entryPoint": "index.ts",
   "metadata": {
     "name": "ArkSzept",
-    "version": "4.2.5",
+    "version": "4.3.0",
     "author": "Isithunzi000",
     "description": "E2E szyfrowany komunikator: teksty, obrazki i wiadomości głosowe między sparowanymi graczami. Serwer gry widzi wyłącznie zaszyfrowane ramki. Alias /arkszept."
   },

@@ -1,8 +1,10 @@
 /**
- * wire.js - czysta logika drutu arkszept (zero DOM, zero plugin-api).
- * Wydzielona z index.ts pod testy jednostkowe (node --test) i czytelnosc.
- * Bundler edytora pluginow rozwiazuje "./wire.js" przy imporcie ZIP.
+ * wire.js - pure ArkSzept wire logic (zero DOM, zero plugin API).
+ * Split out of index.ts for unit tests (node --test) and readability.
+ * The plugin editor bundler resolves "./wire.js" when importing the ZIP.
  */
+
+import { arkadiaProfile } from "./profile.js";
 
 export const ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 export const NON_ALPHA_RE = /[^A-Z2-7]/g;
@@ -11,7 +13,7 @@ export const MAX_PARTS = 1023;
 
 /**
  * @param {Uint8Array} bytes
- * @returns {string} base32 (alfabet ALPHA), bez paddingu
+ * @returns {string} base32 (ALPHA alphabet), no padding
  */
 export function base32Encode(bytes) {
     let bits = 0;
@@ -32,7 +34,7 @@ export function base32Encode(bytes) {
 }
 
 /**
- * Tolerancyjny decode: wielkosc liter i znaki spoza alfabetu ignorowane.
+ * Tolerant decode: letter case and characters outside the alphabet are ignored.
  * @param {string} s
  * @returns {Uint8Array}
  */
@@ -55,7 +57,7 @@ export function base32Decode(s) {
 }
 
 /**
- * Liczba 0..1023 na dwa znaki base32.
+ * Number 0..1023 as two base32 characters.
  * @param {number} n
  * @returns {string}
  */
@@ -64,7 +66,7 @@ export function enc2(n) {
 }
 
 /**
- * Dwa znaki base32 na liczbe; -1 gdy znak spoza alfabetu.
+ * Two base32 characters to a number; -1 when a character is outside the alphabet.
  * @param {string} s
  * @returns {number}
  */
@@ -77,22 +79,22 @@ export function dec2(s) {
 
 /**
  * @param {string} s
- * @returns {string} upper-case, tylko znaki alfabetu
+ * @returns {string} upper-case, alphabet characters only
  */
 export function stripNonAlpha(s) {
     return s.toUpperCase().replace(NON_ALPHA_RE, "");
 }
 
 /**
- * Skladanie wiadomosci wieloczesciowych. Czysta maszyna stanu:
- * timery i zegar wstrzykiwane, metadane fragmentow (meta) przechowywane
- * nieprzezroczyscie i zwracane przy zlozeniu/timeout.
+ * Reassembly of multi-part messages. Pure state machine:
+ * timers and clock injected, fragment metadata (meta) stored
+ * opaquely and returned on completion/timeout.
  *
- * Zasady (1:1 z dotychczasowym zachowaniem):
- *  - pierwszy fragment ustawia partCount bufora; niespojne partCount ignorowane,
- *  - partIdx poza zakresem 1..partCount ignorowany,
- *  - duplikat fragmentu ignorowany (pierwszy wygrywa),
- *  - timeout kasuje bufor i raportuje zachowane czesci przez onTimeout.
+ * Rules (1:1 with the previous behavior):
+ *  - the first fragment sets the buffer partCount; inconsistent partCount ignored,
+ *  - partIdx outside 1..partCount ignored,
+ *  - duplicate fragment ignored (first one wins),
+ *  - timeout drops the buffer and reports kept parts via onTimeout.
  */
 export class Reassembler {
     /**
@@ -108,9 +110,9 @@ export class Reassembler {
         this.clearTimeoutFn = opts.clearTimeoutFn;
         this.onComplete = opts.onComplete;
         this.onTimeout = opts.onTimeout;
-        // cap buforow na kontakt (WIRE-v2 pkt. 3.1, anty-flood RAM);
-        // klucz bufora to "nadawca:msgId", wiec kubelek = czesc przed ":"
-        this.maxBuffersPerBucket = opts.maxBuffersPerBucket || 0; // 0 = brak limitu (v1)
+        // per-contact buffer cap (WIRE-v2 sec. 3.1, anti-flood RAM);
+        // buffer key is "sender:msgId", so the bucket is the part before ":"
+        this.maxBuffersPerBucket = opts.maxBuffersPerBucket || 0; // 0 = no cap (v1)
         /** @type {Map<string, {partCount: number, parts: Map<number, string>, metas: Map<number, any>, timer: any}>} */
         this.buffers = new Map();
     }
@@ -127,22 +129,22 @@ export class Reassembler {
     }
 
     /**
-     * @param {string} key klucz bufora (wiadomosc)
+     * @param {string} key buffer key (message)
      * @param {number} partIdx 1..partCount
      * @param {number} partCount
      * @param {string} fragment
-     * @param {any} meta metadane fragmentu (np. rekord linii)
+     * @param {any} meta fragment metadata (e.g. line record)
      */
     ingest(key, partIdx, partCount, fragment, meta) {
-        // A6: walidacja PRZED utworzeniem bufora - uszkodzony pierwszy
-        // fragment otwieral bufor z timerem i trzymal RAM az do timeoutu
+        // A6: validation BEFORE buffer creation - a corrupted first
+        // fragment used to open a buffer with a timer and hold RAM until timeout
         if (partCount < 1) return;
         if (partIdx < 1 || partIdx > partCount) return;
         let buf = this.buffers.get(key);
         if (!buf) {
             if (this.maxBuffersPerBucket > 0 &&
                 this.bucketSize(this.bucketOf(key)) >= this.maxBuffersPerBucket) {
-                return; // anty-flood: ponad cap buforow kontaktu — ignoruj
+                return; // anti-flood: above the per-contact buffer cap - ignore
             }
             buf = {
                 partCount: partCount,
@@ -207,8 +209,8 @@ export class Reassembler {
 export const HISTORY_CAP = 500;
 
 /**
- * Klucz bufora reassembly: nadawca, opcjonalny wlasciciel, epoka i nosnik,
- * a na koncu msgId. Nadawca zostaje pierwszym polem limitu per kontakt.
+ * Reassembly buffer key: sender, optional owner, epoch and carrier,
+ * with msgId at the end. Sender stays the first field of the per-contact cap.
  * @param {string} sender
  * @param {string} msgId
  * @param {{owner: number|string, epoch: number|string, bearer: string}} [context]
@@ -221,11 +223,11 @@ export function bufferKey(sender, msgId, context) {
 }
 
 /**
- * Push z capem: po przekroczeniu cap odrzuca najstarsze wpisy.
+ * Push with a cap: after the cap is exceeded, the oldest entries are dropped.
  * @param {any[]} arr
  * @param {any} entry
  * @param {number} cap
- * @returns {number} liczba odrzuconych najstarszych wpisow
+ * @returns {number} number of dropped oldest entries
  */
 export function pushCapped(arr, entry, cap, onEvict) {
     arr.push(entry);
@@ -233,17 +235,17 @@ export function pushCapped(arr, entry, cap, onEvict) {
     while (arr.length > cap) {
         const evicted = arr.shift();
         dropped += 1;
-        // F-4c (audyt W8): hook na ewiccje (np. revoke blob URL obrazu);
-        // callback NIE moze przerwac czyszczenia capa
+        // F-4c (W8 audit): hook for evictions (e.g. image blob URL revoke);
+        // the callback must not interrupt cap cleanup
         if (onEvict) { try { onEvict(evicted); } catch { /* ignore */ } }
     }
     return dropped;
 }
 
 /**
- * Techniczna korelacja ech operacji. Wiele operacji moze miec ten sam msgId;
- * dopasowanie wymaga pelnego payloadu, odbiorcy i nosnika oraz co najwyzej
- * jednego aktualnego kandydata. Timeout wylacznie sprzata korelacje.
+ * Technical correlation of operation echoes. Many operations can share one msgId;
+ * matching requires the full payload, recipient and carrier and at most
+ * one current candidate. Timeout only cleans up the correlation.
  */
 export class EchoTracker {
     /**
@@ -276,9 +278,9 @@ export class EchoTracker {
     }
 
     /**
-     * @param {string} id msgId kontrolki
-     * @param {any} meta pelny kontekst operacji
-     * @returns {number} identyfikator operacji do selektywnego discard
+     * @param {string} id msgId of the control frame
+     * @param {any} meta full operation context
+     * @returns {number} operation identifier for selective discard
      */
     register(id, meta) {
         const operationId = this.nextOperationId++;
@@ -299,17 +301,17 @@ export class EchoTracker {
     /**
      * @param {string} id
      * @param {{payload: string, recipient: string, bearer: string}} expected
-     * @param {(meta: any) => boolean} [isCurrent] kontrola epoki/wlasciciela
-     * @returns {boolean} true tylko przy dokladnie jednym dopasowaniu
+     * @param {(meta: any) => boolean} [isCurrent] epoch/owner check
+     * @returns {boolean} true only on exactly one match
      */
     matchEcho(id, expected, isCurrent) {
         const bucket = this.pending.get(id);
         if (!bucket) return false;
         const recipient = String(expected.recipient).trim().toLowerCase();
-        // autokorekta gry (opcja postaci): echo bywa konczone zdaniowa kropka,
-        // ktorej armor base32 nigdy nie nosi — porownanie dopuszcza jedna
-        // koncowa kropke po stronie echa. Bez tego wlasna ramka kontrolna
-        // spadala do sciezki "obcego echa" i szyfrogram ladowal na ekranie.
+        // game auto-correct (character option): the echo may end with a sentence
+        // dot that base32 armor never carries - the comparison allows one
+        // trailing dot on the echo side. Without this, our own control frame
+        // fell into the "foreign echo" path and the ciphertext landed on screen.
         const expectedRaw = String(expected.payload).trim();
         const expectedPayload = expectedRaw.endsWith(".") ? expectedRaw.slice(0, -1) : expectedRaw;
         const hits = [];
@@ -335,8 +337,8 @@ export class EchoTracker {
     }
 
     /**
-     * Selektywne wyrejestrowanie bez onTimeout. Bez identyfikatora wolno
-     * usunac tylko jednoznaczny wpis; grupa niejednoznaczna zostaje nietknieta.
+     * Selective deregistration without onTimeout. Without an identifier only
+     * an unambiguous entry may be removed; an ambiguous group is left untouched.
      * @param {string} id
      * @param {number} [operationId]
      * @returns {boolean}
@@ -361,18 +363,22 @@ export class EchoTracker {
 }
 
 /**
- * Korelacja odpowiedzi gry z kolejnymi komendami jednej operacji lub wielu
- * operacji. Blad bez adresata wybiera najstarsza oczekujaca komende danego
- * nosnika; echo zdejmuje wylacznie rekord o zgodnym odbiorcy i payloadzie.
- * Rejestr nie przechowuje wyniku operacji i nigdy go nie zmienia przy timeoutcie.
+ * Correlation of game replies with successive commands of one operation or many
+ * operations. An error without a recipient picks the oldest pending command of the
+ * given carrier; an echo removes only the record with matching recipient and payload.
+ * The registry does not store the operation result and never changes it on timeout.
  */
 export class SendErrorTracker {
     /**
-     * @param {{timeoutMs: number, now: () => number}} opts
+     * @param {{timeoutMs: number, now: () => number,
+     *          profile?: object}} opts
      */
     constructor(opts) {
         this.timeoutMs = opts.timeoutMs;
         this.now = opts.now;
+        // host rules for bearer-specific echo normalization (echoAppendsDot);
+        // hosts with other bearers pass their own profile via opts.profile
+        this.profile = opts.profile || arkadiaProfile;
         /** @type {Array<{operation: any, sentAt: number, recipient: string,
          * payload: string, bearer: string}>} */
         this.records = [];
@@ -386,7 +392,7 @@ export class SendErrorTracker {
     /**
      * @param {any} operation
      * @param {{recipient: string, payload: string, bearer: string}} context
-     * @returns {any} token do selektywnego discard po lokalnym odrzuceniu
+     * @returns {any} token for selective discard after local rejection
      */
     register(operation, context) {
         this.prune();
@@ -411,24 +417,25 @@ export class SendErrorTracker {
 
     /**
      * @param {{recipient: string, payload: string, bearer: string}} echo
-     * @returns {boolean} true tylko przy dokladnie jednym dopasowaniu
+     * @returns {boolean} true only on exactly one match
      */
     matchEcho(echo) {
         this.prune();
         const recipient = String(echo.recipient).trim().toLowerCase();
         const payload = String(echo.payload).trim();
         const hits = [];
-        // autokorekta gry (opcja postaci): echo bywa konczone zdaniowa kropka,
-        // ktorej armor base32 nigdy nie nosi — porownanie dopuszcza jedna
-        // koncowa kropke po stronie echa dla kazdego nosnika. Bez tego
-        // kropkowane echo nie zamykaloby korelacji i pozniejszy blad gry
-        // poszedlby na niewlasciwa operacje.
+        // game auto-correct (character option): the echo may end with a sentence
+        // dot that base32 armor never carries - the comparison allows one
+        // trailing dot on the echo side for every carrier. Without this,
+        // a dotted echo would never close the correlation and a later game error
+        // would hit the wrong operation.
         const dotted = payload.endsWith(".") ? payload.slice(0, -1) : payload;
         for (let i = 0; i < this.records.length; i += 1) {
             const record = this.records[i];
             if (record.bearer !== echo.bearer || record.recipient !== recipient) continue;
             let expected = record.payload;
-            if (record.bearer === "telepatia" && !expected.endsWith(".")) expected += ".";
+            const carrier = this.profile.carriers[record.bearer];
+            if (carrier && carrier.echoAppendsDot && !expected.endsWith(".")) expected += ".";
             if (record.payload !== payload && expected !== payload && record.payload !== dotted) continue;
             hits.push(i);
         }
@@ -439,7 +446,7 @@ export class SendErrorTracker {
 
     /**
      * @param {string} bearer
-     * @returns {any|null} operacja najstarszej oczekujacej komendy nosnika
+     * @returns {any|null} operation of the oldest pending command of the carrier
      */
     matchError(bearer) {
         this.prune();
@@ -454,62 +461,67 @@ export class SendErrorTracker {
 }
 
 /**
- * Notka na ekran po stronie odbiorcy (zamiast linii szyfrogramu).
- * Swiadomie bez slowa "zaszyfrowana" - output.print laduje w logach sesji.
- * @param {string} sender imie nadawcy z regexa gry
+ * On-screen note on the recipient side (instead of the ciphertext line).
+ * Deliberately without the word "encrypted" - output.print lands in session logs.
+ * @param {string} sender sender name from the game regex
+ * @param {object} [profile] host profile (default: arkadiaProfile)
  * @returns {string}
  */
-export function noticeIncoming(sender) {
-    return String(sender) + " szepcze do Ciebie tajemniczą wiadomość";
+export function noticeIncoming(sender, profile = arkadiaProfile) {
+    return profile.notices.incoming(sender);
 }
 
 /**
- * Notka na ekran po stronie nadawcy (zamiast ech szyfrogramu).
- * @param {string} genitive dopelniacz z regexa gry ("Szepczesz do X:")
+ * On-screen note on the sender side (instead of ciphertext echoes).
+ * @param {string} genitive genitive from the game regex ("Szepczesz do X:")
+ * @param {object} [profile] host profile (default: arkadiaProfile)
  * @returns {string}
  */
-export function noticeEcho(genitive) {
-    return "Szepczesz do " + String(genitive) + " tajemniczą wiadomość";
+export function noticeEcho(genitive, profile = arkadiaProfile) {
+    return profile.notices.echo(genitive);
 }
 
 /**
- * Notka na ekran po stronie odbiorcy telepatii (zamiast linii
- * szyfrogramu). Osobna tresc niz noticeIncoming - gra sama nigdy nie
- * wypisuje "Telepatia od ...", wiec notka nie udaje linii gry.
- * @param {string} sender imie nadawcy (mianownik kontaktu)
+ * On-screen note on the telepathy recipient side (instead of the
+ * ciphertext line). Separate content from noticeIncoming - the game itself never
+ * prints "Telepatia od ...", so the note does not pretend to be a game line.
+ * @param {string} sender sender name (contact nominative)
+ * @param {object} [profile] host profile (default: arkadiaProfile)
  * @returns {string}
  */
-export function noticeTelepathy(sender) {
-    return "Telepatia od " + String(sender) + ": tajemnicza wiadomość";
+export function noticeTelepathy(sender, profile = arkadiaProfile) {
+    return profile.notices.telepathyIncoming(sender);
 }
 
 /**
- * Notka na ekranie nadawcy po echut telepatii (zamiast echa
- * szyfrogramu "Myslisz do X: ..."). Nie udaje linii gry - gra zawsze
- * dopisuje dwukropek i tresc po "Myslisz do X:".
- * @param {string} genitive dopelniacz z regexa gry ("Myslisz do X:")
+ * On-screen note for the sender after a telepathy echo (instead of the
+ * ciphertext echo "Myslisz do X: ..."). Does not pretend to be a game line -
+ * the game always appends a colon and content after "Myslisz do X:".
+ * @param {string} genitive genitive from the game regex ("Myslisz do X:")
+ * @param {object} [profile] host profile (default: arkadiaProfile)
  * @returns {string}
  */
-export function noticeTelepathyEcho(genitive) {
-    return "Telepatia do " + String(genitive) + ": tajemnicza wiadomość";
+export function noticeTelepathyEcho(genitive, profile = arkadiaProfile) {
+    return profile.notices.telepathyEcho(genitive);
 }
 
 /**
- * Notka przy odrzuceniu ramki telepatii z partCount > TELEPATHY_MAX_LINES
- * (obrona nosnika: telepatia niesie wylacznie przekazy 1-2 linie; wiecej
- * linii = podrobiony albo uszkodzony przekaz). Bez tresci ani struktury
- * szyfrogramu.
- * @param {string} sender mianownik nadawcy
+ * Note shown when a telepathy frame with partCount > TELEPATHY_MAX_LINES is rejected
+ * (carrier defense: telepathy carries only 1-2 line messages; more
+ * lines = a forged or corrupted message). No plaintext content
+ * or ciphertext structure.
+ * @param {string} sender sender nominative
+ * @param {object} [profile] host profile (default: arkadiaProfile)
  * @returns {string}
  */
-export function noticeTelepathyInvalid(sender) {
-    return "Telepatia od " + String(sender) + ": niezgodna wiadomość (zignorowano)";
+export function noticeTelepathyInvalid(sender, profile = arkadiaProfile) {
+    return profile.notices.telepathyInvalid(sender);
 }
 
 /**
- * Zbior identyfikatorow z TTL: wpis wygasa po ttlMs. Czysta maszyna stanu
- * (timery wstrzykiwane). Do tlumienia powtornych ech fragmentow jednej
- * wiadomosci - notka drukowana tylko za pierwszym echem.
+ * A set of identifiers with TTL: an entry expires after ttlMs. Pure state machine
+ * (timers injected). Used to suppress repeated echoes of fragments of one
+ * message - the note is printed only for the first echo.
  */
 export class TtlSet {
     /**
@@ -526,7 +538,7 @@ export class TtlSet {
     }
 
     /**
-     * Dodaje id; ponowne dodanie odswieza TTL (stary timer gaszony).
+     * Adds id; re-adding refreshes the TTL (old timer cancelled).
      * @param {string} id
      */
     add(id) {
@@ -558,10 +570,10 @@ export class TtlSet {
 }
 
 /**
- * Kanonizacja swiadomie wpisywanego tekstu kompozera. Usuwa wylacznie
- * koncowe biale znaki; poczatek i wnetrze pozostaja bajtowo nietkniete.
- * Surowe serializery komend oraz buildery ramek nie stosuja tej funkcji.
- * @param {string} value tresc kompozera
+ * Canonicalization of composer text entered deliberately. Removes only
+ * trailing whitespace; the beginning and interior stay byte-untouched.
+ * Raw command serializers and frame builders do not apply this function.
+ * @param {string} value composer content
  * @returns {string}
  */
 export function normalizeComposerText(value) {
@@ -569,56 +581,58 @@ export function normalizeComposerText(value) {
 }
 
 /**
- * Komenda szeptu klienta gry ("szepnij <celownik> <tresc>", pomoc gry:
- * szepnij <komu> - celownik, np. "szepnij andrzejowi"). Uzywana zarowno
- * dla szyfrogramu (payload z markerem) jak i dla jawnego szeptu
+ * Game whisper command ("szepnij <dative> <content>", game help:
+ * szepnij <komu> - dative, e.g. "szepnij andrzejowi"). Used both for
+ * the ciphertext (payload with marker) and for a plaintext whisper
  * (checkbox "Szyfruj szepty" OFF).
- * @param {string} dative celownik odbiorcy
- * @param {string} payload tresc (jawna albo szyfrogram z markerem)
+ * @param {string} dative recipient in the dative case
+ * @param {string} payload content (plaintext or ciphertext with marker)
+ * @param {object} [profile] host profile (default: arkadiaProfile)
  * @returns {string}
  */
-export function whisperCommand(dative, payload) {
-    return "szepnij " + String(dative) + " " + String(payload);
+export function whisperCommand(dative, payload, profile = arkadiaProfile) {
+    return profile.commandWhisper(String(dative), String(payload));
 }
 
 /**
- * Komenda telepatii ("pomysl do <dopelniacz> <tresc>" - wzorzec
- * zweryfikowany na zywej grze). Gra potwierdza
- * echem "Myslisz do <Dopelniacz>: <tresc>." (kapitalizuje forme, dokleja
- * kropke) - dostarczenie sledzone jak przy szepcie.
- * @param {string} genitive dopelniacz odbiorcy
- * @param {string} payload tresc (jawna albo szyfrogram z markerem)
+ * Telepathy command ("pomysl do <genitive> <content>" - pattern
+ * verified on the live game). The game confirms with the echo
+ * "Myslisz do <Genitive>: <content>." (it capitalizes the form and appends
+ * a dot) - delivery is tracked as for a whisper.
+ * @param {string} genitive recipient in the genitive case
+ * @param {string} payload content (plaintext or ciphertext with marker)
+ * @param {object} [profile] host profile (default: arkadiaProfile)
  * @returns {string}
  */
-export function telepathyCommand(genitive, payload) {
-    return "pomysl do " + String(genitive) + " " + String(payload);
+export function telepathyCommand(genitive, payload, profile = arkadiaProfile) {
+    return profile.commandTelepathy(String(genitive), String(payload));
 }
 
 // ===========================================================================
-// ArkSzept v1 (spec: docs/ARKSZEPT-v1.md; historyczny draft: docs/WIRE-v2.md)
-// — czysty dodatek; API v1 powyzej zostaje
-// nietkniete do fazy F2e (przepiecie index.ts i czyste ciecie v1).
+// ArkSzept v1 (spec: docs/ARKSZEPT-v1.md; historical draft: docs/WIRE-v2.md)
+// - pure addition; the v1 API above stays
+// untouched until phase F2e (index.ts rewiring and clean v1 cut).
 // ===========================================================================
 
 /** Marker protokolu v2 na drucie (v1: 123ABC). */
 export const MARKER2 = "123ABD";
 
 /** Fragment opancerzenia <= 1800 znakow base32 (jak v1). */
-// ArkSzept v1 pkt. 4: sufit komendy 3800 zn. (zmierzony limit wejsciowy
-// Arkadii 4096 B z marginesem na celownik), fragment = 3736 zn. base32
-// = 2335 B/linie (decyzja 15). WIRE-v2 mial 1800 - cesura protokolu.
+// ArkSzept v1 sec. 4: command ceiling 3800 chars (measured Arkadia input limit
+// 4096 B with margin for the dative), fragment = 3736 chars of base32
+// = 2335 B/line (decision 15). WIRE-v2 had 1800 - protocol cut.
 export const CHUNK_SIZE = 3736;
 
-// Typy ramek zewnetrznych (WIRE-v2 pkt. 4)
+// External frame types (WIRE-v2 sec. 4)
 export const FRAME_PAIR_OFFER = 0x01;
 export const FRAME_PAIR_ACCEPT = 0x02;
 export const FRAME_MSG = 0x03;
 export const FRAME_RESET_NOTIFY = 0x04;
-export const FRAME_PAIR_REJECT = 0x05; // v3.2: jawne odrzucenie oferty (B6)
+export const FRAME_PAIR_REJECT = 0x05; // v3.2: explicit rejection of an offer (B6)
 
-// Typy ramek wewnetrznych (plaintext wewnatrz MSG) — ArkSzept v1 pkt. 5:
-// 0x03/0x04 zarezerwowane przez spec dla VOICE/IMAGE; TEXT_TIMED i DELETE
-// (fale F9/F10, WIRE-v2) przenumerowane przy cesurze
+// Internal frame types (plaintext inside MSG) - ArkSzept v1 sec. 5:
+// 0x03/0x04 reserved by spec for VOICE/IMAGE; TEXT_TIMED and DELETE
+// (phases F9/F10, WIRE-v2) renumbered at the protocol cut
 export const INNER2_TEXT = 0x00;
 export const INNER2_WIPE_HISTORY = 0x01;
 export const INNER2_UNPAIR = 0x02;
@@ -628,38 +642,38 @@ export const INNER2_TEXT_TIMED = 0x05;
 export const INNER2_DELETE = 0x06;
 export const INNER2_REACTION = 0x07;
 
-// U6c: paleta reakcji (id = indeks, stabilna - protokol). Cele: licznik
-// ramki MSG + epoka sesji po stronie UI (jak DELETE, F10)
+// U6c: reaction palette (id = index, stable - protocol). Targets: the MSG frame
+// counter + session epoch on the UI side (as DELETE, F10)
 export const REACTION_EMOJIS = ["👍", "👎", "❤️", "🙂", "🙁"];
 
-// VoS (ArkSzept v1 pkt. 16): reguly twarde na drucie
-// V2 (v1.8): sufit duration 30 000 ms (solo); multicast 10 s wymuszaja
-// vos.js (VOICE_HARD_STOP_MS) i guard V5 w index.ts
+// VoS (ArkSzept v1 sec. 16): hard wire rules
+// V2 (v1.8): duration ceiling 30 000 ms (solo); the 10 s multicast limit is
+// enforced by vos.js (VOICE_HARD_STOP_MS) and guard V5 in index.ts
 export const VOICE_MAX_DURATION_MS = 30000;
-export const VOICE_MAX_CAPTION_BYTES = 100; // pkt. 16.2
-export const VOICE_MAX_BODY = 2305; // V3 dla tieru L=1: caption + bitstream (budzet linii 2335 - 30 B narzutu)
-// v1.8 (fala W): budzet glosu per tier L (pkt 16.1): L x 2335 - 30 B;
-// L z zakresu 1..6 (V1: partCount max 6). L=1 daje 2305 B = VOICE_MAX_BODY.
+export const VOICE_MAX_CAPTION_BYTES = 100; // sec. 16.2
+export const VOICE_MAX_BODY = 2305; // V3 for tier L=1: caption + bitstream (line budget 2335 - 30 B overhead)
+// v1.8 (wave W): voice budget per tier L (sec. 16.1): L x 2335 - 30 B;
+// L in 1..6 (V1: partCount max 6). L=1 gives 2305 B = VOICE_MAX_BODY.
 export const VOICE_TIER_MAX_LINES = 6; // V1 v1.8
 export function voiceBudgetBytes(lines) {
     if (!Number.isInteger(lines) || lines < 1 || lines > VOICE_TIER_MAX_LINES) {
-        throw new Error("VOICE: tier linii poza zakresem 1..6 (V1)");
+        throw new Error("ASK_VOICE_TIER_RANGE: line tier must be 1..6 (V1)");
     }
     return lines * 2335 - 30;
 }
-// 0-3 = Codec2 (3 = 700C, obslugiwany na drucie i przy dekodowaniu;
-// nadawcza drabinka w vos.js wybiera wylacznie 0/1/2), 6 = Opus/diet;
-// 4 = legacy Opus/WebM WYCIETY w 3.8.0
-// (decyzja ownera 2026-09-27: zero kompatybilnosci wstecznej, brak
-// userow) - ramki codec_id 4 traktowane jak nieznany kodek;
-// 5 zarezerwowane pod MELP (nie wdrozone)
+// 0-3 = Codec2 (3 = 700C, supported on the wire and at decode;
+// the sender ladder in vos.js selects only 0/1/2), 6 = Opus/diet;
+// 4 = legacy Opus/WebM REMOVED in 3.8.0
+// (owner decision 2026-09-27: no backward compatibility, no
+// users) - codec_id 4 frames are treated as an unknown codec;
+// 5 reserved for MELP (not implemented)
 export const VOICE_KNOWN_CODECS = [0, 1, 2, 3, 6];
 
 /**
- * msgId na drucie: 3 znaki base32 = dolne 15 bitow licznika wiadomosci
- * (WIRE-v2 pkt. 3.1). Ramki spoza sesji (PAIR_*, RESET_NOTIFY) uzywaja
- * stalego "AAA".
- * @param {number} counter licznik wiadomosci (0..2^53-1)
+ * msgId on the wire: 3 base32 characters = low 15 bits of the message counter
+ * (WIRE-v2 sec. 3.1). Frames outside a session (PAIR_*, RESET_NOTIFY) use
+ * the fixed "AAA".
+ * @param {number} counter message counter (0..2^53-1)
  * @returns {string}
  */
 export function msgIdFromCounter(counter) {
@@ -668,9 +682,9 @@ export function msgIdFromCounter(counter) {
 }
 
 // ---------------------------------------------------------------------------
-// X25519 (RFC 7748) — port 1:1 referencji docs/f0-spike/x25519.lua
-// (16 limbow po 16 bitow; arytmetyka na double <= 2^53, jak w Lua 5.1;
-// referencja zweryfikowana na wektorach RFC 7748 pkt. 6.1, F0: GO).
+// X25519 (RFC 7748) - 1:1 port of the docs/f0-spike/x25519.lua reference
+// (16 limbs of 16 bits; arithmetic on doubles <= 2^53, as in Lua 5.1;
+// reference verified against the RFC 7748 sec. 6.1 vectors, F0: GO).
 // ---------------------------------------------------------------------------
 
 function gf() {
@@ -734,15 +748,15 @@ function inv25519(o, inp) {
 }
 
 function unpack25519(o, n) {
-    // n: 32 bajty little-endian -> 16 limbow 16-bit
+    // n: 32 bytes little-endian -> 16 16-bit limbs
     for (let i = 0; i < 16; i++) {
         o[i] = n[2 * i] + n[2 * i + 1] * 256;
     }
 }
 
-// Lua 5.1: operator % to modulo prawdziwe (znak dzielnika), JS % to fmod
-// (znak dzielnej). W pack25519 odejmowanie daje ujemne limby, wiec port
-// musi uzyc modulu prawdziwego — inaczej wynik rozni sie od referencji.
+// Lua 5.1: the % operator is true modulo (divisor sign), JS % is fmod
+// (dividend sign). In pack25519 subtraction produces negative limbs, so the port
+// must use true modulo - otherwise the result differs from the reference.
 function tmod(a, n) {
     return ((a % n) + n) % n;
 }
@@ -826,13 +840,13 @@ BASE_POINT[0] = 9;
 
 /**
  * X25519(priv, pub) -> shared 32B (RFC 7748).
- * @param {Uint8Array} scalar 32 bajty
- * @param {Uint8Array} point 32 bajty
+ * @param {Uint8Array} scalar 32 bytes
+ * @param {Uint8Array} point 32 bytes
  * @returns {Uint8Array}
  */
 export function x25519(scalar, point) {
     if (scalar.length !== 32 || point.length !== 32) {
-        throw new Error("x25519: skalar i punkt musza miec po 32 bajty");
+        throw new Error("ASK_X25519_LEN: scalar and point must be 32 bytes each");
     }
     const q = new Uint8Array(32);
     scalarmult(q, scalar, point);
@@ -840,13 +854,13 @@ export function x25519(scalar, point) {
 }
 
 /**
- * Klucz publiczny X25519 dla danego prywatnego (scalarmult z baza 9).
- * @param {Uint8Array} scalar 32 bajty
+ * X25519 public key for the given private key (scalarmult with base point 9).
+ * @param {Uint8Array} scalar 32 bytes
  * @returns {Uint8Array}
  */
 export function x25519Base(scalar) {
     if (scalar.length !== 32) {
-        throw new Error("x25519Base: skalar musi miec 32 bajty");
+        throw new Error("ASK_X25519_SCALAR_LEN: scalar must be 32 bytes");
     }
     const q = new Uint8Array(32);
     scalarmult(q, scalar, BASE_POINT);
@@ -854,31 +868,31 @@ export function x25519Base(scalar) {
 }
 
 // ---------------------------------------------------------------------------
-// Ramki zewnetrzne (WIRE-v2 pkt. 4)
+// External frames (WIRE-v2 sec. 4)
 // ---------------------------------------------------------------------------
 
 /**
- * Caps (ArkSzept v1 pkt. 5): bit0 VoS, bit1 IoS, bit2 IoS-AVIF,
- * bit3 VoS-Opus (legacy WebM), bit4 reakcje (U6c), bit5 VoS-Opus-diet;
- * bity 6-7 zarezerwowane - nadawca zeruje.
+ * Caps (ArkSzept v1 sec. 5): bit0 VoS, bit1 IoS, bit2 IoS-AVIF,
+ * bit3 VoS-Opus (legacy WebM), bit4 reactions (U6c), bit5 VoS-Opus-diet;
+ * bits 6-7 reserved - sender zeroes them.
  */
 function checkCaps(caps) {
-    // bity 0-3: VoS/IoS/IoS-AVIF/VoS-Opus (spec); bit4: reakcje (U6c,
-    // korekta specu); bit5: diet container (W6 2026-09-26);
-    // bity 6-7 zarezerwowane - nadawca zeruje
+    // bits 0-3: VoS/IoS/IoS-AVIF/VoS-Opus (spec); bit4: reactions (U6c,
+    // spec correction); bit5: diet container (W6 2026-09-26);
+    // bits 6-7 reserved - sender zeroes them
     if (!Number.isInteger(caps) || caps < 0 || caps > 0x3f) {
-        throw new Error("caps: bajt mozliwosci 0x00-0x3F (bity 6-7 zerowane)");
+        throw new Error("ASK_CAPS_BYTE: capability byte 0x00-0x3F (bits 6-7 zeroed)");
     }
 }
 
 /**
  * PAIR_OFFER (v3): 0x01 || pub(32B) || caps(1B).
- * @param {Uint8Array} pub 32 bajty
- * @param {number} caps bajt mozliwosci (0x00-0x0F)
+ * @param {Uint8Array} pub 32 bytes
+ * @param {number} caps capability byte (0x00-0x0F)
  * @returns {Uint8Array}
  */
 export function buildPairOfferFrame(pub, caps) {
-    if (pub.length !== 32) throw new Error("PAIR_OFFER: pub musi miec 32 bajty");
+    if (pub.length !== 32) throw new Error("ASK_OFFER_PUB_LEN: pub must be 32 bytes");
     checkCaps(caps);
     const f = new Uint8Array(34);
     f[0] = FRAME_PAIR_OFFER;
@@ -889,15 +903,15 @@ export function buildPairOfferFrame(pub, caps) {
 
 /**
  * PAIR_ACCEPT (v3): 0x02 || pub(32B) || echo(8B) || caps(1B).
- * echo = pierwsze 8B pubu akceptowanej oferty (routing, nie krypto).
- * @param {Uint8Array} pub 32 bajty
- * @param {Uint8Array} echo 8 bajtow
- * @param {number} caps bajt mozliwosci (0x00-0x0F)
+ * echo = first 8 bytes of the accepted offer pub (routing, not crypto).
+ * @param {Uint8Array} pub 32 bytes
+ * @param {Uint8Array} echo 8 bytes
+ * @param {number} caps capability byte (0x00-0x0F)
  * @returns {Uint8Array}
  */
 export function buildPairAcceptFrame(pub, echo, caps) {
-    if (pub.length !== 32) throw new Error("PAIR_ACCEPT: pub musi miec 32 bajty");
-    if (echo.length !== 8) throw new Error("PAIR_ACCEPT: echo musi miec 8 bajtow");
+    if (pub.length !== 32) throw new Error("ASK_ACCEPT_PUB_LEN: pub must be 32 bytes");
+    if (echo.length !== 8) throw new Error("ASK_ACCEPT_ECHO_LEN: echo must be 8 bytes");
     checkCaps(caps);
     const f = new Uint8Array(42);
     f[0] = FRAME_PAIR_ACCEPT;
@@ -908,17 +922,17 @@ export function buildPairAcceptFrame(pub, echo, caps) {
 }
 
 /**
- * MSG: 0x03 || licznik(8B BE) || ct || tag(16B).
- * Licznik: bez znaku, <= Number.MAX_SAFE_INTEGER (2^53-1). Nadawca odmawia
- * wysylki powyzej — to limit silniejszy niz specyfikacyjne 2^63
- * (WIRE-v2 pkt. 5.4), wiec zgodny.
+ * MSG: 0x03 || counter(8B BE) || ct || tag(16B).
+ * Counter: unsigned, <= Number.MAX_SAFE_INTEGER (2^53-1). The sender refuses
+ * to send above it - a stronger limit than the specified 2^63
+ * (WIRE-v2 sec. 5.4), so it is compliant.
  * @param {number} counter
- * @param {Uint8Array} ctTag ciphertext || tag GCM
+ * @param {Uint8Array} ctTag ciphertext || GCM tag
  * @returns {Uint8Array}
  */
 export function buildMsgFrame(counter, ctTag) {
     if (!Number.isSafeInteger(counter) || counter < 0) {
-        throw new Error("MSG: licznik musi byc nieujemna liczba calkowita <= 2^53-1");
+        throw new Error("ASK_MSG_COUNTER_RANGE: counter must be an integer >= 0 and <= 2^53-1");
     }
     const f = new Uint8Array(9 + ctTag.length);
     f[0] = FRAME_MSG;
@@ -932,7 +946,7 @@ export function buildMsgFrame(counter, ctTag) {
 }
 
 /**
- * RESET_NOTIFY: 0x04, pusta (jawna — wysylana, gdy kluczy NIE MA).
+ * RESET_NOTIFY: 0x04, empty (plaintext - sent when there are NO keys).
  * @returns {Uint8Array}
  */
 export function buildResetNotifyFrame() {
@@ -940,7 +954,7 @@ export function buildResetNotifyFrame() {
 }
 
 /**
- * PAIR_REJECT (v3.2): 0x05, pusta — jawne odrzucenie oferty parowania.
+ * PAIR_REJECT (v3.2): 0x05, empty - explicit rejection of a pairing offer.
  * @returns {Uint8Array}
  */
 export function buildPairRejectFrame() {
@@ -948,8 +962,8 @@ export function buildPairRejectFrame() {
 }
 
 /**
- * WIPE_HISTORY (ramka wewnetrzna): 1 bajt 0x01. Historia obu stron,
- * klucze nietkniete (semantyka v1). Bez reqId w przeciwienstwie do v1.
+ * WIPE_HISTORY (internal frame): 1 byte 0x01. Both sides' history,
+ * keys untouched (v1 semantics). No reqId, unlike v1.
  * @returns {Uint8Array}
  */
 export function buildWipeHistoryInner() {
@@ -957,8 +971,8 @@ export function buildWipeHistoryInner() {
 }
 
 /**
- * UNPAIR (ramka wewnetrzna): 1 bajt 0x02. Material kluczowy kasowany
- * po obu stronach; historia nietknieta.
+ * UNPAIR (internal frame): 1 byte 0x02. Key material erased
+ * on both sides; history untouched.
  * @returns {Uint8Array}
  */
 export function buildUnpairInner() {
@@ -969,17 +983,17 @@ export function buildUnpairInner() {
 export const TIMED_TEXT_MAX_TTL_SEC = 3600;
 
 /**
- * TEXT_TIMED (ramka wewnetrzna): 0x05 + ttl 4B uint32 BE (sekundy)
- * + tresc UTF-8. Znikajaca wiadomosc: odbiorca widzi placeholder do
- * klikniecia, odliczanie startuje od odczytania (warstwa UI).
- * ttl musi byc w zakresie 1..TIMED_TEXT_MAX_TTL_SEC.
- * @param {number} ttlSec czas zycia w sekundach
- * @param {string} text tresc
+ * TEXT_TIMED (internal frame): 0x05 + ttl 4B uint32 BE (seconds)
+ * + UTF-8 content. Disappearing message: the recipient sees a placeholder until
+ * click, the countdown starts on read (UI layer).
+ * ttl must be in the range 1..TIMED_TEXT_MAX_TTL_SEC.
+ * @param {number} ttlSec lifetime in seconds
+ * @param {string} text content
  * @returns {Uint8Array}
  */
 export function buildTextTimedInner(ttlSec, text) {
     if (!Number.isSafeInteger(ttlSec) || ttlSec < 1 || ttlSec > TIMED_TEXT_MAX_TTL_SEC) {
-        throw new Error("TEXT_TIMED: TTL poza zakresem 1..3600");
+        throw new Error("ASK_TIMED_TTL_RANGE: TTL must be 1..3600");
     }
     const body = new TextEncoder().encode(String(text));
     const inner = new Uint8Array(5 + body.length);
@@ -996,22 +1010,22 @@ export function buildTextTimedInner(ttlSec, text) {
 export const DELETE_MAX_COUNTERS = 64;
 
 /**
- * DELETE (ramka wewnetrzna): 0x04 + count u8 + N x 4B uint32 BE liczniki
- * wiadomosci do usuniecia u odbiorcy. Odbiorca zamienia wpis na nagrobek;
- * brak wpisu lub inna epoka sesji = po cichu ignorowane (idempotentne).
- * @param {number[]} counters liczniki wiadomosci (1..64, kazdy <= 2^32-1)
+ * DELETE (internal frame): 0x04 + count u8 + N x 4B uint32 BE counters
+ * of messages to delete at the recipient. The recipient replaces the entry with a tombstone;
+ * a missing entry or a different session epoch = silently ignored (idempotent).
+ * @param {number[]} counters message counters (1..64, each <= 2^32-1)
  * @returns {Uint8Array}
  */
 export function buildDeleteInner(counters) {
     if (!Array.isArray(counters) || counters.length === 0) {
-        throw new Error("DELETE: pusta lista licznikow");
+        throw new Error("ASK_DELETE_EMPTY: empty counter list");
     }
     if (counters.length > DELETE_MAX_COUNTERS) {
-        throw new Error("DELETE: maksymalnie 64 liczniki w jednej ramce");
+        throw new Error("ASK_DELETE_MAX: at most 64 counters per frame");
     }
     for (const n of counters) {
         if (!Number.isSafeInteger(n) || n < 0 || n > 0xffffffff) {
-            throw new Error("DELETE: licznik poza zakresem uint32");
+            throw new Error("ASK_DELETE_COUNTER_RANGE: counter outside uint32");
         }
     }
     const inner = new Uint8Array(2 + counters.length * 4);
@@ -1027,31 +1041,31 @@ export function buildDeleteInner(counters) {
 }
 
 /**
- * VOICE (ramka wewnetrzna, ArkSzept v1 pkt. 16.2):
+ * VOICE (internal frame, ArkSzept v1 sec. 16.2):
  * 0x03 || codec_id(1) || duration_ms(2 LE) || caption_len(1) || caption || bitstream.
- * Reguly twarde (pkt. 16.3): V2 duration <= 10 000 ms, V3 caption +
- * bitstream <= 2305 B - nadawca gwarantuje konstrukcyjnie (drabinka 16.5);
- * V1 (partCount = 1) i V4 (caps bit0) pilnowane poza ta funkcja.
+ * Hard rules (sec. 16.3): V2 duration <= 10 000 ms, V3 caption +
+ * bitstream <= 2305 B - the sender guarantees this by construction (ladder 16.5);
+ * V1 (partCount = 1) and V4 (caps bit0) are enforced outside this function.
  * @param {number} codecId 0-3 Codec2, 6 Opus/diet
- * @param {number} durationMs dlugosc mowy po trimie (1..30000; multicast
- *   10 s pilnuje vos.js / guard V5)
- * @param {Uint8Array} caption UTF-8, <= 100 B (0 = brak podpisu)
+ * @param {number} durationMs speech length after trimming (1..30000; the
+ *   10 s multicast limit is enforced by vos.js / guard V5)
+ * @param {Uint8Array} caption UTF-8, <= 100 B (0 = no caption)
  * @param {Uint8Array} bitstream
- * @param {number} [budgetBytes] budzet V3 (domyslnie VOICE_MAX_BODY = tier 1 linii)
+ * @param {number} [budgetBytes] V3 budget (default VOICE_MAX_BODY = tier 1 line)
  * @returns {Uint8Array}
  */
 export function buildVoiceInner(codecId, durationMs, caption, bitstream, budgetBytes = VOICE_MAX_BODY) {
     if (!VOICE_KNOWN_CODECS.includes(codecId)) {
-        throw new Error("VOICE: codec_id nieznany (0-3 Codec2, 6 Opus/diet)");
+        throw new Error("ASK_VOICE_CODEC: unknown codec_id (0-3 Codec2, 6 Opus/diet)");
     }
     if (!Number.isInteger(durationMs) || durationMs < 1 || durationMs > VOICE_MAX_DURATION_MS) {
-        throw new Error("VOICE: duration_ms poza zakresem 1..30000 (V2)");
+        throw new Error("ASK_VOICE_DURATION_RANGE: duration_ms must be 1..30000 (V2)");
     }
     if (caption.length > VOICE_MAX_CAPTION_BYTES) {
-        throw new Error("VOICE: caption > 100 B (pkt. 16.2)");
+        throw new Error("ASK_VOICE_CAPTION_MAX: caption over 100 B (sec. 16.2)");
     }
     if (caption.length + bitstream.length > budgetBytes) {
-        throw new Error("VOICE: caption + bitstream > budzetem tieru (V3)");
+        throw new Error("ASK_VOICE_BUDGET: caption + bitstream over the tier budget (V3)");
     }
     const inner = new Uint8Array(5 + caption.length + bitstream.length);
     inner[0] = INNER2_VOICE;
@@ -1065,15 +1079,15 @@ export function buildVoiceInner(codecId, durationMs, caption, bitstream, budgetB
 }
 
 /**
- * Parser rekordu VOICE (strona odbiorcza). Odrzuca (null): rekord
- * strukturalnie uszkodzony, duration > 30 000 (V2 v1.8), caption_len
- * niespojny z dlugoscia, codec_id spoza znanych.
- * @param {Uint8Array} inner plaintext wewnatrz MSG (z bajtem typu)
+ * VOICE record parser (recipient side). Returns null for: a structurally
+ * broken record, duration > 30 000 (V2 v1.8), caption_len
+ * inconsistent with the length, codec_id outside the known set.
+ * @param {Uint8Array} inner plaintext inside MSG (including the type byte)
  * @returns {null | {codecId: number, durationMs: number,
  *   caption: Uint8Array, bitstream: Uint8Array}}
  */
 export function parseVoiceInner(inner) {
-    if (inner.length < 5 + 0 + 1) return null; // typ + codec + dur + cap_len + min. 1 B bitstreamu
+    if (inner.length < 5 + 0 + 1) return null; // type + codec + dur + cap_len + min. 1 B of bitstream
     if (inner[0] !== INNER2_VOICE) return null;
     const codecId = inner[1];
     if (!VOICE_KNOWN_CODECS.includes(codecId)) return null;
@@ -1090,35 +1104,35 @@ export function parseVoiceInner(inner) {
 }
 
 // ---------------------------------------------------------------------------
-// IoS (ArkSzept v1 pkt. 15): ramka wewnetrzna IMAGE
+// IoS (ArkSzept v1 sec. 15): internal IMAGE frame
 // ---------------------------------------------------------------------------
 
-// I4: whitelist formatow; na drucie realnie avif(3)/webp(0) — jpeg/png
-// (1/2) tylko jako wejscie re-encode, ale parser je akceptuje (obrona
-// glebokosci nie odrzuca poprawnych ramek innych implementacji)
+// I4: format whitelist; on the wire really avif(3)/webp(0) - jpeg/png
+// (1/2) only as re-encode input, but the parser accepts them (defense
+// in depth: do not reject valid frames of other implementations)
 export const IMAGE_KNOWN_FORMATS = [0, 1, 2, 3];
 export const IMAGE_MAX_DIM_WIRE = 1024; // I3
-export const IMAGE_CAPTION_MAX_BYTES_WIRE = 100; // pkt. 15.2
+export const IMAGE_CAPTION_MAX_BYTES_WIRE = 100; // sec. 15.2
 
 /**
  * REACTION (U6c): 0x07 || emoji_id(1) || counter(4B BE) || [dir(1)].
- * dir=0/1 oznacza out/in po stronie reagujacego i rozstrzyga kolizje
- * niezaleznych licznikow kierunkow. Format 6 B bez dir pozostaje czytelny.
- * Toggle (ta sama emotka = zdjecie) obsluguje UI. Odbiorca NIGDY nie odpowiada.
+ * dir=0/1 means out/in on the reacting side and resolves collisions of
+ * independent direction counters. The 6 B format without dir stays readable.
+ * Toggle (same emoji = removal) is handled by the UI. The recipient NEVER replies.
  * @param {number} emojiId 0..REACTION_EMOJIS.length-1
- * @param {number} counter licznik ramki MSG celu (uint32)
- * @param {"out"|"in"} [dir] kierunek wpisu po stronie reagujacego
+ * @param {number} counter target MSG frame counter (uint32)
+ * @param {"out"|"in"} [dir] entry direction on the reacting side
  * @returns {Uint8Array}
  */
 export function buildReactionInner(emojiId, counter, dir) {
     if (!Number.isInteger(emojiId) || emojiId < 0 || emojiId >= REACTION_EMOJIS.length) {
-        throw new Error("REACTION: emoji_id poza paleta");
+        throw new Error("ASK_REACTION_EMOJI_ID: emoji_id outside the palette");
     }
     if (!Number.isSafeInteger(counter) || counter < 0 || counter > 0xffffffff) {
-        throw new Error("REACTION: counter poza zakresem uint32");
+        throw new Error("ASK_REACTION_COUNTER_RANGE: counter outside uint32");
     }
     if (dir !== undefined && dir !== "out" && dir !== "in") {
-        throw new Error("REACTION: kierunek poza zakresem");
+        throw new Error("ASK_REACTION_DIR: direction outside the range");
     }
     const inner = new Uint8Array(dir === undefined ? 6 : 7);
     inner[0] = INNER2_REACTION;
@@ -1132,29 +1146,29 @@ export function buildReactionInner(emojiId, counter, dir) {
 }
 
 /**
- * IMAGE (ArkSzept v1 pkt. 15.2 + rozszerzenie TTL z fali U5):
+ * IMAGE (ArkSzept v1 sec. 15.2 + TTL extension from phase U5):
  * 0x04 || format(1) || width(2 LE) || height(2 LE) || ttl_flag(1)
- *      || [ttl_sec(4 BE) gdy flag] || caption_len(1) || caption || bytes.
- * Rozszerzenie TTL: spec 15.6 pkt 3 każe stosowac TTL jak tekst, ale ramka
- * ze specu nie ma pola czasu - korekta z U5 (protokol v3, cesura).
- * I1 (partCount <= 6) pilnowane przez budzet w ios.js; I2 cooldown w UI.
+ *      || [ttl_sec(4 BE) when flag] || caption_len(1) || caption || bytes.
+ * TTL extension: spec 15.6 item 3 orders TTL usage as for text, but the
+ * spec frame has no time field - correction from U5 (protocol v3, cut).
+ * I1 (partCount <= 6) is enforced by the budget in ios.js; I2 cooldown in the UI.
  */
 export function buildImageInner({ format, width, height, ttlSec, caption, bytes }) {
     if (!IMAGE_KNOWN_FORMATS.includes(format)) {
-        throw new Error("IMAGE: format poza whitelist (I4)");
+        throw new Error("ASK_IMAGE_FORMAT: format outside the whitelist (I4)");
     }
     if (!Number.isInteger(width) || !Number.isInteger(height) ||
         width < 1 || height < 1 || width > IMAGE_MAX_DIM_WIRE || height > IMAGE_MAX_DIM_WIRE) {
-        throw new Error("IMAGE: wymiary poza 1..1024 (I3)");
+        throw new Error("ASK_IMAGE_DIM: dimensions outside 1..1024 (I3)");
     }
     if (ttlSec !== null && (!Number.isSafeInteger(ttlSec) || ttlSec < 1 || ttlSec > 0xffffffff)) {
-        throw new Error("IMAGE: ttlSec poza zakresem uint32");
+        throw new Error("ASK_IMAGE_TTL_RANGE: ttlSec outside uint32");
     }
     if (caption.length > IMAGE_CAPTION_MAX_BYTES_WIRE) {
-        throw new Error("IMAGE: caption > 100 B (pkt. 15.2)");
+        throw new Error("ASK_IMAGE_CAPTION_MAX: caption over 100 B (sec. 15.2)");
     }
     if (bytes.length === 0) {
-        throw new Error("IMAGE: puste bajty obrazu");
+        throw new Error("ASK_IMAGE_EMPTY: empty image bytes");
     }
     const ttlLen = ttlSec !== null ? 4 : 0;
     const inner = new Uint8Array(8 + ttlLen + caption.length + bytes.length);
@@ -1180,12 +1194,12 @@ export function buildImageInner({ format, width, height, ttlSec, caption, bytes 
 }
 
 /**
- * Parser rekordu IMAGE (strona odbiorcza). null przy: uszkodzonym
- * naglowku, formacie reserved (128+), dims >1024 (I3), ttl_flag innym
- * niz 0/1, caption_len niespojnym, pustych bajtach obrazu.
+ * IMAGE record parser (recipient side). null for: broken
+ * header, reserved format (128+), dims >1024 (I3), ttl_flag other
+ * than 0/1, inconsistent caption_len, empty image bytes.
  */
 export function parseImageInner(inner) {
-    if (inner.length < 9) return null; // naglowek + min. 1 B obrazu
+    if (inner.length < 9) return null; // header + min. 1 B of image
     if (inner[0] !== INNER2_IMAGE) return null;
     const format = inner[1];
     if (!IMAGE_KNOWN_FORMATS.includes(format)) return null;
@@ -1205,7 +1219,7 @@ export function parseImageInner(inner) {
         return null;
     }
     const capLen = inner[o];
-    if (capLen > IMAGE_CAPTION_MAX_BYTES_WIRE) return null; // pkt. 15.2
+    if (capLen > IMAGE_CAPTION_MAX_BYTES_WIRE) return null; // sec. 15.2
     if (inner.length <= o + 1 + capLen) return null;
     return {
         format,
@@ -1218,28 +1232,28 @@ export function parseImageInner(inner) {
 }
 
 /**
- * Parsuje zlozona ramke v3 (po base32-decode). Twarda cesura: ramki PAIR
- * bez bajtu caps (33 B / 41 B, format WIRE-v2) sa odrzucane (null).
+ * Parses an assembled v3 frame (after base32 decode). Hard cut: PAIR frames
+ * without the caps byte (33 B / 41 B, WIRE-v2 format) are rejected (null).
  * @param {Uint8Array} bytes
  * @returns {null | {type: "offer", pub: Uint8Array, caps: number}
  *   | {type: "accept", pub: Uint8Array, echo: Uint8Array, caps: number}
  *   | {type: "msg", counter: number, ctTag: Uint8Array}
  *   | {type: "reset"}
- *   | {type: "reject"}} null gdy ramka niepoprawna.
+ *   | {type: "reject"}} null when the frame is invalid.
  */
 export function parseFrame2(bytes) {
     if (bytes.length === 0) return null;
     const type = bytes[0];
     if (type === FRAME_PAIR_OFFER) {
-        if (bytes.length !== 34) return null; // cesura: 33 B (WIRE-v2) odrzucane
+        if (bytes.length !== 34) return null; // hard cut: 33 B (WIRE-v2) rejected
         return { type: "offer", pub: bytes.slice(1, 33), caps: bytes[33] };
     }
     if (type === FRAME_PAIR_ACCEPT) {
-        if (bytes.length !== 42) return null; // cesura: 41 B (WIRE-v2) odrzucane
+        if (bytes.length !== 42) return null; // hard cut: 41 B (WIRE-v2) rejected
         return { type: "accept", pub: bytes.slice(1, 33), echo: bytes.slice(33, 41), caps: bytes[41] };
     }
     if (type === FRAME_MSG) {
-        if (bytes.length < 1 + 8 + 16) return null; // min. pusty ct + tag
+        if (bytes.length < 1 + 8 + 16) return null; // min. empty ct + tag
         let counter = 0;
         for (let i = 1; i <= 8; i++) counter = counter * 256 + bytes[i];
         return { type: "msg", counter, ctTag: bytes.slice(9) };
@@ -1256,28 +1270,28 @@ export function parseFrame2(bytes) {
 }
 
 // ---------------------------------------------------------------------------
-// Opancerzenie: ramka -> linie szeptu; naglowek linii (strona odbiorcza)
+// Armor: frame -> whisper lines; line header (recipient side)
 // ---------------------------------------------------------------------------
 
 /**
- * Opancerza bajty ramki w linie szeptu v2:
- * MARKER2 + msgId + enc2(partIdx) + enc2(partCount) + fragment base32,
- * fragment <= CHUNK_SIZE (WIRE-v2 pkt. 3.1).
+ * Armors frame bytes into v2 whisper lines:
+ * MARKER2 + msgId + enc2(partIdx) + enc2(partCount) + base32 fragment,
+ * fragment <= CHUNK_SIZE (WIRE-v2 sec. 3.1).
  * @param {Uint8Array} frameBytes
- * @param {string} msgId 3 znaki alfabetu base32 ("AAA" dla ramek spoza sesji)
- * @returns {string[]} payloady kolejnych szeptow
+ * @param {string} msgId 3 base32 alphabet characters ("AAA" for frames outside a session)
+ * @returns {string[]} payloads of successive whispers
  */
 export function armorPayload(frameBytes, msgId) {
     if (typeof msgId !== "string" || msgId.length !== 3) {
-        throw new Error("armorPayload: msgId musi miec 3 znaki");
+        throw new Error("ASK_ARMOR_MSGID_LEN: msgId must have exactly 3 characters");
     }
     if (NON_ALPHA_RE.test(msgId)) {
-        throw new Error("armorPayload: msgId spoza alfabetu base32");
+        throw new Error("ASK_ARMOR_MSGID_ALPHA: msgId outside the base32 alphabet");
     }
     NON_ALPHA_RE.lastIndex = 0;
     const b32 = base32Encode(frameBytes);
     const partCount = Math.max(1, Math.ceil(b32.length / CHUNK_SIZE));
-    if (partCount > MAX_PARTS) throw new Error("armorPayload: ramka za dluga");
+    if (partCount > MAX_PARTS) throw new Error("ASK_ARMOR_TOO_LONG: frame too long");
     const lines = [];
     for (let i = 1; i <= partCount; i++) {
         const frag = b32.slice((i - 1) * CHUNK_SIZE, i * CHUNK_SIZE);
@@ -1287,20 +1301,20 @@ export function armorPayload(frameBytes, msgId) {
 }
 
 /**
- * Estymata arytmetyczna liczby linii przekazu (UI-v3 pkt 7.1, fala U2):
- * rozmiar plaintextu + staly narzut ramki + zaokraglenie kubelkowe base32.
- * Ramka MSG: 9B naglowek (typ + licznik u64) + inner (1B typ [+ 4B ttl]
- * + tresc) + 16B tag GCM (nonce z licznika - zero bajtow na drucie);
- * b32 = ceil(8n/5); linie = ceil(b32 / CHUNK_SIZE).
- * Deterministyczna i dokladna (wektory: tests/wire-estimate.test.mjs).
- * NIGDY przez seal() - estymata nie moze konsumowac licznika sesji.
- * @param {number} textBytes rozmiar plaintextu w bajtach UTF-8
- * @param {boolean} timed ramka TEXT_TIMED (TTL wlaczone)
- * @returns {number} liczba linii szeptu na drucie
+ * Arithmetic estimate of the number of message lines (UI-v3 sec 7.1, phase U2):
+ * plaintext size + fixed frame overhead + base32 bucket rounding.
+ * MSG frame: 9B header (type + u64 counter) + inner (1B type [+ 4B ttl]
+ * + content) + 16B GCM tag (nonce from the counter - zero bytes on the wire);
+ * b32 = ceil(8n/5); lines = ceil(b32 / CHUNK_SIZE).
+ * Deterministic and exact (vectors: tests/wire-estimate.test.mjs).
+ * NEVER through seal() - the estimate must not consume the session counter.
+ * @param {number} textBytes plaintext size in UTF-8 bytes
+ * @param {boolean} timed TEXT_TIMED frame (TTL enabled)
+ * @returns {number} number of whisper lines on the wire
  */
 export function estimateInnerLines(innerBytes) {
     if (!Number.isSafeInteger(innerBytes) || innerBytes < 0) {
-        throw new Error("estimateInnerLines: nieprawidlowa dlugosc inner");
+        throw new Error("ASK_ESTIMATE_INNER_LEN: invalid inner length");
     }
     const frame = 9 + innerBytes + 16;
     const b32 = Math.ceil((frame * 8) / 5);
@@ -1312,8 +1326,8 @@ export function estimateMsgLines(textBytes, timed) {
 }
 
 /**
- * Parsuje tekst szeptu jako naglowek fragmentu v2 (marker 123ABD).
- * Marker v1 (123ABC) zwraca kind "none" — protokoly rozdzielone na drucie.
+ * Parses whisper text as a v2 fragment header (marker 123ABD).
+ * v1 marker (123ABC) returns kind "none" - the protocols are separated on the wire.
  * @param {string} rawText
  * @returns {{kind: "none"} | {kind: "invalid"} | {kind: "ok", msgId: string, partIdx: number, partCount: number, fragment: string}}
  */
@@ -1331,12 +1345,12 @@ export function matchHeader2(rawText) {
 }
 
 // ---------------------------------------------------------------------------
-// Krypto sesji v2: HKDF-SHA256 (RFC 5869) na HMAC + AES-256-GCM
-// (WIRE-v2 pkt. 5, 8). Async, bo domyslny adapter (WebCrypto) jest async.
-// Prymitywy za wspolnym interfejsem `crypt` - seam pod platformy bez
-// WebCrypto: opts.crypt w maszynie / sesji / puli albo setDefaultCrypt()
-// dla funkcji eksportowanych. Bez wstrzykniecia dziala domyslny adapter
-// WebCrypto (zachowanie bajt-w-bajt zgodne z kodem sprzed seamu).
+// v2 session crypto: HKDF-SHA256 (RFC 5869) over HMAC + AES-256-GCM
+// (WIRE-v2 sec. 5, 8). Async, because the default adapter (WebCrypto) is async.
+// Primitives behind a common `crypt` interface - a seam for platforms without
+// WebCrypto: opts.crypt in the machine / session / pool, or setDefaultCrypt()
+// for the exported functions. Without injection the default WebCrypto adapter
+// works (behavior byte-for-byte identical to the code from before the seam).
 // ---------------------------------------------------------------------------
 
 function strBytes(s) {
@@ -1346,9 +1360,9 @@ function strBytes(s) {
 let defaultCrypt = createWebCryptoCrypt();
 
 /**
- * Podmiana domyslnej implementacji krypto dla funkcji eksportowanych
- * (wywolywanych bez jawnego opts.crypt). Uzywac tylko w testach/alternatywnych
- * srodowiskach; instancje (maszyna/sesja/pula) preferuja opts.crypt.
+ * Swaps the default crypto implementation for the exported functions
+ * (called without an explicit opts.crypt). Use only in tests/alternative
+ * environments; instances (machine/session/pool) prefer opts.crypt.
  * @param {object} crypt {hmacSha256, aesGcmEncrypt, aesGcmDecrypt, sha256}
  */
 export function setDefaultCrypt(crypt) {
@@ -1356,8 +1370,8 @@ export function setDefaultCrypt(crypt) {
 }
 
 /**
- * Domyslny adapter krypto: WebCrypto. Sekwencje crypto.subtle identyczne
- * z kodem sprzed wprowadzenia seamu - zero zmian zachowania na www.
+ * Default crypto adapter: WebCrypto. The crypto.subtle sequences are identical
+ * to the code from before the seam was introduced - zero behavior change on www.
  * @returns {object}
  */
 export function createWebCryptoCrypt() {
@@ -1373,24 +1387,24 @@ export function createWebCryptoCrypt() {
             return new Uint8Array(await crypto.subtle.sign("HMAC", key, data));
         },
         /**
-         * @param {Uint8Array} rawKey 32B klucz AES-256
-         * @param {Uint8Array} iv 12B nonce GCM
-         * @param {Uint8Array} aad dodatkowe dane uwierzytelniane
+         * @param {Uint8Array} rawKey 32B AES-256 key
+         * @param {Uint8Array} iv 12B GCM nonce
+         * @param {Uint8Array} aad additional authenticated data
          * @param {Uint8Array} plaintext
-         * @returns {Promise<Uint8Array>} ct || tag(16B) jak w ramce
+         * @returns {Promise<Uint8Array>} ct || tag(16B) as in the frame
          */
         async aesGcmEncrypt(rawKey, iv, aad, plaintext) {
             const key = await crypto.subtle.importKey("raw", rawKey, { name: "AES-GCM" }, false, ["encrypt"]);
             const ct = await crypto.subtle.encrypt(
                 { name: "AES-GCM", iv, additionalData: aad }, key, plaintext);
-            return new Uint8Array(ct); // WebCrypto dokleja tag na koncu
+            return new Uint8Array(ct); // WebCrypto appends the tag at the end
         },
         /**
-         * @param {Uint8Array} rawKey 32B klucz AES-256
-         * @param {Uint8Array} iv 12B nonce GCM
-         * @param {Uint8Array} aad dodatkowe dane uwierzytelniane
+         * @param {Uint8Array} rawKey 32B AES-256 key
+         * @param {Uint8Array} iv 12B GCM nonce
+         * @param {Uint8Array} aad additional authenticated data
          * @param {Uint8Array} ctTag ct || tag(16B)
-         * @returns {Promise<Uint8Array|null>} plaintext albo null przy zlym tagu
+         * @returns {Promise<Uint8Array|null>} plaintext or null on a bad tag
          */
         async aesGcmDecrypt(rawKey, iv, aad, ctTag) {
             try {
@@ -1399,7 +1413,7 @@ export function createWebCryptoCrypt() {
                     { name: "AES-GCM", iv, additionalData: aad }, key, ctTag);
                 return new Uint8Array(pt);
             } catch {
-                return null; // OperationError = nieudana weryfikacja GCM
+                return null; // OperationError = failed GCM verification
             }
         },
         /**
@@ -1413,10 +1427,10 @@ export function createWebCryptoCrypt() {
 }
 
 /**
- * HKDF-Extract(salt, ikm) = HMAC-SHA256(salt, ikm) — RFC 5869 pkt. 2.2.
+ * HKDF-Extract(salt, ikm) = HMAC-SHA256(salt, ikm) - RFC 5869 sec. 2.2.
  * @param {Uint8Array} salt
  * @param {Uint8Array} ikm
- * @param {object} [crypt] adapter krypto (domyslnie WebCrypto)
+ * @param {object} [crypt] crypto adapter (default WebCrypto)
  * @returns {Promise<Uint8Array>} PRK (32B)
  */
 export async function hkdfExtract2(salt, ikm, crypt = defaultCrypt) {
@@ -1424,16 +1438,16 @@ export async function hkdfExtract2(salt, ikm, crypt = defaultCrypt) {
 }
 
 /**
- * HKDF-Expand(PRK, info, L) — RFC 5869 pkt. 2.3.
- * @param {Uint8Array} prk 32 bajty
+ * HKDF-Expand(PRK, info, L) - RFC 5869 sec. 2.3.
+ * @param {Uint8Array} prk 32 bytes
  * @param {Uint8Array} info
- * @param {number} length 1..8160 (255 blokow SHA-256)
- * @param {object} [crypt] adapter krypto (domyslnie WebCrypto)
+ * @param {number} length 1..8160 (255 SHA-256 blocks)
+ * @param {object} [crypt] crypto adapter (default WebCrypto)
  * @returns {Promise<Uint8Array>}
  */
 export async function hkdfExpand2(prk, info, length, crypt = defaultCrypt) {
     if (!Number.isInteger(length) || length < 1 || length > 255 * 32) {
-        throw new Error("HKDF-Expand: dlugosc musi byc w zakresie 1..8160 (255 blokow)");
+        throw new Error("ASK_HKDF_LENGTH: length must be 1..8160 (255 blocks)");
     }
     const out = new Uint8Array(length);
     let t = new Uint8Array(0);
@@ -1451,12 +1465,12 @@ export async function hkdfExpand2(prk, info, length, crypt = defaultCrypt) {
 }
 
 /**
- * Wyprowadzenie kluczy sesji (WIRE-v2 pkt. 5.2). Role kierunkowe z porzadku
- * leksykograficznego pubow — deterministycznie, odporne na wyscigi.
+ * Session key derivation (WIRE-v2 sec. 5.2). Direction roles from the
+ * lexicographic order of pubs - deterministic, race-resistant.
  * @param {Uint8Array} privOwn 32B
  * @param {Uint8Array} pubOwn 32B
  * @param {Uint8Array} pubPeer 32B
- * @param {object} [crypt] adapter krypto (domyslnie WebCrypto)
+ * @param {object} [crypt] crypto adapter (default WebCrypto)
  * @returns {Promise<{role: "lo"|"hi", kSend: Uint8Array, kRecv: Uint8Array, fp8: Uint8Array}>}
  */
 const X25519_ALL_ZERO_ERROR = "X25519: all-zero shared secret";
@@ -1478,7 +1492,7 @@ export async function deriveSessionKeys2(privOwn, pubOwn, pubPeer, crypt = defau
     const pubLO = loFirst ? pubOwn : pubPeer;
     const pubHI = loFirst ? pubPeer : pubOwn;
     const ctx = concatBytes(strBytes("AS2"), pubLO, pubHI);
-    const prk = await hkdfExtract2(new Uint8Array(32), shared, crypt); // sol = 32 zera
+    const prk = await hkdfExtract2(new Uint8Array(32), shared, crypt); // salt = 32 zero bytes
     const kLO2HI = await hkdfExpand2(prk, concatBytes(ctx, strBytes("lo2hi")), 32, crypt);
     const kHI2LO = await hkdfExpand2(prk, concatBytes(ctx, strBytes("hi2lo")), 32, crypt);
     const fp8 = await hkdfExpand2(prk, concatBytes(ctx, strBytes("verify")), 8, crypt);
@@ -1510,13 +1524,13 @@ function concatBytes(...parts) {
 }
 
 /**
- * Liczby weryfikacyjne SAS (WIRE-v2 pkt. 8): fp8 -> 4 grupy po 4 cyfry
- * (u16BE mod 10000, zero-padding), porownywane poza gra.
- * @param {Uint8Array} fp8 8 bajtow
- * @returns {string} np. "9556 1742 8281 4921"
+ * SAS verification numbers (WIRE-v2 sec. 8): fp8 -> 4 groups of 4 digits
+ * (u16BE mod 10000, zero-padded), compared out of game.
+ * @param {Uint8Array} fp8 8 bytes
+ * @returns {string} e.g. "9556 1742 8281 4921"
  */
 export function sasFromFp8(fp8) {
-    if (fp8.length !== 8) throw new Error("SAS: fp8 musi miec 8 bajtow");
+    if (fp8.length !== 8) throw new Error("ASK_SAS_FP8_LEN: fp8 must be 8 bytes");
     const groups = [];
     for (let i = 0; i < 4; i++) {
         const u16 = fp8[2 * i] * 256 + fp8[2 * i + 1];
@@ -1526,13 +1540,13 @@ export function sasFromFp8(fp8) {
 }
 
 /**
- * Nonce GCM: 12B = licznik jako 96-bitowa liczba big-endian (pkt. 5.3).
+ * GCM nonce: 12B = counter as a 96-bit big-endian number (sec. 5.3).
  * @param {number} counter 0..2^53-1
  * @returns {Uint8Array}
  */
 export function nonceFromCounter2(counter) {
     if (!Number.isSafeInteger(counter) || counter < 0) {
-        throw new Error("nonce: licznik musi byc nieujemna liczba calkowita <= 2^53-1");
+        throw new Error("ASK_NONCE_COUNTER_RANGE: counter must be an integer >= 0 and <= 2^53-1");
     }
     const n = new Uint8Array(12);
     let v = counter;
@@ -1544,41 +1558,41 @@ export function nonceFromCounter2(counter) {
 }
 
 /**
- * AAD GCM: 0x02 || 0x03 || licznik(8B BE) (pkt. 5.3).
+ * GCM AAD: 0x02 || 0x03 || counter(8B BE) (sec. 5.3).
  * @param {number} counter 0..2^53-1
  * @returns {Uint8Array}
  */
 export function aadFromCounter2(counter) {
-    const nonce12 = nonceFromCounter2(counter); // wspolna walidacja licznika
+    const nonce12 = nonceFromCounter2(counter); // shared counter validation
     const aad = new Uint8Array(10);
     aad[0] = 0x02;
     aad[1] = 0x03;
-    aad.set(nonce12.slice(4), 2); // ostatnie 8B licznika BE
+    aad.set(nonce12.slice(4), 2); // last 8B of the counter BE
     return aad;
 }
 
 /**
- * Szyfrowanie MSG: AES-256-GCM kluczem kierunkowym, nonce z licznika,
- * AAD jak wyzej (WIRE-v2 pkt. 5.3). Zwraca ct || tag(16B) jak w ramce.
+ * MSG encryption: AES-256-GCM with the directional key, nonce from the counter,
+ * AAD as above (WIRE-v2 sec. 5.3). Returns ct || tag(16B) as in the frame.
  * @param {Uint8Array} kSend 32B
  * @param {number} counter
- * @param {Uint8Array} inner ramka wewnetrzna (plaintext)
- * @param {object} [crypt] adapter krypto (domyslnie WebCrypto)
+ * @param {Uint8Array} inner internal frame (plaintext)
+ * @param {object} [crypt] crypto adapter (default WebCrypto)
  * @returns {Promise<Uint8Array>}
  */
 export async function encryptMsg2(kSend, counter, inner, crypt = defaultCrypt) {
-    // adapter dostaje surowe prymitywy; logika nonce/AAD zostaje w rdzeniu
+    // the adapter gets raw primitives; nonce/AAD logic stays in the core
     return crypt.aesGcmEncrypt(
         kSend, nonceFromCounter2(counter), aadFromCounter2(counter), inner);
 }
 
 /**
- * Deszyfrowanie MSG. Zwraca plaintext ramki wewnetrznej albo null przy
- * zlym tagu / zlym kluczu / zlym liczniku — sciezki desync (pkt. 5.6, 12).
+ * MSG decryption. Returns the internal frame plaintext or null on
+ * a bad tag / wrong key / wrong counter - desync paths (sec. 5.6, 12).
  * @param {Uint8Array} kRecv 32B
  * @param {number} counter
  * @param {Uint8Array} ctTag ct || tag(16B)
- * @param {object} [crypt] adapter krypto (domyslnie WebCrypto)
+ * @param {object} [crypt] crypto adapter (default WebCrypto)
  * @returns {Promise<Uint8Array|null>}
  */
 export async function decryptMsg2(kRecv, counter, ctTag, crypt = defaultCrypt) {
@@ -1587,28 +1601,28 @@ export async function decryptMsg2(kRecv, counter, ctTag, crypt = defaultCrypt) {
 }
 
 /**
- * Limit twardego boundu kosztu odtworzenia lancucha po stronie odbiorcy
- * (ARKSZEPT-v2.md pkt 6.7.6): ponad MAX_SKIP krokow SHA256 — odrzut ramki.
+ * Hard bound on the recipient-side cost of rebuilding the chain
+ * (ARKSZEPT-v2.md sec 6.7.6): above MAX_SKIP SHA256 steps - the frame is rejected.
  */
 export const MAX_SKIP = 4096;
 
-/** Ostatni counter, ktory miesci sie w polach DELETE/REACTION (uint32). */
+/** Last counter that fits the DELETE/REACTION fields (uint32). */
 export const MAX_SEND_COUNTER = 0xffffffff;
 
 /**
- * Ratchet symetryczny (ARKSZEPT-v2 pkt 6.7.1): steps-krotne zastosowanie
- * SHA256 do klucza (k_{n+1} = SHA256(k_n)). Funkcja czysta i bezstanowa —
- * bez limitu (limit MAX_SKIP egzekwuje Session2.open przed wywolaniem),
- * bez wiedzy o licznikach. Pierwsza wiadomosc kierunku (licznik 0)
- * uzywa k_0 = klucza z deriveSessionKeys2 — bit-identycznosc z v1 (6.8.7).
- * @param {Uint8Array} key 32B klucz biezacy
- * @param {number} steps >= 0, calkowite; 0 = identycznosc
- * @param {object} [crypt] adapter krypto (domyslnie WebCrypto)
- * @returns {Promise<Uint8Array>} klucz steps krokow dalej w lancuchu
+ * Symmetric ratchet (ARKSZEPT-v2 sec 6.7.1): steps-fold application of
+ * SHA256 to the key (k_{n+1} = SHA256(k_n)). A pure, stateless function -
+ * no limit (the MAX_SKIP limit is enforced by Session2.open before the call),
+ * no knowledge of counters. The first message of a direction (counter 0)
+ * uses k_0 = key from deriveSessionKeys2 - bit-identity with v1 (6.8.7).
+ * @param {Uint8Array} key 32B current key
+ * @param {number} steps >= 0, integer; 0 = identity
+ * @param {object} [crypt] crypto adapter (default WebCrypto)
+ * @returns {Promise<Uint8Array>} key steps ahead in the chain
  */
 export async function ratchetForward(key, steps, crypt = defaultCrypt) {
     if (!Number.isSafeInteger(steps) || steps < 0) {
-        throw new Error("ratchet: liczba krokow musi byc nieujemna liczba calkowita");
+        throw new Error("ASK_RATCHET_STEPS: steps must be a non-negative integer");
     }
     let k = key;
     for (let i = 0; i < steps; i++) k = await crypt.sha256(k);
@@ -1616,9 +1630,9 @@ export async function ratchetForward(key, steps, crypt = defaultCrypt) {
 }
 
 // ---------------------------------------------------------------------------
-// Sesja MSG v2 (WIRE-v2 pkt. 5.4-5.6, 11): twarde liczniki, zapis przed
-// wysylka, okno grace na stary klucz odbiorczy (RAM, glebokosc 1, 120 s).
-// Czysta logika — storage i timery wstrzykiwane przez adapter.
+// v2 MSG session (WIRE-v2 sec. 5.4-5.6, 11): hard counters, persist before
+// send, grace window for the old receive key (RAM, depth 1, 120 s).
+// Pure logic - storage and timers injected by the adapter.
 // ---------------------------------------------------------------------------
 
 const GRACE_MS = 120 * 1000;
@@ -1626,17 +1640,17 @@ const GRACE_MS = 120 * 1000;
 export class Session2 {
     /**
      * @param {object} opts
-     * @param {Uint8Array|null} opts.kSend klucz wysylkowy (null = sesja zamknieta)
-     * @param {Uint8Array|null} opts.kRecv klucz odbiorczy
-     * @param {number} [opts.nextSend=0] nastepny licznik wysylkowy (ze snapshotu)
-     * @param {number} [opts.lastRecv=-1] ostatnio zaakceptowany licznik odbiorczy
-     * @param {(snapshot: object) => boolean} opts.persist zapis stanu; false = awaria
+     * @param {Uint8Array|null} opts.kSend send key (null = session closed)
+     * @param {Uint8Array|null} opts.kRecv receive key
+     * @param {number} [opts.nextSend=0] next send counter (from a snapshot)
+     * @param {number} [opts.lastRecv=-1] last accepted receive counter
+     * @param {(snapshot: object) => boolean} opts.persist state save; false = failure
      * @param {(cb: () => void, ms: number) => any} [opts.setTimeoutFn]
      * @param {(id: any) => void} [opts.clearTimeoutFn]
-     * @param {number} [opts.graceMs] dlugosc okna grace (testy)
-     * @param {object} [opts.crypt] adapter krypto {hmacSha256, aesGcmEncrypt,
-     *   aesGcmDecrypt, sha256} — domyslnie WebCrypto
-     * @param {(epoch: number) => void} [opts.onEpochChange] uniewaznia zasoby starej epoki
+     * @param {number} [opts.graceMs] grace window length (tests)
+     * @param {object} [opts.crypt] crypto adapter {hmacSha256, aesGcmEncrypt,
+     *   aesGcmDecrypt, sha256} - default WebCrypto
+     * @param {(epoch: number) => void} [opts.onEpochChange] invalidates old-epoch resources
      */
     constructor(opts) {
         this.kSend = opts.kSend || null;
@@ -1655,7 +1669,7 @@ export class Session2 {
         this.epoch = 0;
     }
 
-    /** Jedna kolejka operacji sesji; epoka uniewaznia stare kontynuacje. */
+    /** One session operation queue; the epoch invalidates stale continuations. */
     enqueue(operation) {
         const run = this.operationQueue.then(() => operation(this.epoch));
         this.operationQueue = run.then(() => undefined, () => undefined);
@@ -1679,25 +1693,25 @@ export class Session2 {
         };
     }
 
-    /** @returns {boolean} false = awaria zapisu (grace NIGDY nie jest persistowane) */
+    /** @returns {boolean} false = write failure (grace is NEVER persisted) */
     persist() {
         return this.persistFn(this.snapshot()) !== false;
     }
 
     /**
-     * Zaszyfruj i zbuduj ramke MSG. Ratchet v2 (ARKSZEPT-v2 pkt 6.7.4):
-     * szyfrowanie kluczem kSend (k_{nextSend}), potem advance klucza
+     * Encrypt and build a MSG frame. Ratchet v2 (ARKSZEPT-v2 sec 6.7.4):
+     * encrypt with the kSend key (k_{nextSend}), then advance the key
      * (kSend <- SHA256(kSend)) i licznika, ZAPIS przed wysylka; awaria
-     * zapisu cofa oba pola i przerywa wysylke (reguly 6.4 v1 + 6.8.4 v2).
-     * @param {Uint8Array} inner ramka wewnetrzna
+     * write failure rolls back both fields and aborts the send (v1 rule 6.4 + v2 6.8.4).
+     * @param {Uint8Array} inner internal frame
      * @returns {Promise<{ok: true, frame: Uint8Array} | {ok: false, reason: string}>}
      */
     seal(inner) {
         return this.enqueue(async (epoch) => {
             if (!this.active) return { ok: false, reason: "sesja zamknieta" };
-            // DELETE/REACTION adresuja cele uint32. Po zużyciu ostatniego
-            // countera nie wolno zawinac identyfikatora ani wykonac kolejnego
-            // AES. Reset jest mozliwy wylacznie przez swiadome nowe parowanie.
+            // DELETE/REACTION address targets as uint32. After the last counter is
+            // used up the identifier must not wrap nor may another AES run happen.
+            // A reset is possible only through a deliberate new pairing.
             if (this.nextSend > MAX_SEND_COUNTER) {
                 return { ok: false, reason: "przepelnienie licznika wysylkowego" };
             }
@@ -1714,7 +1728,7 @@ export class Session2 {
             this.kSend = nextKey;
             this.nextSend = counter + 1;
             if (!this.persist()) {
-                this.kSend = kSend; // nic nie wyslano — klucz i licznik wolne
+                this.kSend = kSend; // nothing sent - key and counter free
                 this.nextSend = counter;
                 return { ok: false, reason: "awaria zapisu stanu — wysylka przerwana" };
             }
@@ -1723,15 +1737,15 @@ export class Session2 {
     }
 
     /**
-     * Odszyfruj ramke MSG z ratchetem v2 (ARKSZEPT-v2 pkt 6.7.5): dup
-     * wylacznie po liczniku (counter <= lastRecv → dup, bez deszyfracji,
-     * regula 6.8.3); luka steps = counter - max(lastRecv, 0) nadrobiona
-     * ratchetForward, ponad MAX_SKIP → badtag (6.7.6); klucz kRecv trzyma
-     * klucz ostatnio zaakceptowanego licznika (dla lastRecv = -1: k_0),
-     * wiec dla lastRecv >= 0 kroki = counter - lastRecv, a na starcie
-     * lancucha = counter. Commit stanu wylacznie po zweryfikowanym tagu
-     * (6.8.5). Przy zlym tagu — grace z wlasna koncowka lancucha (6.7.7),
-     * wind forward RAM-only, bez zapisu.
+     * Decrypt a MSG frame with the v2 ratchet (ARKSZEPT-v2 sec 6.7.5): dup
+     * solely by counter (counter <= lastRecv -> dup, no decryption,
+     * rule 6.8.3); a gap of steps = counter - max(lastRecv, 0) is caught up
+     * by ratchetForward, above MAX_SKIP -> badtag (6.7.6); the kRecv key holds
+     * the key of the last accepted counter (for lastRecv = -1: k_0),
+     * so for lastRecv >= 0 the steps are counter - lastRecv, and at chain
+     * start = counter. State commit only after a verified tag
+     * (6.8.5). On a bad tag - grace with its own chain tail (6.7.7),
+     * wind forward RAM-only, without persisting.
      * @param {Uint8Array} frameBytes
      * @returns {Promise<{kind: "ok", inner: Uint8Array, counter: number, via?: "grace"}
      *   | {kind: "inactive"} | {kind: "dup"} | {kind: "badtag"} | {kind: "badframe"}>}
@@ -1753,7 +1767,7 @@ export class Session2 {
                 if (pt !== null) {
                     this.kRecv = candidate;
                     this.lastRecv = frame.counter;
-                    this.persist(); // stan po akceptacji (pkt. 11)
+                    this.persist(); // state after acceptance (sec. 11)
                     return { kind: "ok", inner: pt, counter: frame.counter };
                 }
             }
@@ -1772,7 +1786,7 @@ export class Session2 {
                     return { kind: "inactive" };
                 }
                 if (pt !== null) {
-                    // grace RAM-only: wind forward koncowki lancucha, bez zapisu
+                    // grace RAM-only: wind forward the chain tail, no persist
                     grace.kRecv = candidate;
                     grace.lastRecv = frame.counter;
                     return { kind: "ok", inner: pt, counter: frame.counter, via: "grace" };
@@ -1782,14 +1796,14 @@ export class Session2 {
         });
     }
 
-    /** Przenies biezacy klucz odbiorczy do grace (glebokosc 1, timer). */
+    /** Move the current receive key to grace (depth 1, timer). */
     demoteRecvToGrace() {
         if (!this.kRecv) return;
-        if (this.grace) this.clearTimeoutFn(this.grace.timerId); // glebokosc 1
+        if (this.grace) this.clearTimeoutFn(this.grace.timerId); // depth 1
         const kRecv = this.kRecv;
         const lastRecv = this.lastRecv;
-        // token zamiast porownania kRecv: wind forward (6.7.7) podmienia
-        // koncowke lancucha, ale okno grace zyje nadal do konca graceMs
+        // token instead of comparing kRecv: wind forward (6.7.7) swaps
+        // the chain tail, but the grace window lives on until the end of graceMs
         const token = {};
         const timerId = this.setTimeoutFn(() => {
             if (this.grace && this.grace.token === token) this.grace = null;
@@ -1798,11 +1812,11 @@ export class Session2 {
     }
 
     /**
-     * Rotacja kluczy (re-pair): stary wysylkowy umiera natychmiast, stary
-     * odbiorczy trafia do grace; liczniki od zera (pkt. 5.4).
+     * Key rotation (re-pair): the old send key dies immediately, the old
+     * receive key goes to grace; counters from zero (sec. 5.4).
      * @param {Uint8Array} kSend
      * @param {Uint8Array} kRecv
-     * @param {boolean} [persist] false gdy kandydat zapisano przed zmiana RAM
+     * @param {boolean} [persist] false when the candidate was persisted before the RAM change
      */
     rekey(kSend, kRecv, persist = true) {
         this.epoch += 1;
@@ -1816,9 +1830,9 @@ export class Session2 {
     }
 
     /**
-     * Kasowanie kluczy (UNPAIR / RESET_NOTIFY): stary odbiorczy w grace,
-     * zeby skrzyzowane ramki kontrolne doszly (pkt. 5.6). Wysylka juz
-     * niemozliwa — inwariant 5.5: ramke UNPAIR buduje sie PRZED retireKeys.
+     * Erasing keys (UNPAIR / RESET_NOTIFY): the old receive key in grace,
+     * so that crossed control frames get through (sec. 5.6). Sending is
+     * already impossible - invariant 5.5: the UNPAIR frame is built BEFORE retireKeys.
      */
     retireKeys(persist = true) {
         this.epoch += 1;
@@ -1833,11 +1847,11 @@ export class Session2 {
 }
 
 // ---------------------------------------------------------------------------
-// Maszyna stanow kontaktu v2 (WIRE-v2 pkt. 6, 7, 12): N/O/P, ceremonia
-// parowania 2-ramkowego, LO-priority W SILNIKU, echo 8B, jedna wlasna oferta.
-// Zero auto-send: metody rx* nigdy nie zwracaja ramek; ramke daja wylacznie
-// swiadome kliki (clickPair/clickAccept/clickUnpair/clickResetNotify).
-// Generator par kluczy, storage i timery wstrzykiwane przez adapter.
+// Contact state machine v2 (WIRE-v2 sec. 6, 7, 12): N/O/P, two-frame
+// pairing ceremony, LO-priority IN THE ENGINE, 8B echo, a single own offer.
+// Zero auto-send: rx* methods never return frames; a frame is produced only
+// by deliberate clicks (clickPair/clickAccept/clickUnpair/clickResetNotify).
+// Key pair generator, storage and timers injected by the adapter.
 // ---------------------------------------------------------------------------
 
 const SNAPSHOT_PENDING_OFFERS_CAP = 1;
@@ -1874,10 +1888,10 @@ function decodeSnapshotField(value, expectedLength, nullable, decodeBase64) {
 }
 
 /**
- * Jedyny schemat odczytu persistowanej maszyny. Wejsciem jest wynik
- * JSON.parse, a bajty dekoduje wstrzyknieta funkcja platformowa. Brak wersji
- * i peerCaps oznacza poprawny zapis sprzed v3; kazda inna migracja jest
- * odrzucana. Funkcja nie ma skutkow ubocznych i nigdy nie zwraca czesci stanu.
+ * The only read schema of the persisted machine. The input is the result of
+ * JSON.parse, and an injected platform function decodes the bytes. Missing version
+ * and peerCaps means a valid pre-v3 save; any other migration is
+ * rejected. The function has no side effects and never returns partial state.
  */
 export function parseMachineSnapshot2(value, decodeBase64) {
     try {
@@ -1966,7 +1980,7 @@ function validateEntropyPoolSnapshot2(snapshot) {
         snapshot.pool instanceof Uint8Array && snapshot.pool.length === 32 &&
         Number.isSafeInteger(snapshot.events) && snapshot.events >= 0 &&
         Number.isSafeInteger(snapshot.draws) && snapshot.draws >= 0;
-    if (!valid) throw new Error("EntropyPool2: nieprawidlowy snapshot");
+    if (!valid) throw new Error("ASK_ENTROPY_SNAPSHOT: invalid snapshot");
     return snapshot;
 }
 
@@ -1983,11 +1997,11 @@ export class ContactMachine2 {
      * @param {(snapshot: object) => boolean} opts.persist
      * @param {(cb: () => void, ms: number) => any} [opts.setTimeoutFn]
      * @param {(id: any) => void} [opts.clearTimeoutFn]
-     * @param {object} [opts.snapshot] stan z persist (restart)
-     * @param {number} [opts.caps] wlasny bajt mozliwosci (ArkSzept v1 pkt. 5)
-     * @param {object} [opts.crypt] adapter krypto {hmacSha256, aesGcmEncrypt,
-     *   aesGcmDecrypt, sha256} — domyslnie WebCrypto (seam pod porty)
-     * @param {(epoch: number) => void} [opts.onEpochChange] uniewaznia zasoby starej epoki
+     * @param {object} [opts.snapshot] state from persist (restart)
+     * @param {number} [opts.caps] own capability byte (ArkSzept v1 sec. 5)
+     * @param {object} [opts.crypt] crypto adapter {hmacSha256, aesGcmEncrypt,
+     *   aesGcmDecrypt, sha256} - default WebCrypto (seam for ports)
+     * @param {(epoch: number) => void} [opts.onEpochChange] invalidates old-epoch resources
      */
     constructor(opts) {
         this.generateKeyPair = opts.generateKeyPair;
@@ -1995,16 +2009,16 @@ export class ContactMachine2 {
         this.setTimeoutFn = opts.setTimeoutFn || ((cb, ms) => setTimeout(cb, ms));
         this.clearTimeoutFn = opts.clearTimeoutFn || ((id) => clearTimeout(id));
         this.crypt = opts.crypt || defaultCrypt;
-        // v3: wlasne caps osadzane w ramkach PAIR_*, caps peera zapamietane
-        // z oferty/akceptacji (persist w snapshocie)
+        // v3: own caps embedded in PAIR_* frames, peer caps remembered
+        // from the offer/accept frame (persisted in the snapshot)
         this.caps = opts.caps ?? 0;
         const snap = opts.snapshot;
-        /** @type {"niesparowany"|"oczekuje"|"sparowany"} */
+        /** @type {"unpaired"|"awaiting"|"paired"} */
         this.state = snap ? snap.state : "niesparowany";
         this.verified = snap ? snap.verified : false;
-        /** @type {{pub: Uint8Array, priv: Uint8Array}[]} najwyzej jedna wlasna oferta */
+        /** @type {{pub: Uint8Array, priv: Uint8Array}[]} at most one own offer */
         this.pending = snap ? snap.pending.map((o) => ({ pub: o.pub, priv: o.priv })) : [];
-        /** @type {Uint8Array|null} najswiezsza oferta od peera */
+        /** @type {Uint8Array|null} newest offer from the peer */
         this.incoming = snap ? snap.incoming : null;
         this.fp8 = snap ? snap.fp8 : null;
         this.peerCaps = snap && typeof snap.peerCaps === "number" ? snap.peerCaps : 0;
@@ -2056,9 +2070,9 @@ export class ContactMachine2 {
     }
 
     /**
-     * Klik "Sparuj" (tez re-pair w P): najwyzej jedna wlasna oferta oczekuje.
-     * Kolejna wymaga swiadomego anulowania poprzedniej. Persist poprzedza
-     * zwrocenie ramki; stara sesja dziala dalej.
+     * Click "Pair" (also re-pair in P): at most one own offer waits.
+     * Another one requires deliberate cancellation of the previous. Persist precedes
+     * returning the frame; the old session keeps working.
      * @returns {{ok: true, frame: Uint8Array} | {ok: false, reason: string}}
      */
     clickPair() {
@@ -2080,7 +2094,7 @@ export class ContactMachine2 {
         return { ok: true, frame: this.lastOfferFrame };
     }
 
-    /** Swiadome, calkowicie lokalne anulowanie jedynej wlasnej oferty. */
+    /** Deliberate, fully local cancellation of the single own offer. */
     cancelPairOffer() {
         if (this.pending.length === 0) {
             return { ok: false, reason: "brak oczekujacej oferty parowania" };
@@ -2101,17 +2115,17 @@ export class ContactMachine2 {
     }
 
     /**
-     * Odebrana PAIR_OFFER. Nigdy nie odpowiada na drut — tylko notuje
-     * i mowi UI, czy klik "Akceptuj" jest dozwolony.
+     * Received PAIR_OFFER. Never answers on the wire - only notes it
+     * and tells the UI whether the "Accept" click is allowed.
      * @param {Uint8Array} pub
      * @returns {{kind: "offer", crossed: boolean, canAccept: boolean}}
      */
     rxOffer(pub, caps = 0) {
         this.incoming = pub;
-        this.peerCaps = caps; // v3: mozliwosci peera z ramki oferty
+        this.peerCaps = caps; // v3: peer capabilities from the offer frame
         this.persist();
         if (this.state === "oczekuje" && this.pending.length > 0) {
-            // skrzyzowane oferty: akceptowac wolno wylacznie stronie HI
+            // crossed offers: only the HI side may accept
             const ownPub = this.pending[this.pending.length - 1].pub;
             const hi = compareBytes(ownPub, pub) > 0;
             return { kind: "offer", crossed: true, canAccept: hi };
@@ -2120,10 +2134,10 @@ export class ContactMachine2 {
     }
 
     /**
-     * Klik "Akceptuj". W N: swiezy keypair. W O (skrzyzowanie): wolno tylko
-     * stronie HI, PA nosi pub z wlasnej wiszacej oferty (nie swiezy keypair).
-     * W P (re-pair request): swiezy keypair + rekey po wyslaniu PA.
-     * Self-pair: silnik odmawia, zero ramki.
+     * Click "Accept". In N: fresh keypair. In O (crossing): only the
+     * HI side may, PA carries the pub of the own pending offer (not a fresh keypair).
+     * In P (re-pair request): fresh keypair + rekey after sending PA.
+     * Self-pair: the engine refuses, zero frames.
      * @returns {Promise<{ok: true, frame: Uint8Array} | {ok: false, reason: string}>}
      */
     clickAccept() {
@@ -2139,8 +2153,8 @@ export class ContactMachine2 {
                     }
                     return { ok: false, reason: "pierwszenstwo strony LO — czekaj na akceptacje wlasnej oferty" };
                 }
-                // HI akceptuje skrzyzowana oferte pubem z wlasnej oferty.
-                // Dopiero poprawny derive i ponowna walidacja wolno skonsumowac oferte.
+                // HI accepts a crossed offer with the pub of its own pending offer.
+                // Only a correct derive and re-validation may consume the offer.
                 let keys;
                 try {
                     keys = await deriveSessionKeys2(own.priv, own.pub, incoming, this.crypt);
@@ -2158,7 +2172,7 @@ export class ContactMachine2 {
 
             const kp = this.generateKeyPair();
             if (bytesEqual(kp.pub, incoming)) {
-                return { ok: false, reason: "self-pair zakazany" }; // zero ramki
+                return { ok: false, reason: "self-pair zakazany" }; // zero frames
             }
             let keys;
             try {
@@ -2175,8 +2189,8 @@ export class ContactMachine2 {
         });
     }
 
-    // Persist kandydata poprzedza rekey i konsumpcje oferty. Sukces nie moze
-    // oznaczac sesji istniejacej wylacznie w RAM.
+    // Persisting the candidate precedes the rekey and offer consumption. Success must
+    // not mean a session existing only in RAM.
     commitAccept(frame, keys, consumePending) {
         const candidate = this.snapshot();
         if (consumePending) candidate.pending.pop();
@@ -2201,10 +2215,10 @@ export class ContactMachine2 {
     }
 
     /**
-     * Odebrana PAIR_ACCEPT: echo dopasowuje oczekujaca oferte do jej privu.
-     * Nieznane echo -> ignoruj. Self-pair (pub == pub oferty) -> ignoruj.
+     * Received PAIR_ACCEPT: the echo matches the pending offer to its priv.
+     * Unknown echo -> ignore. Self-pair (pub == offer pub) -> ignore.
      * @param {Uint8Array} pub
-     * @param {Uint8Array} echo 8 bajtow
+     * @param {Uint8Array} echo 8 bytes
      * @returns {Promise<{kind: "paired"|"repaired"|"ignored"}>}
      */
     rxAccept(pub, echo, caps = 0) {
@@ -2224,21 +2238,21 @@ export class ContactMachine2 {
             const currentIdx = this.pending.indexOf(offer);
             if (currentIdx < 0) return { kind: "ignored" };
             this.pending.splice(currentIdx, 1);
-            this.peerCaps = caps; // v3: mozliwosci peera z ramki akceptacji
+            this.peerCaps = caps; // v3: peer capabilities from the accept frame
             const wasRepaired = this.state === "sparowany";
             this.session.rekey(keys.kSend, keys.kRecv);
             this.fp8 = keys.fp8;
             this.state = "sparowany";
-            this.verified = false; // re-pair kasuje flage po obu stronach
+            this.verified = false; // re-pair clears the flag on both sides
             this.persist();
             return { kind: wasRepaired ? "repaired" : "paired" };
         });
     }
 
     /**
-     * Odebrana PAIR_REJECT: kasuje NADAWCE jego jedyna oczekujaca oferte.
-     * Guard anty-spam: bez wiszacej oferty -> ignored, stan nietkniety.
-     * Oferta PRZYCHODZACA (skrzyzowana) zostaje — strona HI moze akceptowac.
+     * Received PAIR_REJECT: erases the SENDER's single pending offer.
+     * Anti-spam guard: without a pending offer -> ignored, state untouched.
+     * An INCOMING (crossed) offer stays - the HI side may accept it.
      * @returns {{kind: "rejected"|"ignored"}}
      */
     rxReject() {
@@ -2252,11 +2266,11 @@ export class ContactMachine2 {
     }
 
     /**
-     * Rollback wlasnej oferty po bledzie wysylki (serwer: "Szepnij komu
-     * co?" / brak celu na lokacji). Symetria z rxReject — zdejmuje jedyna
-     * oczekujaca oferte; przy pustej kolejce w stanie oczekuje wraca do
-     * niesparowanego. Stan sparowany nietkniety (oferta i tak juz domknieta
-     * lub — w P — re-pair przechodzi przez osobna sciezke).
+     * Rollback of the own offer after a send error (server: "Szepnij komu
+     * co?" / no target in the room). Symmetry with rxReject - removes the single
+     * pending offer; with an empty queue in the awaiting state returns to
+     * unpaired. The paired state is untouched (the offer is already closed
+     * anyway - or, in P, re-pair goes through a separate path).
      * @returns {{kind: "rolled-back"|"ignored"}}
      */
     clickPairFailed() {
@@ -2265,8 +2279,8 @@ export class ContactMachine2 {
     }
 
     /**
-     * Kasuje oferte przychodzaca (klik "Odrzuc" w banerze). Bez ramki
-     * wysylanej — ramke PAIR_REJECT wysyla osobno doRejectClick.
+     * Discard an incoming offer ("Reject" click in the banner). No frame
+     * sent - the PAIR_REJECT frame is sent separately by doRejectClick.
      * @returns {{ok: true} | {ok: false, reason: string}}
      */
     clearIncomingOffer() {
@@ -2279,10 +2293,10 @@ export class ContactMachine2 {
     }
 
     /**
-     * Klik "Usun parowanie": przygotowuje szyfrowana ramke UNPAIR, ale nie
-     * kasuje kluczy przed wynikiem swiadomego transportu. Blad seal/persist
-     * zachowuje sesje. Po sukcesie transportu adapter wywoluje osobno
-     * removePairingLocally(); ta sama metoda obsluguje usuniecie bez ramki.
+     * Click "Remove pairing": prepares an encrypted UNPAIR frame, but does not
+     * erase keys before the result of a deliberate transport. A seal/persist error
+     * keeps the session. After a successful transport the adapter calls
+     * removePairingLocally() separately; the same method handles removal without a frame.
      * @returns {Promise<{ok: true, frame: Uint8Array} | {ok: false, reason: string}>}
      */
     async clickUnpair() {
@@ -2292,15 +2306,15 @@ export class ContactMachine2 {
         return { ok: true, frame: sealed.frame };
     }
 
-    /** Swiadome lokalne usuniecie parowania: zero ramki i zero komend. */
+    /** Deliberate local removal of pairing: zero frames and zero commands. */
     removePairingLocally() {
         if (!this.teardown()) return this.persistFailure();
         return { ok: true };
     }
 
     /**
-     * Klik "Powiadom o resecie" (sciezka desync): jawny RESET_NOTIFY +
-     * lokalne skasowanie stanu kontaktu.
+     * Click "Notify about reset" (desync path): explicit RESET_NOTIFY +
+     * local erasure of the contact state.
      * @returns {{ok: true, frame: Uint8Array} | {ok: false, reason: string}}
      */
     clickResetNotify() {
@@ -2309,8 +2323,8 @@ export class ContactMachine2 {
     }
 
     /**
-     * Odebrany RESET_NOTIFY: kasuje sesje (odbiorcza w grace) -> N.
-     * W N to no-op.
+     * Received RESET_NOTIFY: erases the session (receive side to grace) -> N.
+     * In N it is a no-op.
      * @returns {{kind: "reset"|"noop"}}
      */
     rxResetNotify() {
@@ -2320,23 +2334,23 @@ export class ContactMachine2 {
     }
 
     /**
-     * Efekt ramki wewnetrznej na stan kontaktu (wywolywane przez adapter
-     * po Session2.open). WIPE_HISTORY nie rusza kluczy (semantyka v1).
+     * Effect of an inner frame on the contact state (called by the adapter
+     * after Session2.open). WIPE_HISTORY does not touch keys (v1 semantics).
      * @param {Uint8Array} inner
      * @returns {{kind: "text", text: string, ttlSec?: number} | {kind: "wipe"} | {kind: "unpair"} | {kind: "delete", counters: number[]} | {kind: "unknown"}}
      */
     applyInner(inner) {
         if (inner.length === 0) return { kind: "unknown" };
         if (inner[0] === INNER2_VOICE) {
-            // V2 (duration <= 10 s) i znane codec_id pilnuje parser; V1
-            // (partCount = 1) pilnuje sciezka reassembly w index.ts
+            // V2 (duration <= 10 s) and known codec_id are guarded by the parser; V1
+            // (partCount = 1) is guarded by the reassembly path in index.ts
             const rec = parseVoiceInner(inner);
             if (!rec) return { kind: "unknown" };
             return { kind: "voice", voice: rec };
         }
         if (inner[0] === INNER2_IMAGE) {
-            // I3/I4/walidacje strukturalne w parserze; I1 (partCount <= 6)
-            // pilnuje sciezka reassembly w index.ts
+            // I3/I4/structural validations in the parser; I1 (partCount <= 6)
+            // is guarded by the reassembly path in index.ts
             const rec = parseImageInner(inner);
             if (!rec) return { kind: "unknown" };
             return { kind: "image", image: rec };
@@ -2381,7 +2395,7 @@ export class ContactMachine2 {
         return { kind: "unknown" };
     }
 
-    /** Klik "Zweryfikowano" po porownaniu SAS poza gra. */
+    /** Click "Verified" after comparing the SAS out of game. */
     markVerified() {
         if (this.state !== "sparowany") {
             return { ok: false, reason: "kontakt nie jest sparowany" };
@@ -2393,7 +2407,7 @@ export class ContactMachine2 {
         return { ok: true };
     }
 
-    /** Wspolne czyszczenie: najpierw atomowy zapis, potem klucze w grace. */
+    /** Shared cleanup: atomic write first, then keys to grace. */
     teardown() {
         const candidate = this.snapshot();
         candidate.state = "niesparowany";
@@ -2409,40 +2423,40 @@ export class ContactMachine2 {
         this.verified = false;
         this.pending = [];
         this.incoming = null;
-        this.peerCaps = 0; // caps zyja z parowaniem; re-pair renegocjuje
+        this.peerCaps = 0; // caps live with pairing; re-pair renegotiates
         this.fp8 = null;
         return true;
     }
 }
 
 // ---------------------------------------------------------------------------
-// Entropia: klucze prywatne pochodza wylacznie z CSPRNG
-// (crypto.getRandomValues — odpowiednik /dev/urandom). Pula addytywna
-// SHA-256 pozostaje samodzielnym narzedziem zgodnosci, nie jest fallbackiem
-// keygenu. Zero losowosci per wiadomosc (nonce = licznik).
-// math.random NIGDY nie jest zrodlem entropii (zakaz twardy, jak w Lua).
+// Entropy: private keys come solely from the CSPRNG
+// (crypto.getRandomValues - the equivalent of /dev/urandom). The additive
+// SHA-256 pool remains a standalone compatibility tool, not a fallback
+// for keygen. Zero per-message randomness (nonce = counter).
+// Math.random is NEVER an entropy source (hard ban, as in Lua).
 // ---------------------------------------------------------------------------
 
-/** Minimalna liczba niezaleznych zdarzen czasowych przed pierwszym poborem. */
+/** Minimum number of independent timing events before the first draw. */
 export const ENTROPY_MIN_EVENTS = 64;
 
 /**
- * Pula entropii: addytywna, niedestrukcyjna, nieuzywana przez keygen.
- * Zdarzenie: pula = SHA-256(pula || skladnik). Pobor: SHA-256(pula ||
- * numer_poboru 8B BE) — unikalny i nie zmieniajacy puli. Stan (pula +
- * liczniki) persistowany per instalacja (pkt. 11).
+ * Entropy pool: additive, non-destructive, unused by keygen.
+ * Event: pool = SHA-256(pool || ingredient). Draw: SHA-256(pool ||
+ * draw_number 8B BE) - unique and non-mutating. State (pool +
+ * counters) persisted per installation (sec. 11).
  */
 export class EntropyPool2 {
     /**
      * @param {object} opts
      * @param {(snapshot: object) => boolean} opts.persist
-     * @param {object} [opts.snapshot] stan z persist (restart)
-     * @param {object} [opts.crypt] adapter krypto (uzywa sha256);
-     *   domyslnie WebCrypto
+     * @param {object} [opts.snapshot] state from persist (restart)
+     * @param {object} [opts.crypt] crypto adapter (uses sha256);
+     *   default WebCrypto
      */
     constructor(opts) {
         const snap = validateEntropyPoolSnapshot2(opts.snapshot);
-        this.pool = snap ? snap.pool : new Uint8Array(32); // start: 32 zera
+        this.pool = snap ? snap.pool : new Uint8Array(32); // start: 32 zero bytes
         this.events = snap ? snap.events : 0;
         this.draws = snap ? snap.draws : 0;
         this.persistFn = opts.persist;
@@ -2462,8 +2476,8 @@ export class EntropyPool2 {
     }
 
     /**
-     * Dodaj skladnik (timing zdarzenia sieciowego, mash uzytkownika, ...).
-     * Addytywnie: slabe zrodlo nie moze pogorszyc puli.
+     * Add an ingredient (network event timing, user mash, ...).
+     * Additive: a weak source cannot worsen the pool.
      * @param {Uint8Array} ingredient
      */
     async addEvent(ingredient) {
@@ -2473,7 +2487,7 @@ export class EntropyPool2 {
     }
 
     /**
-     * Pobierz 32B. Odmowa (null) przed progiem ENTROPY_MIN_EVENTS.
+     * Draw 32 bytes. Refusal (null) below the ENTROPY_MIN_EVENTS threshold.
      * @returns {Promise<Uint8Array|null>}
      */
     async draw() {
@@ -2486,8 +2500,8 @@ export class EntropyPool2 {
             v = Math.floor(v / 256);
         }
         const out = await this.crypt.sha256(concatBytes(this.pool, num));
-        // A7: rotacja puli - bez tego kazdy draw pobiera z tej samej puli
-        // i persistuje stan sprzed pobrania (kompromitacja wycieka z powrotem)
+        // A7: pool rotation - without it every draw reads from the same pool
+        // and persists the state from before the draw (a leak flows back in)
         this.pool = out;
         this.persist();
         return out;
@@ -2495,8 +2509,8 @@ export class EntropyPool2 {
 }
 
 /**
- * Fabryka generateKeyPair dla ContactMachine2 — wylacznie CSPRNG adaptera.
- * Brak generatora, wyjatek, zly typ lub zla dlugosc przerywaja operacje.
+ * generateKeyPair factory for ContactMachine2 - the adapter's CSPRNG only.
+ * A missing generator, an exception, a wrong type or a wrong length aborts the operation.
  * @param {object} opts
  * @param {(n: number) => Uint8Array|null} opts.randomBytes
  * @returns {() => Promise<{priv: Uint8Array, pub: Uint8Array}>}
@@ -2510,8 +2524,8 @@ export function makeKeygen2(opts) {
         } catch {
             rb = null;
         }
-        if (!(rb instanceof Uint8Array)) throw new Error("CSPRNG niedostepny");
-        if (rb.length !== 32) throw new Error("CSPRNG musi zwrocic dokladnie 32 bajty");
+        if (!(rb instanceof Uint8Array)) throw new Error("ASK_CSPRNG_UNAVAILABLE: no CSPRNG source");
+        if (rb.length !== 32) throw new Error("ASK_CSPRNG_LENGTH: CSPRNG must return exactly 32 bytes");
         return { priv: rb, pub: x25519Base(rb) };
     };
 }

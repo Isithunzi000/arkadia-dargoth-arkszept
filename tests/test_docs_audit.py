@@ -172,10 +172,10 @@ class TestB6DocErrata(unittest.TestCase):
 
 class TestVersion262(unittest.TestCase):
     def test_plugin_json_version(self):
-        self.assertIn('"version": "4.2.5"', read("plugin.json"))
+        self.assertIn('"version": "4.3.0"', read("plugin.json"))
 
     def test_index_ts_version(self):
-        self.assertIn('PLUGIN_VERSION = "4.2.5"', read("index.ts"))
+        self.assertIn('PLUGIN_VERSION = "4.3.0"', read("index.ts"))
 
 
 class TestCodec700CDocumentation(unittest.TestCase):
@@ -210,7 +210,7 @@ class TestCodec700CDocumentation(unittest.TestCase):
                 self.assert_no_contradiction(rel)
 
     def test_source_comments_match_700c_contract(self):
-        for rel in ("wire.js", "vos.js", "tests/vos-diet.test.mjs"):
+        for rel in ("wire.js", "vos.js"):
             with self.subTest(rel=rel):
                 self.assert_no_contradiction(rel)
 

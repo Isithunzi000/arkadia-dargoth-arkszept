@@ -90,7 +90,7 @@ import { createCharacterContext } from "./character_context.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "4.2.5";
+const PLUGIN_VERSION = "4.3.0";
 const PLUGIN_BUILD_DATE = "14-12-2026";
 
 const TAG = "arkszept";

@@ -1,7 +1,7 @@
-// Jedna tozsamosc aktywnej postaci dla storage i operacji asynchronicznych.
-// Token jest niezmienny: pozniejsza zmiana currentCharacter nigdy nie przelicza
-// prefixu juz rozpoczetej operacji. Brak/bledny odczyt zamyka kontekst zamiast
-// cofac dane do wspolnej, nieprefiksowanej przestrzeni.
+// One identity of the active character for storage and asynchronous operations.
+// The token is immutable: a later change of currentCharacter never recalculates
+// the prefix of an already started operation. A missing/invalid read closes the context instead
+// of rolling data back to the shared, unprefixed space.
 export function createCharacterContext(storage, key) {
     let current = null;
     let generation = 0;

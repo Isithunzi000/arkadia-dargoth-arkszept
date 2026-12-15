@@ -1,15 +1,20 @@
-// arkszept_audio.js — adapter produkcyjny VoS (fala W5-krok 4, port rp 4.0.2
-// createWebVosAdapter z index.ts). Kontrakt = deps.audio z arkadia_arkszept:
-// start/stop (nagrywanie), encodeCodec2/decodeCodec2 (WASM z bundle'a),
-// playPcm/playWebm (odtwarzanie), decodeAudioFile/encodeOpusWebm (tor
-// plikowy). W testach adapter wstrzykuje sie przez globalThis
-// .__arkszeptVosAdapter — ta sama szew co w rp (twin W5.6).
+// arkszept_audio.js - web audio adapter (recording, playback, file path).
+// Contract: start/stop (recording), encodeCodec2/decodeCodec2 (WASM codecs),
+// playPcm/playWebm (playback), decodeAudioFile/encodeOpusWebm (file path).
+//
+// Codec modules load lazily through injectable loaders
+// (options.loadCodec2Module / options.loadOpusModule); by default the adapter
+// instantiates the bundled WASM builds (vos_wasm.js base64 blobs). Session
+// error strings come from the host profile (profile.audio), so non-Arkadia
+// hosts can localize them; the default profile keeps the Arkadia wording
+// byte-identical with the source plugin.
 import { CODEC2_WASM_B64, OPUS_WASM_B64 } from "./vos_wasm.js";
 import { muxOpusWebM, demuxOpusWebM } from "./webm.js";
 import { downmixToMono, resampleTo8k, resampleTo48k } from "./vos.js";
 import { ARKSZEPT_AUDIO_WORKLET_SOURCE } from "./arkszept_audio_worklet.js";
+import { arkadiaProfile } from "./profile.js";
 
-// binaria WASM z base64 bundle'a (strictny b64 — dane sa nasze)
+// WASM binaries from the base64 bundle (strict b64 - the data is ours)
 function wasmFromB64(b64) {
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
@@ -19,14 +24,15 @@ function wasmFromB64(b64) {
 
 export function createWebVosAdapter(options = {}) {
   const flushTimeoutMs = options.flushTimeoutMs ?? 2000;
+  const profile = options.profile || arkadiaProfile;
   let session = null;
   let generation = 0;
   let startPromise = null;
   let stopPromise = null;
   let playCtx = null;
 
-  // Jeden inicjalizator na modul. Blad zwalnia Promise do ponowienia, a close
-  // natychmiast odrzuca oczekujacych i uniewaznia pozno zaladowany modul.
+  // One initializer per module. A failure releases the Promise for retry;
+  // close() immediately rejects waiters and invalidates a late-loaded module.
   function moduleSlot(load) {
     let value = null;
     let pending = null;
@@ -84,20 +90,20 @@ export function createWebVosAdapter(options = {}) {
     };
   }
 
-  const c2Slot = moduleSlot(async () => {
+  const c2Slot = moduleSlot(options.loadCodec2Module || (async () => {
     const mod = await import("./arkszept_codec2.js");
     return mod.default({
       wasmBinary: wasmFromB64(CODEC2_WASM_B64),
       locateFile: (path) => path,
     });
-  });
-  const opusSlot = moduleSlot(async () => {
+  }));
+  const opusSlot = moduleSlot(options.loadOpusModule || (async () => {
     const mod = await import("./arkszept_opus.js");
     return mod.default({
       wasmBinary: wasmFromB64(OPUS_WASM_B64),
       locateFile: (path) => path,
     });
-  });
+  }));
 
   async function c2() {
     return c2Slot.get();
@@ -108,7 +114,7 @@ export function createWebVosAdapter(options = {}) {
   }
 
   function abortError() {
-    return new Error("Nagrywanie zamkniete lub przerwane");
+    return new Error(profile.audio.closedOrAborted);
   }
 
   function ensureActive(s) {
@@ -172,7 +178,7 @@ export function createWebVosAdapter(options = {}) {
       s.flushResolve = resolve;
       s.flushReject = reject;
       s.flushTimer = setTimeout(() => {
-        settleFlush(s, new Error("AudioWorklet ACK timeout"));
+        settleFlush(s, new Error(profile.audio.workletAckTimeout));
       }, flushTimeoutMs);
       try {
         s.processor.port.postMessage({ type: "flush", id: s.flushId });
@@ -191,24 +197,24 @@ export function createWebVosAdapter(options = {}) {
       f32.set(chunk, offset);
       offset += chunk.length;
     }
+    ensureActive(s);
+    // Stop result without webm - the Opus diet is built deterministically from
+    // this PCM by encodeOpusWebm (WebKit-safe), not by MediaRecorder.
+    if (sr !== 8000) {
+      // The device may ignore the requested 8 kHz. Apply the same anti-alias
+      // filter as the file path instead of plain decimation.
+      return { pcm: resampleTo8k(f32, sr), sampleRate: 8000 };
+    }
     const pcm = new Int16Array(total);
     for (let i = 0; i < total; i++) {
       const value = Math.max(-1, Math.min(1, f32[i]));
       pcm[i] = Math.round(value * 32767);
     }
-    ensureActive(s);
-    // fala 3: wynik bez webm — dieta powstaje deterministycznie z tego
-    // PCM przez encodeOpusWebm (index.ts), nie przez MediaRecorder
-    if (sr !== 8000) {
-      // Urzadzenie moze zignorowac zadane 8 kHz. Przed kodekiem stosujemy ten
-      // sam filtr antyaliasingowy co tor plikowy, zamiast prostej decymacji.
-      return { pcm: resampleTo8k(f32, sr), sampleRate: 8000 };
-    }
     return { pcm, sampleRate: 8000 };
   }
 
   function start() {
-    if (startPromise || session) return Promise.reject(new Error("Nagrywanie juz trwa"));
+    if (startPromise || session) return Promise.reject(new Error(profile.audio.recordingInProgress));
     const s = {
       id: ++generation,
       stream: null,
@@ -276,8 +282,8 @@ export function createWebVosAdapter(options = {}) {
           }
         }
         ensureActive(s);
-        // fala 3: MediaRecorder wykreslony — PCM z workleta to jedyny tor
-        // nagrania; dieta powstaje w index.ts z encodeOpusWebm (WebKit-safe)
+        // MediaRecorder removed - worklet PCM is the only recording path;
+        // the diet is built by the caller from encodeOpusWebm (WebKit-safe).
       } catch (error) {
         await cleanupSession(s);
         throw error;
@@ -305,7 +311,7 @@ export function createWebVosAdapter(options = {}) {
   function stop() {
     if (stopPromise) return stopPromise;
     const s = session;
-    if (!s) return Promise.reject(new Error("Brak aktywnego nagrania"));
+    if (!s) return Promise.reject(new Error(profile.audio.noActiveRecording));
     if (startPromise) {
       const operation = abort().then(() => { throw abortError(); });
       const tracked = operation.finally(() => {
@@ -410,8 +416,8 @@ export function createWebVosAdapter(options = {}) {
           srcNode.start();
         });
       } catch {
-        // Safari: brak natywnego WebM/Opus — demux + dekoder WASM
-        // (decyzja 23; pakiety z cap 5760 probek wg README)
+        // Safari: no native WebM/Opus - demux + WASM decoder
+        // (packets carry at most 5760 samples, see the protocol docs)
         const M = await opus();
         const d = demuxOpusWebM(bytes);
         const dec = M._vos_dec_create();
@@ -436,10 +442,10 @@ export function createWebVosAdapter(options = {}) {
         await this.playPcm(pcm, 48000);
       }
     },
-    // U4c: dekodowanie pliku przez decodeAudioData (mp3/wav/ogg/flac/
-    // m4a — co strawi przegladarka), downmix mono. Fala 4.0.19: zwraca
-    // PCM w ORYGINALNEJ probkowaniu ({pcm, sampleRate}) — resampling do
-    // 8 k (Codec2) albo 48 k (Opus) dopiero w torze kodowania.
+    // File decoding via decodeAudioData (mp3/wav/ogg/flac/m4a - whatever the
+    // browser digests), downmix to mono. Returns the PCM at the ORIGINAL
+    // sample rate ({pcm, sampleRate}); resampling to 8 kHz (Codec2) or 48 kHz
+    // (Opus) happens later in the encoding path.
     async decodeAudioFile(bytes) {
       const tmpCtx = new AudioContext();
       try {
@@ -458,11 +464,9 @@ export function createWebVosAdapter(options = {}) {
         void tmpCtx.close().catch(() => undefined);
       }
     },
-    // U4c: kandydat Opus dla pliku czysto z WASM: resampling do 48 kHz
-    // windowed-sinc (fala 4.0.19 — pelne pasmo z oryginalnej pliku,
-    // zero-stuff z v1.8 zostawial obrazy), vos_enc CBR z bitrate'u
-    // tieru, mux WebM (webm.js) — deterministycznie, bez MediaRecorder
-    // i bez real-time (spike 11 + decyzja 23)
+    // Pure-WASM Opus candidate for a file: windowed-sinc resampling to 48 kHz
+    // (full band from the original file), CBR vos_enc at the tier bitrate,
+    // WebM mux (webm.js) - deterministic, no MediaRecorder, no real-time.
     async encodeOpusWebm(pcm, fromRate = 8000, bitrateBps = 6000) {
       const M = await opus();
       const f32 = new Float32Array(pcm.length);

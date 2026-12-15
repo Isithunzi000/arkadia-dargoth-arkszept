@@ -22,6 +22,9 @@ jobs:
       - name: Run unittest suite
         run: python3 -m unittest discover -s tests -t . -v
 
+      - name: Library vendor guard
+        run: node --test tests/library_vendor.test.mjs
+
       - name: Straznik komunikatu commita
         env:
           COMMIT_MSG: ${{ github.event.head_commit.message }}

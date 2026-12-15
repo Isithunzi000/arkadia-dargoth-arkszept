@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "library": {
+    "repo": "Isithunzi000/arkszept-js",
+    "tag": "v1.0.0",
+    "commit": "28f7f1dd1d282a4bf0fb507f6f5a17e1500532a1",
+    "tarball": "https://codeload.github.com/Isithunzi000/arkszept-js/tar.gz/refs/tags/v1.0.0"
+  },
+  "files": {
+    "wire.js": {
+      "package": "arkszept-js",
+      "sha256": "601987d065549e1a490776a1700e825df045220f2d2aed9be035c58800fce8c8"
+    },
+    "ios.js": {
+      "package": "arkszept-js",
+      "sha256": "daa0d9712a503428d64be5f60d73545069b0233939a0e859ea6d3ece23320a6e"
+    },
+    "ios_state.js": {
+      "package": "arkszept-js",
+      "sha256": "14844f62b6e634a90227094e648609b0a1b70e08d1dedf9d871703ae605dff37"
+    },
+    "webm.js": {
+      "package": "arkszept-js",
+      "sha256": "381e41f391b3026563e74d6d98239eed02618174c89733995e05d87f06ffd43c"
+    },
+    "vos.js": {
+      "package": "arkszept-js",
+      "sha256": "af5ef556f34cd076b3ee2139ff10f27a6c97eb8539773d764f2771f9be1325d7"
+    },
+    "emoji.js": {
+      "package": "arkszept-js",
+      "sha256": "f3623e499577604ae26933e172f771fd9bbe08c9fdf3d5e66fa6f9f20dc4d9ee"
+    },
+    "storage.js": {
+      "package": "arkszept-js",
+      "sha256": "cb4ed3bb93ab6d8b48b1641b9f225aa394aed35aa6436cb6af6e7ef50921e2e7"
+    },
+    "character_context.js": {
+      "package": "arkszept-js",
+      "sha256": "780197a2a4a3ae65ba630dabff4d0f07481c2eb8bacfd9f95ecc1bf38eb8695c"
+    },
+    "arkszept_audio.js": {
+      "package": "arkszept-js-media",
+      "sha256": "d80cc77e51f54304b80cb156b8282270b2f7d5341f378d6c413c2e3ba3ad0164"
+    },
+    "arkszept_audio_worklet.js": {
+      "package": "arkszept-js-media",
+      "sha256": "79b9726b507375d20ac19622880438d7dc32873e94fc4e264d531c34ee139040"
+    },
+    "vos_wasm.js": {
+      "package": "arkszept-js-media",
+      "sha256": "51ccb6d197a39abced23533ab90a1630a9c5ae773252b38d24044fb6523c8bea"
+    },
+    "avif_wasm.js": {
+      "package": "arkszept-js-media",
+      "sha256": "6646984ec47193683e243517b367f5a9c5c1cd28e4f195573538a8df39b89a09"
+    },
+    "avif_enc.js": {
+      "package": "arkszept-js-media",
+      "sha256": "c6805e62cae5c1b9870fcc0448437da9e4edfc58c3da264af52361281082c63c"
+    },
+    "arkszept_opus.js": {
+      "package": "arkszept-js-media",
+      "sha256": "11a8507d4036952526bf866e0ea109e5fbd2bebca072266d8bff1586020541bb"
+    },
+    "arkszept_codec2.js": {
+      "package": "arkszept-js-media",
+      "sha256": "fa58cc882fa5a5c05abd675d7e77c2e9caf48c5fc20cf4735dc37e21eda2b65b"
+    },
+    "profile.js": {
+      "package": "arkszept-js",
+      "sha256": "7529dbec0304f550e96f197ef9304afda6eca9198666617b372b3d7217a3bf84"
+    }
+  }
+}

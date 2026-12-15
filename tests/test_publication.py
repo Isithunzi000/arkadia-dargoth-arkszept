@@ -58,7 +58,7 @@ class TestReleaseVersion(unittest.TestCase):
                          "PLUGIN_VERSION != plugin.json metadata.version")
 
     def test_version_is_release(self):
-        self.assertEqual(self.pj["metadata"]["version"], "4.2.5")
+        self.assertEqual(self.pj["metadata"]["version"], "4.3.0")
 
 
 
@@ -116,7 +116,7 @@ class TestThirdPartyNotices(unittest.TestCase):
         import zipfile
         with tempfile.TemporaryDirectory() as tmp:
             tmp_root = Path(tmp)
-            for name in ("index.ts", "wire.js", "plugin.json",
+            for name in ("index.ts", "wire.js", "plugin.json", "profile.js",
                          "THIRD-PARTY-NOTICES.md", "emoji.js", "ios.js",
                          "ios_state.js", "storage.js", "character_context.js",
                          "vos.js", "vos_wasm.js", "webm.js",

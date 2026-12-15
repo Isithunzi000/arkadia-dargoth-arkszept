@@ -31,7 +31,7 @@ class TestW8FalaC(unittest.TestCase):
     def test_f10_twardy_cap_2_wariantow(self):
         self.assertIn("pickCodecFn", self.vos,
                       "planMulticastVariants bez wstrzykiwanego pickCodecFn")
-        self.assertIn("warianty kodeka", self.vos,
+        self.assertIn("ASK_MULTICAST_VARIANTS", self.vos,
                       "brak wyjatku przy > 2 wariantach kodeka")
         self.assertIn("byCodec.size > 2", self.vos,
                       "brak twardego capu 2 wariantow")
@@ -39,7 +39,7 @@ class TestW8FalaC(unittest.TestCase):
     def test_f3_writevint_export_i_guard(self):
         self.assertIn("export function writeVint", self.webm,
                       "writeVint nieeksportowany z webm.js")
-        self.assertIn("rozmiar", self.webm,
+        self.assertIn("ASK_WEBM_VINT_SIZE", self.webm,
                       "writeVint bez komunikatu bledu")
         m_webm = self.webm
         i_guard = m_webm.index("export function writeVint")

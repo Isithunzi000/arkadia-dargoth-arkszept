@@ -1,7 +1,7 @@
 // ---------------------------------------------------------------------------
-// ArkSzept U7c: kuratorski zestaw emoji pickera (sekcje + polskie nazwy
-// do wyszukiwarki). Zero zaleznosci, czysta data. Straznik: ios.test.mjs
-// nie - tests/test_ui.py (TestU7EmojiStatic) + suite rt.
+// ArkSzept U7c: curated emoji picker set (sections + Polish names
+// for the search). Zero dependencies, pure data. Guard: ios.test.mjs
+// not - tests/test_ui.py (TestU7EmojiStatic) + rt suite.
 // ---------------------------------------------------------------------------
 
 export const EMOJI_SECTIONS = [
@@ -114,5 +114,5 @@ export const EMOJI_SECTIONS = [
     },
 ];
 
-// splaszczona lista (pomocniczo do filtrowania)
+// flattened list (auxiliary for filtering)
 export const EMOJI_ALL = EMOJI_SECTIONS.flatMap((s) => s.items);

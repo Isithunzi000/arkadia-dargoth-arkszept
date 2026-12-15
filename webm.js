@@ -1,35 +1,35 @@
-/* ArkSzept VoS — minimalny WebM muxer/demuxer dla strumienia Opus (1 tor audio).
- * Muxer: pakiety Opus z modulu WASM -> kompletny plik WebM zgodny z
+/* ArkSzept VoS - minimal WebM muxer/demuxer for an Opus stream (1 audio track).
+ * Muxer: Opus packets from the WASM module -> a complete WebM file compatible with
  * decodeAudioData (EBML + Segment + Info + Tracks A_OPUS + Cluster/SimpleBlock).
- * Demuxer: WebM (nasz albo z MediaRecorder) -> pakiety Opus + timestampy +
- * pre-skip; obsluguje unknown-size segmenty (strumieniowanie MediaRecordera).
- * Diet (codec_id 6): surowe pakiety Opus bez kontenera na drucie —
- * oszczednosc narzutu WebM z MediaRecordera przy identycznej jakosci.
- * Bez zaleznosci, czysty JS. Spec: pkt 16.2 (codec_id 4 = WebM, 6 = diet).
+ * Demuxer: WebM (ours or from MediaRecorder) -> Opus packets + timestamps +
+ * pre-skip; handles unknown-size segments (MediaRecorder streaming).
+ * Diet (codec_id 6): raw Opus packets without a container on the wire -
+ * savings of the MediaRecorder WebM overhead at identical quality.
+ * Zero dependencies, pure JS. Spec: sec. 16.2 (codec_id 4 = WebM, 6 = diet).
  */
 
 // ---------------------------------------------------------------------------
-// EBML pomocnicze
+// EBML helpers
 // ---------------------------------------------------------------------------
 
 function vintSize(n) {
-    // najmniejszy rozmiar vint mieszczacy n (do 7 bajtow wystarczy);
-    // A3: 2** - << zawija sie przy 7*w >= 32 i psuje granice w >= 5
+    // smallest vint size holding n (up to 7 bytes is enough);
+    // A3: 2** - << wraps at 7*w >= 32 and breaks the w >= 5 boundary
     for (let w = 1; w <= 7; w++) if (n < 2 ** (7 * w) - 1) return w;
     return 8;
 }
 
 export function writeVint(out, n) {
-    // F-3 (W8 fala C): ebml wymaga rozmiaru >= 1; n <= 0 = uszkodzony element
-    if (n <= 0) throw new Error("writeVint: rozmiar musi być > 0");
+    // F-3 (W8 wave C): ebml requires size >= 1; n <= 0 = a broken element
+    if (n <= 0) throw new Error("ASK_WEBM_VINT_SIZE: size must be > 0");
     const w = vintSize(n);
-    // A3: marker dokladany przez sume (n | (1 << 7w) zawija sie dla w >= 5)
-    const v = 2 ** (7 * w) + n; // marker dlugosci w pierwszym bajcie
+    // A3: the marker is added by sum (n | (1 << 7w) wraps for w >= 5)
+    const v = 2 ** (7 * w) + n; // length marker in the first byte
     for (let i = w - 1; i >= 0; i--) out.push(Math.floor(v / 2 ** (8 * i)) & 0xff); // MSB first
 }
 
 function writeId(out, id) {
-    // id jako liczba; bajty ID zapisuje sie wprost (bez maskowania markera)
+    // id as a number; the ID bytes are written directly (no marker masking)
     const bytes = [];
     let v = id;
     while (v > 0) { bytes.unshift(v & 0xff); v >>= 8; }
@@ -62,14 +62,14 @@ function float64El(id, v) {
     return el(id, [...b]);
 }
 
-function subEl(id, bytes) { // payload to juz Uint8Array
+function subEl(id, bytes) { // payload is already a Uint8Array
     const out = [];
     writeId(out, id);
     writeVint(out, bytes.length);
     return [...out, ...bytes];
 }
 
-// ID elementow EBML/WebM
+// EBML/WebM element IDs
 const ID = {
     EBML: 0x1a45dfa3, EBMLVersion: 0x4286, EBMLReadVersion: 0x42f7,
     EBMLMaxIDLength: 0x42f2, EBMLMaxSizeLength: 0x42f3, DocType: 0x4282,
@@ -84,15 +84,15 @@ const ID = {
     Cluster: 0x1f43b675, Timecode: 0xe7, SimpleBlock: 0xa3,
 };
 
-const PRE_SKIP = 312;          // lookahead encodera 48k (opus_encoder_lookahead)
-const CODEC_DELAY_NS = 6500000; // 312/48000 s w ns
-const SEEK_PRE_ROLL_NS = 80000000; // 80 ms — standard Opus w WebM
+const PRE_SKIP = 312;          // 48k encoder lookahead (opus_encoder_lookahead)
+const CODEC_DELAY_NS = 6500000; // 312/48000 s in ns
+const SEEK_PRE_ROLL_NS = 80000000; // 80 ms - Opus standard in WebM
 
 function opusHead() {
     const b = new Uint8Array(19);
     b.set([0x4f, 0x70, 0x75, 0x73, 0x48, 0x65, 0x61, 0x64], 0); // "OpusHead"
-    b[8] = 1; // wersja
-    b[9] = 1; // kanaly
+    b[8] = 1; // version
+    b[9] = 1; // channels
     new DataView(b.buffer).setUint16(10, PRE_SKIP, true);  // pre-skip LE
     new DataView(b.buffer).setUint32(12, 48000, true);     // rate LE
     new DataView(b.buffer).setInt16(16, 0, true);          // gain
@@ -105,9 +105,9 @@ function opusHead() {
 // ---------------------------------------------------------------------------
 
 /**
- * Pakuje pakiety Opus (po 20 ms) w kompletny plik WebM.
- * @param {Uint8Array[]} packets pakiety Opus w kolejnosci
- * @returns {Uint8Array} plik WebM
+ * Packs Opus packets (20 ms each) into a complete WebM file.
+ * @param {Uint8Array[]} packets Opus packets in order
+ * @returns {Uint8Array} WebM file
  */
 export function muxOpusWebM(packets) {
     const ebmlHead = el(ID.EBML, [
@@ -118,10 +118,10 @@ export function muxOpusWebM(packets) {
     ]);
 
     const durationMs = packets.length * 20;
-    // A4: timestamp SimpleBlock to int16 BE (pkt 145) - ponad 32767 ms
-    // zawija sie w demuxerze; twardy cap z jasnym komunikatem, strumien
-    // dzieli warstwa wyzej (segmenty ~60 s)
-    if (durationMs > 32767) throw new Error("muxOpusWebM: strumien ponad 32767 ms - podziel na segmenty");
+    // A4: the SimpleBlock timestamp is int16 BE (sec. 145) - over 32767 ms
+    // wraps in the demuxer; a hard cap with a clear message, the stream
+    // is split by the layer above (~60 s segments)
+    if (durationMs > 32767) throw new Error("ASK_WEBM_MUX_DURATION: stream over 32767 ms - split into segments");
     const info = el(ID.Info, [
         ...uintEl(ID.TimecodeScale, 1000000), // 1 ms
         ...strEl(ID.MuxingApp, "arkszept-vos"),
@@ -135,7 +135,7 @@ export function muxOpusWebM(packets) {
     ]);
     const trackEntry = el(ID.TrackEntry, [
         ...uintEl(ID.TrackNumber, 1), ...uintEl(ID.TrackUID, 1),
-        ...uintEl(ID.TrackType, 2), // 2 = audio (1 = video w WebM!)
+        ...uintEl(ID.TrackType, 2), // 2 = audio (1 = video in WebM!)
         ...uintEl(ID.FlagEnabled, 1), ...uintEl(ID.FlagDefault, 1),
         ...strEl(ID.CodecID, "A_OPUS"),
         ...uintEl(ID.CodecDelay, CODEC_DELAY_NS),
@@ -147,9 +147,9 @@ export function muxOpusWebM(packets) {
 
     const blocks = [];
     packets.forEach((p, i) => {
-        const block = [0x81]; // track 1 jako vint
-        block.push((i * 20) >> 8 & 0xff, (i * 20) & 0xff); // timestamp int16 BE
-        block.push(0x80); // keyframe, bez lace'owania
+        const block = [0x81]; // track 1 as vint
+        block.push((i * 20) >> 8 & 0xff, (i * 20) & 0xff); // int16 BE timestamp
+        block.push(0x80); // keyframe, no lacing
         blocks.push(...el(ID.SimpleBlock, [...block, ...p]));
     });
     const cluster = el(ID.Cluster, [...uintEl(ID.Timecode, 0, 1), ...blocks]);
@@ -168,7 +168,7 @@ function readIdBytes(buf, off) {
     let w = 1;
     if (b0 & 0x80) w = 1; else if (b0 & 0x40) w = 2;
     else if (b0 & 0x20) w = 3; else if (b0 & 0x10) w = 4;
-    else throw new Error("WebM: nieprawidlowe ID elementu");
+    else throw new Error("ASK_WEBM_ELEMENT_ID: invalid element ID");
     let id = 0;
     for (let i = 0; i < w; i++) id = id * 256 + buf[off + i];
     return { id, width: w };
@@ -178,10 +178,10 @@ function readSize(buf, off) {
     const b0 = buf[off];
     let w = 1, mask = 0x80;
     while (w <= 8 && !(b0 & mask)) { w++; mask >>= 1; }
-    if (w > 8) throw new Error("WebM: nieprawidlowy rozmiar vint");
+    if (w > 8) throw new Error("ASK_WEBM_VINT_WIDTH: invalid vint size");
     let v = b0 & (mask - 1);
     for (let i = 1; i < w; i++) v = v * 256 + buf[off + i];
-    const unknown = v === 2 ** (7 * w) - 1; // same jedynki = unknown size (A3: 2**)
+    const unknown = v === 2 ** (7 * w) - 1; // all ones = unknown size (A3: 2**)
     return { size: unknown ? -1 : v, width: w };
 }
 
@@ -202,21 +202,21 @@ function* children(buf, start, end) {
 // ---------------------------------------------------------------------------
 
 /**
- * Pakuje pakiety Opus w diet format na drut (bez kontenera WebM).
- * Format: count(u16le) + count * [len(u16le) + bajty pakietu].
- * Narzut 2 + 2*n B (n = liczba pakietow) zamiast ~150-1000 B WebM
- * z MediaRecordera; pakiety sa identyczne wiec jakosc bez zmian.
- * @param {Uint8Array[]} packets pakiety Opus w kolejnosci
+ * Packs Opus packets into the diet wire format (without the WebM container).
+ * Format: count(u16le) + count * [len(u16le) + packet bytes].
+ * Overhead 2 + 2*n B (n = number of packets) instead of ~150-1000 B of WebM
+ * from MediaRecorder; the packets are identical so quality is unchanged.
+ * @param {Uint8Array[]} packets Opus packets in order
  * @returns {Uint8Array}
  */
 export function packOpusDiet(packets) {
     if (!Array.isArray(packets) || packets.length < 1 || packets.length > 0xffff) {
-        throw new Error("diet: packets musi miec 1..65535 elementow");
+        throw new Error("ASK_DIET_PACKET_COUNT: packets must have 1..65535 elements");
     }
     let total = 2 + packets.length * 2;
     for (const p of packets) {
         if (!(p instanceof Uint8Array) || p.length < 1 || p.length > 0xffff) {
-            throw new Error("diet: pakiet musi miec 1..65535 bajtow");
+            throw new Error("ASK_DIET_PACKET_LEN: a packet must be 1..65535 bytes");
         }
         total += p.length;
     }
@@ -234,9 +234,9 @@ export function packOpusDiet(packets) {
 }
 
 /**
- * Rozpakowuje diet format; walidacja pelna — przy jakiejkolwiek
- * niespojnosc zwraca null (odbiorca pokazuje blad, nic nie odsyla,
- * zero auto-send). Pakiet pusty (len 0) = uszkodzenie.
+ * Unpacks the diet format; full validation - on any
+ * inconsistency returns null (the recipient shows an error, sends nothing back,
+ * zero auto-send). An empty packet (len 0) = corruption.
  * @param {Uint8Array} buf
  * @returns {{packets: Uint8Array[]} | null}
  */
@@ -260,8 +260,8 @@ export function unpackOpusDiet(buf) {
 }
 
 /**
- * Rozpakowuje WebM (nasz muxer albo MediaRecorder) do pakietow Opus.
- * @param {Uint8Array} buf plik WebM
+ * Unpacks WebM (our muxer or MediaRecorder) into Opus packets.
+ * @param {Uint8Array} buf WebM file
  * @returns {{packets: Uint8Array[], timestampsMs: number[], preSkip: number}}
  */
 export function demuxOpusWebM(buf) {
@@ -269,7 +269,7 @@ export function demuxOpusWebM(buf) {
     for (const c of children(buf, 0, buf.length)) {
         if (c.id === ID.Segment) { segStart = c.start; segEnd = c.end; break; }
     }
-    if (segStart < 0) throw new Error("WebM: brak Segment");
+    if (segStart < 0) throw new Error("ASK_WEBM_NO_SEGMENT: missing Segment");
 
     let trackNo = -1, preSkip = PRE_SKIP;
     const packets = [], timestampsMs = [];
@@ -291,7 +291,7 @@ export function demuxOpusWebM(buf) {
             }
         }
     }
-    if (trackNo < 0) throw new Error("WebM: brak toru A_OPUS");
+    if (trackNo < 0) throw new Error("ASK_WEBM_NO_OPUS_TRACK: missing A_OPUS track");
 
     for (const c of children(buf, segStart, segEnd)) {
         if (c.id !== ID.Cluster) continue;
@@ -305,7 +305,7 @@ export function demuxOpusWebM(buf) {
                 if (tn !== trackNo) continue;
                 const ts = (buf[b.start + tw] << 8 | buf[b.start + tw + 1]) << 16 >> 16; // int16
                 const flags = buf[b.start + tw + 2];
-                if ((flags & 0x06) !== 0) throw new Error("WebM: lace'owanie nieobsługiwane");
+                if ((flags & 0x06) !== 0) throw new Error("ASK_WEBM_LACING: lacing unsupported");
                 packets.push(buf.slice(b.start + tw + 3, b.end));
                 timestampsMs.push(clusterTime + ts);
             }

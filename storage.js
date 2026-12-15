@@ -1,7 +1,7 @@
 /**
- * Wspolny adapter storage. Sync jest wymagany przez atomowy persist sesji:
- * wynik asynchroniczny nie potwierdza zapisu i zawsze blokuje operacje.
- * Async sluzy ustawieniom i kontaktom, ktore moga poczekac na wynik.
+ * Shared storage adapter. Sync is required by the atomic session persist:
+ * an asynchronous result does not confirm the write and always blocks operations.
+ * Async serves settings and contacts, which can wait for the result.
  */
 export function createStorageAdapter(backend) {
   function isThenable(value) {
@@ -17,7 +17,7 @@ export function createStorageAdapter(backend) {
       return false;
     }
     if (isThenable(result)) {
-      // Obsluz reject, ale nigdy nie uznaj go za zakonczony zapis.
+      // Handle reject, but never treat it as a completed write.
       Promise.resolve(result).catch(() => undefined);
       return false;
     }

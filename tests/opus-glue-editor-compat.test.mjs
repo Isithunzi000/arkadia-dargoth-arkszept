@@ -27,6 +27,7 @@ const ZIP_SOURCES = [
   "index.ts",
   "ios.js",
   "plugin.json",
+  "profile.js",
   "vos.js",
   "vos_wasm.js",
   "webm.js",

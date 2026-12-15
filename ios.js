@@ -1,23 +1,23 @@
 // ---------------------------------------------------------------------------
-// ArkSzept IoS — czysta logika modulu obrazow (spec ARKSZEPT-v1 pkt. 15).
-// Bez DOM/canvas: budzety linii, presety drabinki (15.4), cooldown I2
-// (persist + clampy). Testy: ios.test.mjs.
+// ArkSzept IoS - pure image module logic (spec ARKSZEPT-v1 sec. 15).
+// No DOM/canvas: line budgets, ladder presets (15.4), I2 cooldown
+// (persist + clamps). Tests: ios.test.mjs.
 // ---------------------------------------------------------------------------
 
 import { CHUNK_SIZE, estimateInnerLines } from "./wire.js";
 
 export const IMAGE_MAX_DIM = 1024; // I3
-export const IMAGE_CAPTION_MAX_BYTES = 100; // pkt. 15.2
-export const IMAGE_MAX_LINES = 6; // I1: twardy cap linii na obraz
-export const IOS_COOLDOWN_MS = 120000; // I2: 120 s miedzy obrazami (globalnie)
-export const IOS_COOLDOWN_LS_KEY = "arkszept.v3.ios.cooldown"; // pkt. 12
+export const IMAGE_CAPTION_MAX_BYTES = 100; // sec. 15.2
+export const IMAGE_MAX_LINES = 6; // I1: hard line cap per image
+export const IOS_COOLDOWN_MS = 120000; // I2: 120 s between images (global)
+export const IOS_COOLDOWN_LS_KEY = "arkszept.v3.ios.cooldown"; // sec. 12
 
-// format na drucie (I5): caps bit2 = 1 -> AVIF, 0 -> WebP
+// wire format (I5): caps bit2 = 1 -> AVIF, 0 -> WebP
 export const IMAGE_FORMAT_WEBP = 0;
 export const IMAGE_FORMAT_AVIF = 3;
 
-// Limity dotycza jednej swiadomie wybranej operacji. RGBA 16 Mpx zajmuje 64 MiB;
-// rung docelowy ma najwyzej 1024x1024 piksele i jest liczony przed alokacja.
+// Limits apply to one deliberately chosen operation. RGBA 16 Mpx takes 64 MiB;
+// the target rung is at most 1024x1024 pixels and is computed before allocation.
 export const IMAGE_INPUT_MAX_BYTES = 32 * 1024 * 1024;
 export const IMAGE_SOURCE_MAX_DIM = 16384;
 export const IMAGE_SOURCE_MAX_PIXELS = 16 * 1024 * 1024;
@@ -25,8 +25,8 @@ export const IMAGE_SOURCE_MAX_RGBA_BYTES = IMAGE_SOURCE_MAX_PIXELS * 4;
 export const IOS_RUNG_TIMEOUT_MS = 30000;
 export const IOS_DECODE_TIMEOUT_MS = 15000;
 
-// Ramka MSG i tag GCM sa liczone dokladnie raz przez estimateInnerLines.
-// inner IMAGE zawiera 8 B stalego naglowka, opcjonalne 4 B TTL, podpis i obraz.
+// The MSG frame and GCM tag are counted exactly once by estimateInnerLines.
+// The inner IMAGE holds an 8 B fixed header, optional 4 B TTL, signature and image.
 const IMAGE_MSG_OVERHEAD = 25;
 const IMAGE_INNER_HEADER = 8;
 const IMAGE_TTL_BYTES = 4;
@@ -49,9 +49,9 @@ export function validateImageInputBytes(byteLength) {
 }
 
 /**
- * Odczyt wymiarow z naglowka bez dekodowania pikseli. Nieznany lub
- * niekompletny naglowek zwraca null i pozostawia decyzje dekoderowi.
- * JPEG z EXIF pomija resize, aby zachowac orientacje wejsciowego obrazu.
+ * Reads dimensions from the header without decoding pixels. An unknown or
+ * incomplete header returns null and leaves the decision to the decoder.
+ * JPEG with EXIF skips resize to preserve the input image orientation.
  */
 export function readImageMetadata(bytes) {
     if (!(bytes instanceof Uint8Array) || bytes.byteLength < 10) return null;
@@ -175,22 +175,22 @@ export function withIosTimeout(value, timeoutMs) {
     });
 }
 
-/** Dlugosc inner IMAGE przed szyfrowaniem. */
+/** inner IMAGE length before encryption. */
 export function imageInnerBytes(imageBytes, captionBytes, timed) {
     return IMAGE_INNER_HEADER + imageBytes + captionBytes + (timed ? IMAGE_TTL_BYTES : 0);
 }
 
-/** Liczba linii dla parametrow podgladu i drabinki, bez budowania tymczasowej ramki. */
+/** Line count for preview and ladder parameters, without building a temporary frame. */
 export function imageWireLines(imageBytes, captionBytes, timed) {
     return imageLines(imageInnerBytes(imageBytes, captionBytes, timed));
 }
 
-/** Liczba linii dla pelnego, juz zserializowanego inner IMAGE. */
+/** Line count for a full, already serialized inner IMAGE. */
 export function imageLines(innerBytesLen) {
     return estimateInnerLines(innerBytesLen);
 }
 
-/** I1: obraz miesci sie w capie 6 linii. */
+/** I1: the image fits the 6-line cap. */
 export function imageFits(innerBytesLen) {
     return imageLines(innerBytesLen) <= IMAGE_MAX_LINES;
 }
@@ -209,8 +209,8 @@ export function assertImageWireFit(encoded, captionBytes, timed, lineCap = IMAGE
 }
 
 /**
- * Jedna drabinka dla pierwszego podgladu i przeliczenia skali szarosci.
- * Kazdy rung ma timeout; pierwszy wynik mieszczacy sie w nosniku konczy prace.
+ * One ladder for the first preview and grayscale scale recomputation.
+ * Every rung has a timeout; the first result fitting the carrier ends the work.
  */
 export async function runIosLadder({
     presets, encodeRung, captionBytes, timed,
@@ -230,35 +230,35 @@ export async function runIosLadder({
     return null;
 }
 
-/** Maksymalna dlugosc inner IMAGE dla N linii, z dokladna granica base32. */
+/** Maximum inner IMAGE length for N lines, with the exact base32 boundary. */
 export function imageBudgetBytes(lines) {
     if (!Number.isSafeInteger(lines) || lines < 1) {
-        throw new Error("imageBudgetBytes: nieprawidlowa liczba linii");
+        throw new Error("ASK_IMAGE_BUDGET_LINES: invalid line count");
     }
     return Math.floor(lines * CHUNK_SIZE * 5 / 8) - IMAGE_MSG_OVERHEAD;
 }
 
 /**
- * Drabinka auto-doboru (15.4): pary [maxDim, quality] od najlepszej;
- * iteracja po kolei, pierwszy wariant mieszczacy sie w budzecie wygrywa.
+ * Auto-selection ladder (15.4): [maxDim, quality] pairs from best;
+ * iterated in order, the first variant fitting the budget wins.
  *
- * Tabele koloru (color) przemierzone 2026-09-29 prawdziwym enkoderem
- * ravif-WASM z repozytorium (subsample 1 = yuv420p — wczesniejszy pomiar
- * z 2026-09-19 byl subsample 0 = GRAYSCALE i dlatego obraz kolorowy
- * schodzil w szarosci; A1 wyrzucilo szarosc, A2 przemierzylo drabine).
- * Fixture: foto 1080x2408 (gradient + bloby + szum), screenshot 1080x2408
- * (plaskie bloki + paski 1px), noise 1080x2408 (gorny limit entropii).
- * Rozmiary rung (noise, najgorszy przypadek) sa scisle malejace, ostatni
- * rung miesci sie w 6 liniach nawet dla szumu (11275 <= 13944 B).
+ * The color tables were measured on 2026-09-29 with a real
+ * ravif-WASM encoder from the repository (subsample 1 = yuv420p - the earlier
+ * measurement from 2026-09-19 used subsample 0 = GRAYSCALE, which is why a color
+ * image came out grayscale; A1 dropped grayscale, A2 re-measured the ladder).
+ * Fixture: photo 1080x2408 (gradient + blobs + noise), screenshot 1080x2408
+ * (flat blocks + 1px bars), noise 1080x2408 (entropy upper bound).
+ * The rung sizes (noise, worst case) are strictly decreasing, the last
+ * rung fits in 6 lines even for noise (11275 <= 13944 B).
  *
- * Tabele gray przemierzone 2026-12-14 tym samym harness (te same fixture
- * i sciezki enkodowania co runtime: downscale drawImage, AVIF subsample 0,
- * WebP grayscale + toBlob). Regula doboru rungu i: gray musi zmiescic sie
- * w rozmiarze color rungu i na KAZDYM fixture — drabinka gray nigdy nie
- * odmawia tam, gdzie kolor miescil. AVIF: luma szumu niesie entropie
- * koloru, wiec budzet nie zostawia luzu i gray = parzystosc rung color.
- * WebP: chroma po grayscale(1) jest stala, dwa ostatnie rungi gray
- * dostaja +10 jakosci w budzecie color (400/q40 -> q50, 320/q40 -> q50).
+ * The gray tables were measured on 2026-12-14 with the same harness (the same fixtures
+ * and encoding paths as runtime: downscale drawImage, AVIF subsample 0,
+ * WebP grayscale + toBlob). The rung selection rule i: gray must fit
+ * in the color rung i size on EVERY fixture - the gray ladder never refuses
+ * where color fit. AVIF: noise luma carries the color entropy,
+ * so the budget leaves no slack and gray = color rung parity.
+ * WebP: chroma after grayscale(1) is constant, the two last gray rungs
+ * get +10 quality within the color budget (400/q40 -> q50, 320/q40 -> q50).
  */
 export const IOS_PRESETS = {
     avif: {
@@ -272,27 +272,27 @@ export const IOS_PRESETS = {
         ],
     },
     webp: {
-        // kolor: pomiar natywny canvas.toBlob 2026-09-19 (screenshot
-        // 1080x2408) — toBlob zawsze enkodowal kolor, wiec tabela
-        // pozostaje w mocy; gray przemierzone 2026-12-14 (patrz wyzej)
+        // color: native canvas.toBlob measurement 2026-09-19 (screenshot
+        // 1080x2408) - toBlob always encoded color, so the table
+        // remains valid; gray measured 2026-12-14 (see above)
         color: [[640, 30], [640, 20], [480, 40], [480, 30], [400, 40], [320, 40]],
         gray: [[640, 30], [640, 20], [480, 40], [480, 30], [400, 50], [320, 50]],
     },
 };
 
 /**
- * Cooldown I2 z persistu (decyzja 28). Clampy przy odczycie:
- * - brak wpisu / nieparsowalny -> 0 (fail-open: wieczna blokada gorsza),
- * - timestamp z przyszlosci (zegar klienta niegodny) -> pelne 120 s,
- * - normalnie: 120 s - uplyw (>= 0).
+ * I2 cooldown from persist (decision 28). Clamps on read:
+ * - missing entry / unparsable -> 0 (fail-open: an eternal block is worse),
+ * - timestamp from the future (untrustworthy client clock) -> full 120 s,
+ * - normally: 120 s - elapsed (>= 0).
  * @param {number} now ms epoch
- * @param {string|null} stored surowy wpis z localStorage
- * @returns {number} pozostale ms
+ * @param {string|null} stored raw entry from localStorage
+ * @returns {number} remaining ms
  */
 export function cooldownRemaining(now, stored) {
     if (stored === null || stored === undefined) return 0;
     const ts = Number(stored);
     if (!Number.isFinite(ts)) return 0; // fail-open
-    if (ts > now) return IOS_COOLDOWN_MS; // zegar cofniety
+    if (ts > now) return IOS_COOLDOWN_MS; // clock turned back
     return Math.max(0, IOS_COOLDOWN_MS - (now - ts));
 }
