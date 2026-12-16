@@ -59,6 +59,8 @@ i musi być sparowany. Działa dla tekstu i głosu.
   przez przeglądarkę
 - odsłuch przed wysłaniem
 - kodeki Opus i Codec2 dobierane automatycznie do długości i liczby odbiorców
+- telepatia: głos tylko 1:1 — do ok. 5,4 s w jakości komunikatorowej,
+  sufit nagrania 26,5 s (telepatia ma mniej linii na łączu niż szept)
 
 ## Użycie w skrócie
 
