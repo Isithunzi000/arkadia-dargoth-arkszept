@@ -28,6 +28,7 @@ function compile(vos, hooks = {}) {
     VOICE_HARD_STOP_SOLO_MS: 30000,
     VOICE_SHORT_OR_INCOMPLETE: "Nagranie jest za krótkie lub niekompletne — spróbuj ponownie",
     vosLadderPlan: (budgetBytes, mode) => ({ capMs: mode === "multi" ? 10000 : 30000 }),
+    voiceOpusFloorCapMs: (budgetBytes) => budgetBytes,
     voiceBudgetBytes: () => 13980,
     vosBudgetLines: () => 6,
     bestOpusRung: (budgetBytes, durationMs) => (durationMs <= 8720 ? 12000 : null),
@@ -188,13 +189,13 @@ test("plik z PCM krotszym niz 20 ms jest odrzucany przed kodowaniem", async () =
   assert.match(h.state().statuses.at(-1).text, /za krótkie|niekompletne/);
 });
 
-test("pusty wynik Opus dla pliku nie tworzy podgladu ani kandydata do wysylki", async () => {
+test("pusty wynik Opus dla pliku: podglad zyje z diet null (terminal C2 probuje wysylka)", async () => {
   const h = compile({
     decodeAudioFile: async () => ({ pcm: new Int16Array(320).fill(1000), sampleRate: 8000 }),
     encodeOpusWebm: async () => new Uint8Array(0),
   }, { targets: [{ name: "Odbiorca", machine: { peerCaps: 0x21 } }], dietFromWebm: () => null });
   await h.vosProcessAudioFile(new Uint8Array([1]), "pusty.webm");
-  assert.equal(h.state().vosPreview, null);
+  assert.ok(h.state().vosPreview, "podglad istnieje mimo pustego Opusa");
+  assert.equal(h.state().vosPreview.diet, null);
   assert.equal(h.state().vosProcessingFile, false);
-  assert.match(h.state().statuses.at(-1).text, /za krótkie|niekompletne/);
 });

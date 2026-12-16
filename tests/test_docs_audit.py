@@ -172,10 +172,10 @@ class TestB6DocErrata(unittest.TestCase):
 
 class TestVersion262(unittest.TestCase):
     def test_plugin_json_version(self):
-        self.assertIn('"version": "4.4.0"', read("plugin.json"))
+        self.assertIn('"version": "4.5.0"', read("plugin.json"))
 
     def test_index_ts_version(self):
-        self.assertIn('PLUGIN_VERSION = "4.4.0"', read("index.ts"))
+        self.assertIn('PLUGIN_VERSION = "4.5.0"', read("index.ts"))
 
 
 class TestCodec700CDocumentation(unittest.TestCase):

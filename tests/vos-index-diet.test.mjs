@@ -1,18 +1,20 @@
-// Drabinka 1.1.0 (jedna drabinka dla wszystkich nosnikow): UI/index.ts
+// Drabinka 1.2.0 (jedna drabinka dla wszystkich nosnikow): UI/index.ts
 // spin rung VoS. Pinowane kontrakty:
 //   * vosLadderPlan(budzet, tryb): cap = min(stop trybu, cap najgorszego
 //     rungu budzetu) — solo 13 980 B -> 30 000 ms; multi 6 975 B ->
-//     10 000 ms; solo-tele 4 640 B -> 26 480 ms; multi 2 305 B -> 10 000 ms
+//     10 000 ms; solo-tele 4 640 B -> 15 460 ms; multi 2 305 B -> 7 680 ms
 //   * vosBudgetLines: noga tele solo capowana do TELEPATHY_MAX_LINES,
 //     reszta tier z liczby odbiorcow
 //   * startVosRecording: stop-timer na capMs z planu, stan trzyma
 //     opusRungBps = null (rung dopiero po trimie), status "max X s"
-//     liczony z capMs (telepatia: "max 26,5 s")
+//     liczony z capMs (telepatia: "max 15,5 s")
 //   * finishVosRecording: rung best-fit PO trimie (analitycznie), enkoder
-//     tylko gdy odbiorca ma caps 0x20 i istnieje rung; awaria = diet null
-//     i spadek na Codec2
-//   * vosProcessAudioFile: cap z planu, enkod Opus gdy rung istnieje
-//     (N=4 dostaje Opus dla nagran < 2,7 s — dawniej nigdy)
+//     tylko gdy odbiorca ma caps 0x20 i istnieje rung; awaria rungu Opus
+//     = zejscie o schodek w rungach Opus, potem drabinka C2 na wysylce
+//   * vosProcessAudioFile: cap = voiceOpusFloorCapMs (ostatni rung Opus
+//     6k: solo 16 440 ms, duo 8 200 ms, tele/trio 5 440 ms), plik wylacznie
+//     Opus (awaria wszystkich rungow Opus = diet null, terminal C2 3200
+//     probuje wysylka lancuchem)
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -20,9 +22,11 @@ import {
     VOICE_OPUS_RUNGS,
     cutVoiceCap,
     opusDietBytes,
+    rungChain,
     trimSilence,
     voiceCapMs,
     voiceMinimumSamples,
+    voiceOpusFloorCapMs,
     voiceTierLines,
 } from "../vos.js";
 import { voiceBudgetBytes } from "../wire.js";
@@ -66,6 +70,8 @@ const REAL_PLAN = {
     cutVoiceCap,
     opusDietBytes,
     VOICE_OPUS_RUNGS,
+    rungChain,
+    voiceOpusFloorCapMs,
     voiceBudgetBytes,
     voiceMinimumSamples,
     voiceTierLines,
@@ -75,6 +81,7 @@ const REAL_PLAN = {
 const DEPS_LIST = `
       voiceCapMs, cutVoiceCap, opusDietBytes, VOICE_OPUS_RUNGS, voiceBudgetBytes,
       voiceMinimumSamples, voiceTierLines, VOICE_SHORT_OR_INCOMPLETE,
+      rungChain, voiceOpusFloorCapMs,
       bearerOf, TELEPATHY_MAX_LINES,
       vos, statuses, apiRef, ui, activeContact, setStatus, window, mcVoiceTargets,
       VOICE_HARD_STOP_MS, VOICE_HARD_STOP_SOLO_MS, loadVoicePtt,
@@ -205,14 +212,14 @@ test("vosLadderPlan: cap = min(stop trybu, cap najgorszego rungu budzetu)", () =
   `);
     const { vosLadderPlan, vosBudgetLines, bestOpusRung } = factory(deps);
     const tierBudget = (n) => voiceBudgetBytes(voiceTierLines(n));
-    // solo szept (6 linii): najgorszy rung 79 880 > stop 30 000
+    // solo szept (6 linii): najgorszy rung 46 600 > stop 30 000
     assert.deepEqual(vosLadderPlan(tierBudget(1), "solo"), { capMs: 30000 });
-    // multicast (2->3, 3->2, 4+->1 linie): stop 10 000 wiaze zawsze
+    // multicast: stop 10 000 wiaze dla 2 i 3 odbiorcow; N>=4 capuje 7 680
     assert.deepEqual(vosLadderPlan(tierBudget(2), "multi"), { capMs: 10000 });
     assert.deepEqual(vosLadderPlan(tierBudget(3), "multi"), { capMs: 10000 });
-    assert.deepEqual(vosLadderPlan(tierBudget(6), "multi"), { capMs: 10000 });
-    // telepatia solo (2 linie = 4640 B): najgorszy rung 26 480 < 30 000
-    assert.deepEqual(vosLadderPlan(tierBudget(3), "solo"), { capMs: 26480 });
+    assert.deepEqual(vosLadderPlan(tierBudget(6), "multi"), { capMs: 7680 });
+    // telepatia solo (2 linie = 4640 B): najgorszy rung 15 460 < 30 000
+    assert.deepEqual(vosLadderPlan(tierBudget(3), "solo"), { capMs: 15460 });
     // budzet linii: noga tele solo capowana do 2 linii
     assert.equal(vosBudgetLines(1, [{ bearer: "telepatia" }]), 2);
     assert.equal(vosBudgetLines(1, [{ bearer: "szept" }]), 6);
@@ -249,18 +256,18 @@ test("start duo: cap 10 000 (stop multi), status 'max 10 s — wielu odbiorców'
     assert.ok(h.state().statuses.some((s) => s.text.includes("max 10 s — wielu odbiorców")));
 });
 
-test("start solo-tele: cap 26 480 z planu, status 'max 26,5 s'", async () => {
+test("start solo-tele: cap 15 460 z planu, status 'max 15,5 s'", async () => {
     const h = compileStart([teleContact()], { start: async () => undefined });
     await h.startVosRecording();
-    assert.equal(h.state().vosRecording.capMs, 26480);
-    assert.ok(h.state().statuses.some((s) => s.text.includes("max 26,5 s")), JSON.stringify(h.state().statuses));
+    assert.equal(h.state().vosRecording.capMs, 15460);
+    assert.ok(h.state().statuses.some((s) => s.text.includes("max 15,5 s")), JSON.stringify(h.state().statuses));
 });
 
-test("start N=4: cap 10 000, status z suffixem wielu odbiorcow", async () => {
+test("start N=4: cap 7 680 (worst rung 2305 B), status z suffixem wielu odbiorcow", async () => {
     const h = compileStart([contact(), contact(), contact(), contact()], { start: async () => undefined });
     await h.startVosRecording();
-    assert.equal(h.state().vosRecording.capMs, 10000);
-    assert.ok(h.state().statuses.some((s) => s.text.includes("max 10 s — wielu odbiorców")));
+    assert.equal(h.state().vosRecording.capMs, 7680);
+    assert.ok(h.state().statuses.some((s) => s.text.includes("max 7,7 s — wielu odbiorców")));
 });
 
 // ---------- finishVosRecording ----------
@@ -363,16 +370,35 @@ test("finish: awaria enkodera = diet null, podglad ok, bez bledu niekompletnosci
     assert.equal(err.length, 0);
 });
 
+test("finish: awaria rungu 8k schodzi na 6k (lancuch bezpieczenstwa 1.2.0)", async () => {
+    const calls = [];
+    const vos = {
+        start: async () => undefined,
+        stop: async () => ({ pcm: new Int16Array(8000 * 9).fill(1000), sampleRate: 8000, webm: null }),
+        encodeOpusWebm: async (pcm, fromRate, bitrateBps) => {
+            calls.push(bitrateBps);
+            if (bitrateBps === 8000) throw new Error("awaria rungu 8k");
+            return new Uint8Array([5, 5]);
+        },
+    };
+    const h = compileStart([contact()], vos);
+    await h.startVosRecording();
+    await h.finishVosRecording();
+    // 9 s @13 980 B: best-fit 8k pada -> zejscie na 6k, diet z 6k
+    assert.deepEqual(calls, [8000, 6000]);
+    assert.deepEqual(Array.from(h.state().vosPreview.diet), [7, 7, 7]);
+});
+
 
 // ---------- vosProcessAudioFile ----------
 
 function fileHarness(targets, state) {
     return compileFile(targets, {
         decodeAudioFile: async () => state.decoded,
-        encodeOpusWebm: async (pcm, fromRate, bitrateBps) => {
+        encodeOpusWebm: state.encodeOpusWebm || (async (pcm, fromRate, bitrateBps) => {
             state.encCalls.push({ len: pcm.length, fromRate, bitrateBps });
             return new Uint8Array([5, 5]);
-        },
+        }),
     });
 }
 
@@ -393,29 +419,33 @@ test("plik solo 9 s @44.1k: cap 30 000 (bez ciecia), rung 8k, pełne pasmo", asy
     assert.deepEqual(Array.from(preview.diet), [7, 7, 7]);
 });
 
-test("plik solo 35 s @44.1k: cap 30 000 — przyciety, za dlugie na Opus — diet null", async () => {
+test("plik solo 35 s @44.1k: cap pliku 16 440 (rung 6k) — przyciety, Opus 6k", async () => {
     const rate = 44100;
     const vos = { encCalls: [], decoded: { pcm: new Int16Array(rate * 35).fill(2000), sampleRate: rate } };
     const h = fileHarness([contact()], vos);
     await h.vosProcessAudioFile(new Uint8Array([0]), "dlugi.mp3");
-    assert.equal(vos.encCalls.length, 0, "30 s nie ma rungu Opus w 13 980 B");
+    // 16 440 ms = dokladnie cap rungu 6k: 410 x 17 + 2 = 6972 B <= 13 980
+    assert.equal(vos.encCalls.length, 1, "16,44 s ma rung 6k w 13 980 B");
+    assert.equal(vos.encCalls[0].bitrateBps, 6000);
     const preview = h.state().vosPreview;
-    assert.equal(preview.durationMs, 30000);
+    assert.equal(preview.durationMs, 16440);
     assert.equal(preview.cut, true);
-    assert.equal(preview.cutToMs, 30000);
-    assert.equal(preview.diet, null);
+    assert.equal(preview.cutToMs, 16440);
+    assert.deepEqual(Array.from(preview.diet), [7, 7, 7]);
 });
 
-test("plik solo-tele 30 s: cap 26 480 — przyciety do 26,48 s, bez Opus", async () => {
+test("plik solo-tele 30 s: cap pliku 5 440 — przyciety, Opus 6k (5440 = cap 6k)", async () => {
     const rate = 44100;
     const vos = { encCalls: [], decoded: { pcm: new Int16Array(rate * 30).fill(2000), sampleRate: rate } };
     const h = fileHarness([teleContact()], vos);
     await h.vosProcessAudioFile(new Uint8Array([0]), "tele.mp3");
-    assert.equal(vos.encCalls.length, 0);
+    // 5 440 ms @ 4640 B: 6k = 272 x 17 + 2 = 4626 B <= 4640 — rung na styk
+    assert.equal(vos.encCalls.length, 1);
+    assert.equal(vos.encCalls[0].bitrateBps, 6000);
     const preview = h.state().vosPreview;
-    assert.equal(preview.durationMs, 26480);
+    assert.equal(preview.durationMs, 5440);
     assert.equal(preview.cut, true);
-    assert.equal(preview.cutToMs, 26480);
+    assert.equal(preview.cutToMs, 5440);
 });
 
 test("plik N=4 2 s: krotka wiadomosc DOSTAJE Opus 8k (dawniej nigdy)", async () => {
@@ -431,29 +461,45 @@ test("plik N=4 2 s: krotka wiadomosc DOSTAJE Opus 8k (dawniej nigdy)", async () 
     assert.deepEqual(Array.from(preview.diet), [7, 7, 7]);
 });
 
-test("plik N=4 12 s: cap 10 000 (multi), przyciety, bez Opus (brak rungu)", async () => {
+test("plik N=4 12 s: cap pliku 2 700 (rung 6k @ 2305 B) — przyciety, Opus 6k", async () => {
     const rate = 44100;
     const vos = { encCalls: [], decoded: { pcm: new Int16Array(rate * 12).fill(2000), sampleRate: rate } };
     const h = fileHarness([contact(), contact(), contact(), contact()], vos);
     await h.vosProcessAudioFile(new Uint8Array([0]), "grupa.mp3");
-    assert.equal(vos.encCalls.length, 0, "10 s nie ma rungu Opus w 2305 B");
+    // 2 700 ms @ 2305 B: 6k = 135 x 17 + 2 = 2297 B <= 2305 — na styk
+    assert.equal(vos.encCalls.length, 1);
+    assert.equal(vos.encCalls[0].bitrateBps, 6000);
     const preview = h.state().vosPreview;
-    assert.equal(preview.durationMs, 10000);
+    assert.equal(preview.durationMs, 2700);
     assert.equal(preview.cut, true);
-    assert.equal(preview.cutToMs, 10000);
-    assert.equal(preview.diet, null);
+    assert.equal(preview.cutToMs, 2700);
 });
 
-test("plik duo 12 s: cap 10 000 (multi) — przyciety; 10 s ma rung 6k (8200 B)", async () => {
+test("plik duo 12 s: cap pliku 8 200 (rung 6k @ 6975 B) — przyciety, Opus 6k", async () => {
     const rate = 44100;
     const vos = { encCalls: [], decoded: { pcm: new Int16Array(rate * 12).fill(2000), sampleRate: rate } };
     const h = fileHarness([contact(), contact()], vos);
     await h.vosProcessAudioFile(new Uint8Array([0]), "duo.mp3");
-    // po cieciu 10 s @6975 B: 6k = 500 x 17 + 2 = 8502 B za duzo -> brak rungu
-    assert.equal(vos.encCalls.length, 0);
+    // 8 200 ms @ 6975 B: 6k = 410 x 17 + 2 = 6972 B <= 6975 — na styk
+    assert.equal(vos.encCalls.length, 1);
+    assert.equal(vos.encCalls[0].bitrateBps, 6000);
     const preview = h.state().vosPreview;
-    assert.equal(preview.durationMs, 10000);
-    assert.equal(preview.cutToMs, 10000);
+    assert.equal(preview.durationMs, 8200);
+    assert.equal(preview.cut, true);
+    assert.equal(preview.cutToMs, 8200);
+});
+
+test("plik: awaria wszystkich rungow Opus = diet null, podglad zyje (terminal C2 na wysylce)", async () => {
+    const rate = 44100;
+    const vos = {
+        encCalls: [], decoded: { pcm: new Int16Array(rate * 5).fill(2000), sampleRate: rate },
+        encodeOpusWebm: async () => { throw new Error("awaria enkodera"); },
+    };
+    const h = fileHarness([contact()], vos);
+    await h.vosProcessAudioFile(new Uint8Array([0]), "awaria.mp3");
+    const preview = h.state().vosPreview;
+    assert.ok(preview, "podglad istnieje mimo awarii Opusa");
+    assert.equal(preview.diet, null, "terminal C2 3200 probuje wysylka");
 });
 
 test("plik odbiorca bez 0x20: enkoder nie wywolywany mimo dostepnego rungu", async () => {

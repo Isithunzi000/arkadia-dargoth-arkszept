@@ -269,7 +269,7 @@ test("solo-tele krotka: rung 6k — telepatia DOSTAJE Opus (koniec forced-C2)", 
     assert.equal(firstDietByte(h.state().vosPreview.diet), 0xa5);
 });
 
-test("solo-tele 20 s: za dlugie na kazdy rung — bez enkodera, diet null (Codec2 do 26,48 s)", async () => {
+test("solo-tele 20 s: za dlugie na kazdy rung — bez enkodera, przyciety do capu 15 460 ms", async () => {
     const vos = makeEncoderVos({ durationMs: 20000 });
     const h = compileMic([teleContact()], vos);
     await h.startVosRecording();
@@ -279,7 +279,7 @@ test("solo-tele 20 s: za dlugie na kazdy rung — bez enkodera, diet null (Codec
     const preview = h.state().vosPreview;
     assert.ok(preview);
     assert.equal(preview.diet, null);
-    assert.equal(preview.durationMs, 20000, "cap 26 480 nie przecina 20 s");
+    assert.equal(preview.durationMs, 15460, "cap telepatii 15 460 przecina 20 s");
 });
 
 // ---------- straznicy zrodla ----------

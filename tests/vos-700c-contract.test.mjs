@@ -52,23 +52,27 @@ describe("Codec2 700C: drut i odbior", () => {
 });
 
 describe("Codec2 700C: ograniczenia wylacznie nadawcze", () => {
-    test("walidator wyniku kodowania odrzuca ulamkowe ramki i nie obsluguje wysylki 700C", () => {
-        for (const [id, bytesPerFrame] of [[0, 8], [1, 6], [2, 7]]) {
+    test("walidator wyniku kodowania: ramki 0/1 nadawcze; 2 i 3 wylacznie odbiorcze", () => {
+        for (const [id, bytesPerFrame] of [[0, 8], [1, 6]]) {
             assert.equal(voiceBitstreamComplete(id, new Uint8Array(bytesPerFrame * 2)), true);
             assert.equal(voiceBitstreamComplete(id, new Uint8Array(bytesPerFrame * 2 - 1)), false);
             assert.equal(voiceBitstreamComplete(id, new Uint8Array(0)), false);
         }
+        // 1300 (2) i 700C (3): dekodowane z legacy, nigdy nie nadawane (1.2.0)
+        assert.equal(voiceBitstreamComplete(2, new Uint8Array(14)), true);
         assert.equal(voiceBitstreamComplete(3, new Uint8Array(8)), false);
         assert.equal(voiceBitstreamComplete(5, new Uint8Array(8)), false);
     });
 
-    test("drabinka nie uzywa 700C jako ratunku, nawet gdy tylko on by sie zmiescil", () => {
-        // 20 s: 1300 = 3500 B > budzet 2305 B, natomiast 700C = 2000 B.
-        assert.equal(codec2Bytes(2, 20000), 3500);
-        assert.equal(codec2Bytes(3, 20000), 2000);
+    test("drabinka nie uzywa 700C ani 1300 jako ratunku, nawet gdyby sie zmiescily", () => {
+        // 10 s: 2400 = 3000 B > budzet 2305 B; 1300 = 1750 B i 700C = 1000 B
+        // zmiescilyby sie — drabinka 1.2.0 i tak odmawia (null)
+        assert.equal(codec2Bytes(1, 10000), 3000);
+        assert.equal(codec2Bytes(2, 10000), 1750);
+        assert.equal(codec2Bytes(3, 10000), 1000);
         for (const peerCaps of [0x01, 0x09, 0x21]) {
-            assert.equal(pickCodec({ durationMs: 20000, captionLen: 0, peerCaps }), null);
-            assert.equal(pickCodec({ durationMs: 10000, captionLen: 0, peerCaps }), 2);
+            assert.equal(pickCodec({ durationMs: 10000, captionLen: 0, peerCaps }), null);
+            assert.equal(pickCodec({ durationMs: 7680, captionLen: 0, peerCaps }), 1);
         }
     });
 });

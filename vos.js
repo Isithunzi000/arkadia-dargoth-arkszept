@@ -19,14 +19,22 @@ export function voiceTierLines(n) {
     return n >= 4 ? 1 : VOICE_TIER_LINES[n];
 }
 
-// Unified best-fit codec ladder (spec 16.5, library 1.1.0): one ladder
+// Unified best-fit codec ladder (spec 16.5, library 1.2.0): one ladder
 // for every carrier. Opus CBR rungs (peer caps bit5 required), best
-// first, then Codec2 3200 -> 2400 -> 1300. Best fit is computed
+// first, then Codec2 3200 -> 2400. Since 1.2.0 the ladder stops at 2400:
+// 1300 is receive-only (accepted and decoded from legacy senders, never
+// selected) - the same clause as 700C (id 3). Best fit is computed
 // analytically from the actual duration after silence trim
 // (opusDietBytes / codec2Bytes) - no trial encoding. A 20 ms Opus frame
 // = bitrate/400 B (CBR, bitrate divisible by 400 -> whole frame bytes);
 // the Opus container = 2 B header + 2 B/packet (tests/vos-diet.test.mjs).
 export const VOICE_OPUS_RUNGS = [12000, 8000, 6000];
+
+// Sender-side Codec2 rungs of the ladder (16.5, library 1.2.0): 3200 and
+// 2400 only. 1300 (id 2) and 700C (id 3) keep full receive/decode support
+// in C2_FRAME, voiceMinimumSamples and the wire codecs, but no sender
+// rung selects them.
+export const VOICE_C2_RUNGS = [0, 1];
 
 /** Opus container size for CBR: ceil(d/20) frames x (bytes+2) + 2. */
 export function opusDietBytes(bitrateBps, durationMs) {
@@ -60,7 +68,7 @@ function c2RungCapMs(codecId, budget) {
 export function voiceLadderCaps(budgetBytes, captionLen = 0) {
     const budget = budgetBytes - captionLen;
     const opus = VOICE_OPUS_RUNGS.map((bps) => ({ bps, capMs: opusRungCapMs(bps, budget) }));
-    const c2 = [0, 1, 2].map((codecId) => ({ codecId, capMs: c2RungCapMs(codecId, budget) }));
+    const c2 = VOICE_C2_RUNGS.map((codecId) => ({ codecId, capMs: c2RungCapMs(codecId, budget) }));
     return { opus, c2, worstCapMs: c2[c2.length - 1].capMs };
 }
 
@@ -166,17 +174,17 @@ export function codec2Bytes(codecId, durationMs) {
 }
 
 /**
- * Auto-selection ladder (16.5, best-fit v1.1.0): the best rung that
+ * Auto-selection ladder (16.5, best-fit 1.2.0): the best rung that
  * fits the actual duration. audio_budget = budgetBytes - caption_len;
  * budgetBytes per tier L (voiceBudgetBytes(L), sec. 16.1) - default
  * VOICE_MAX_BODY = tier of 1 line (call compatibility with v1.7).
  * Opus rungs 12k/8k/6k (codec 6) when the peer has bit5 (0x20), best
- * bitrate first; then Codec2 3200 -> 2400 -> 1300. Over 30 s -> null
+ * bitrate first; then Codec2 3200 -> 2400. Over 30 s -> null
  * (V2 v1.8); multicast enforces the 10 s cap above (VOICE_HARD_STOP_MS,
- * guard V5). 700C (id 3) stays outside the sender ladder, while the
- * receiver accepts and decodes it. Even with the 10 s multicast cap,
- * 1300 always suffices (10 s ~ 1760 B <= 2305 B); when 0/1/2 does not
- * fit the budget, the result is null instead of the 700C variant.
+ * guard V5). 1300 (id 2) and 700C (id 3) stay outside the sender ladder,
+ * while the receiver accepts and decodes them. Consequence: the smallest
+ * budget (1 line, 2305 B) caps a multicast-4+ recording at 7 680 ms -
+ * the 2400 rung does not stretch to the 10 s stop there.
  * W7 (3.8.0): legacy Opus/WebM (codec 4, caps bit3) removed - zero
  * backward compatibility (owner decision 2026-09-27, no users);
  * a peer with the old caps 0x08 simply gets Codec2.
@@ -192,10 +200,57 @@ export function pickCodec({ budgetBytes = VOICE_MAX_BODY, durationMs, captionLen
             if (opusDietBytes(bps, durationMs) <= budget) return 6;
         }
     }
-    for (const id of [0, 1, 2]) {
+    for (const id of VOICE_C2_RUNGS) {
         if (codec2Bytes(id, durationMs) <= budget) return id;
     }
     return null;
+}
+
+/**
+ * Fallback chain for the send-time encoder walk (16.5, library 1.2.0):
+ * the ladder rungs from the best fit down to the floor rung, inclusive.
+ * The host encodes rung by rung and stops at the first success; the
+ * budget is monotonic (lower rung = smaller output), so every rung
+ * below the best fit still fits the budget.
+ * @param {number} budgetBytes voice budget of the tier (voiceBudgetBytes)
+ * @param {number} durationMs actual duration after trim/cap
+ * @param {number} peerCaps peer capability bits (bit5 = Opus rungs)
+ * @param {number} floorCodecId last rung of the chain: 1 = microphone
+ *   (ladder floor 2400), 0 = file (ladder floor 3200)
+ * @param {number} [captionLen] caption bytes (default 0)
+ * @returns {{codecId: number, bps?: number}[]} rungs best-first; empty
+ *   when nothing fits (the caller refuses the send)
+ */
+export function rungChain(budgetBytes, durationMs, peerCaps, floorCodecId, captionLen = 0) {
+    const budget = budgetBytes - captionLen;
+    const rungs = [];
+    if ((peerCaps & 0x20) !== 0) {
+        for (const bps of VOICE_OPUS_RUNGS) rungs.push({ codecId: 6, bps });
+    }
+    for (const id of VOICE_C2_RUNGS) rungs.push({ codecId: id });
+    // index of the best-fit rung: first rung the duration fits at
+    let best = -1;
+    for (let i = 0; i < rungs.length; i++) {
+        const r = rungs[i];
+        const size = r.codecId === 6 ? opusDietBytes(r.bps, durationMs) : codec2Bytes(r.codecId, durationMs);
+        if (size <= budget) { best = i; break; }
+    }
+    if (best === -1 || durationMs > VOICE_HARD_STOP_SOLO_MS) return [];
+    const floor = rungs.findIndex((r) => r.codecId === floorCodecId);
+    return rungs.slice(best, floor + 1);
+}
+
+/**
+ * File cap (16.6 item 1b, library 1.2.0): the longest audio file the
+ * sender accepts = the cap of the last Opus rung (6k) for the budget.
+ * Longer files are cut to this cap; Codec2 is never the planned result
+ * of a file send. Caption bytes shrink the budget first.
+ * @param {number} budgetBytes voice budget of the tier (voiceBudgetBytes)
+ * @param {number} [captionLen] caption bytes (default 0)
+ * @returns {number} cap in ms
+ */
+export function voiceOpusFloorCapMs(budgetBytes, captionLen = 0) {
+    return opusRungCapMs(VOICE_OPUS_RUNGS[VOICE_OPUS_RUNGS.length - 1], budgetBytes - captionLen);
 }
 
 // ---------------------------------------------------------------------------

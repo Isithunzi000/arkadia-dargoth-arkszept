@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import test from "node:test";
 import { packOpusDiet, unpackOpusDiet } from "../webm.js";
+import { rungChain } from "../vos.js";
 
 const source = readFileSync(process.env.ARKSZEPT_INDEX || new URL("../index.ts", import.meta.url), "utf8");
 
@@ -67,7 +68,12 @@ function compile(initial, hooks = {}) {
     TELEPATHY_MAX_LINES: 2,
     setStatus: (text, kind) => statuses.push({ text, kind }),
     paintYield: hooks.paintYield || (() => Promise.resolve()),
-    vos: { encodeCodec2: hooks.encode || (async (pcm, codecId) => { encodeCalls.push({ pcm, codecId }); return new Uint8Array([7]); }) },
+    vos: {
+      encodeCodec2: hooks.encode || (async (pcm, codecId) => { encodeCalls.push({ pcm, codecId }); return new Uint8Array([7]); }),
+      encodeOpusWebm: hooks.encodeOpusWebm || (async () => { throw new Error("brak enkodera Opus w tescie"); }),
+    },
+    dietFromWebm: (webm) => (webm ? packOpusDiet([new Uint8Array([3, 4])]) : null),
+    rungChain,
     voiceTierLines: () => 6,
     voiceBudgetBytes: () => 10000,
     buildVoiceInner: (codecId, durationMs, capBytes, bits) => { inners.push({ codecId, durationMs, capBytes, bits }); return bits; },
@@ -227,7 +233,7 @@ test("ucieta ramka Codec2 jest odrzucana przed szyfrowaniem", async () => {
   assert.match(x.statuses.at(-1).text, /za krótkie|niekompletne/);
 });
 
-test("tryb 1300 odrzuca PCM krotszy niz jego ramka 40 ms", async () => {
+test("PCM krotszy niz minimum pierwszego rungu odrzucany przed szyfrowaniem", async () => {
   const p = preview({ pcm: new Int16Array(160), durationMs: 20 });
   const x = compile(p, { codecId: 2 });
   await x.h.sendVosPreview();
@@ -236,11 +242,33 @@ test("tryb 1300 odrzuca PCM krotszy niz jego ramka 40 ms", async () => {
   assert.match(x.statuses.at(-1).text, /za krótkie|niekompletne/);
 });
 
-test("pusty lub uszkodzony kontener Opus nie trafia do transportu", async () => {
+test("uszkodzony kontener Opus z podgladu jest kodowany ponownie przed transportem", async () => {
+  const opusCalls = [];
   const p = preview({ diet: new Uint8Array([0, 0]) });
-  const x = compile(p, { codecId: 6 });
+  const x = compile(p, {
+    codecId: 6,
+    encodeOpusWebm: async (pcm, rate, bps) => { opusCalls.push(bps); return new Uint8Array([8]); },
+  });
   await x.h.sendVosPreview();
-  assert.equal(x.sent.length, 0);
-  assert.equal(x.h.state().vosPreview, p);
-  assert.match(x.statuses.at(-1).text, /za krótkie|niekompletne/);
+  // dieta [0,0] nie przechodzi walidacji -> lancuch koduje ponownie (12k)
+  assert.equal(x.sent.length, 1);
+  assert.deepEqual(opusCalls, [12000]);
+  assert.deepEqual(Array.from(unpackOpusDiet(x.inners[0].bits).packets[0]), [3, 4]);
+});
+
+test("awaria enkodera 12k schodzi na 8k i wysyla (lancuch bezpieczenstwa 1.2.0)", async () => {
+  const opusCalls = [];
+  const p = preview({ diet: null });
+  const x = compile(p, {
+    codecId: 6,
+    encodeOpusWebm: async (pcm, rate, bps) => {
+      opusCalls.push(bps);
+      if (bps === 12000) throw new Error("awaria rungu 12k");
+      return new Uint8Array([8]);
+    },
+  });
+  await x.h.sendVosPreview();
+  assert.deepEqual(opusCalls, [12000, 8000]);
+  assert.equal(x.sent.length, 1);
+  assert.equal(x.inners[0].codecId, 6);
 });
