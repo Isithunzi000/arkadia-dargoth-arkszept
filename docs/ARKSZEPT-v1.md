@@ -1356,7 +1356,7 @@ odrzucana (twarda cesura, pkt. 0).
 | kompatybilność z v2 | — | brak (twarda cesura, decyzja ownera) |
 | fragmentacja | dowolna | ToS: dowolna; VoS: zakazana (V1) |
 | stan kontaktu | — | + caps rozmówcy (persistowane) |
-| audio | — | hybryda: Opus-diet + Codec2 WASM 3200/2400 w nadawczej drabince (1300 i 700C odbiór/dekodowanie); |
+| audio | — | hybryda: Opus-diet + Codec2 WASM 3200/2400 w nadawczej drabince (1300 i 700C odbiór/dekodowanie); 700C obsługiwane na odbiorze |
 | UI | UI-v2.md | + Szeptofon: podgląd, jakość, multicast; + „Załącz obraz" |
 | wektory | TV-1…TV-7 | TV-6a/6b przeliczone (caps 0x0F); + TV-V1 |
 
