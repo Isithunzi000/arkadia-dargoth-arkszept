@@ -1,11 +1,20 @@
 # ArkSzept v1 — protokół szyfrowanych rozmów w Arkadii (ToS + VoS + IoS)
 
-Wersja dokumentu: 1.9 (2026-10-31)
+Wersja dokumentu: 1.10 (2026-12-16)
 Status: zacommitowany i zamrożony — repo `arkadia-dargoth-arkszept`,
-plik `docs/ARKSZEPT-v1.md`. Zmiany v1.9 (2026-10-31, fala 4.0.19 —
-VoS „jakość z budżetu”): drabinka końcowa Opus CBR per tier
-(12k/8k/6,4k solo/duo/trio, pkt. 16.5) z twardym cap czasu z budżetu
-(8 720 / 6 320 / 5 140 ms; N ≥ 4 i solo-tele: cap v1.8 30 s/10 s);
+plik `docs/ARKSZEPT-v1.md`. Zmiany v1.10 (2026-12-16, fala 4.4.0/1.9.0 —
+VoS jedna drabinka best-fit): zamiast per-tierowej diety (v1.9) jedna
+drabinka dla wszystkich nośników i tierów — schodki Opus CBR
+12k/8k/6k (gated na caps bit5), potem Codec2 3200/2400/1300; dobór
+analityczny ze wzoru na długość nagrania i budżet, bez próbnego
+enkodowania; cap nagrywania = min(twardy stop trybu, worst-rung cap)
+→ solo 30 s, multicast 10 s, solo-telepatia 26 480 ms; awaria enkodera
+przy zaplanowanym rungu Opus przerywa wysyłkę (brak cichego spadku
+na Codec2). Rdzeń drabinki wspólny z biblioteką arkszept-js 1.1.0
+(vos.js bajtowo identyczny w obu klientach). Zmiany v1.9 (2026-10-31,
+fala 4.0.19 — VoS „jakość z budżetu”): drabinka końcowa Opus CBR per
+tier (12k/8k/6,4k solo/duo/trio, pkt. 16.5) z twardym cap czasu z
+budżetu (8 720 / 6 320 / 5 140 ms; N ≥ 4 i solo-tele: cap v1.8 30 s/10 s);
 tor plikowy w pełnym pasmie — dekodowanie w oryginalnej próbkowaniu,
 resampling windowed-sinc do 48 kHz z FIR antyaliasingu, zniesiony
 próg ~2,6 s dla Opusa; nagrywanie z bitrate'em tieru (MediaRecorder
@@ -817,7 +826,7 @@ codec_id:
 | 3 | Codec2 700C | 28 b / 40 ms | ~102 (odbiór i dekodowanie; nadawca poza drabinką — pkt. 16.5) |
 | 4 | (wycięty w v1.7 — legacy Opus w WebM, plugin ≤ 3.7.0) | — | — |
 | 5 | zarezerwowane (MELP — przyszłe porty cross-client) | — | — |
-| 6 | Opus SILK voip CBR per tier (12k/8k/6,4k N=1/2/3) w kontenerze diet | strumień | ramka 20 ms = bitrate/400 B (30/20/16 B) + narzut diet 2 B/pakiet |
+| 6 | Opus SILK voip CBR w drabinie best-fit (rungs 12k/8k/6k, pkt. 16.5) w kontenerze diet | strumień | ramka 20 ms = bitrate/400 B (30/22/17 B) + narzut diet 2 B/pakiet |
 | 128+ | zarezerwowane | — | — |
 
 (Bitraty zmierzone na próbkach referencyjnych 2026-09-18/19, nie
@@ -832,12 +841,11 @@ c2enc/c2dec, Opus przez libopus `-application voip`.)
   (ignoruj + nota, zero odpowiedzi). Peer < 4.0.0 (brak reassembly
   VOICE) traktuje wielofragmentową głosówkę jako błąd protokołu z
   notką — twarda cesura bez bitu caps (precedens W7).
-- V2. **duration_ms ≤ 30 000 (solo), ≤ 10 000 (multicast, N ≥ 2).**
-  Nadawca twardo odcina nagranie — cap per tier diety z pkt. 16.5
-  (8 720 ms solo / 6 320 ms duo / 5 140 ms trio; N ≥ 4 i budżety bez
-  diety, np. solo-tele: 30 s solo / 10 s multicast jak v1.8);
-  odbiorca odrzuca ramkę z większą wartością. Pole 2B LE mieści
-  65 s — sufit ramki bez zmiany.
+- V2. **duration_ms ≤ cap z pkt. 16.5** — nadawca twardo odcina
+  nagranie: cap_ms = min(twardy stop trybu, worst-rung cap z budżetu;
+  przy caption pustym: 30 000 ms solo / 10 000 ms multicast /
+  26 480 ms solo-telepatia); odbiorca odrzuca ramkę z większą
+  wartością. Pole 2B LE mieści 65 s — sufit ramki bez zmiany.
 - V3. **bitstream + caption ≤ L×2335 − 30 B** dla tieru L z V1
   (po odszyfrowaniu; nadawca gwarantuje konstrukcyjnie przez
   drabinkę 16.5).
@@ -865,70 +873,84 @@ wyszarzona, tooltip „Rozmówca ma starszą wersję pluginu bez głosu —
 sparujcie się ponownie po aktualizacji". Multicast pomija takie
 kontakty z notką w statusie.
 
-### 16.5. Drabinka auto-doboru kodeka (normatywna; hybryda Opus+Codec2, 2026-09-19; drabinka końcowa fala 4.0.19, 2026-10-31)
+### 16.5. Drabinka best-fit kodeka (normatywna; jedna drabinka 4.4.0/1.9.0, 2026-12-16; zastępuje per-tierową dietę v1.9)
 
-Nośna ma budżet per tier (od v1.8), więc to kodek dopasowuje się
-do nagrania. Po nagraniu i trimie ciszy (16.6) plugin wybiera
-**najlepszy kodek, który się mieści** — użytkownik nigdy nie wybiera
-kodeka:
+Jedna drabinka dla wszystkich nośników i wszystkich tierów budżetu.
+Po nagraniu i trimie ciszy (16.6) plugin wybiera **najwyższy schodek,
+który się mieści** — użytkownik nigdy nie wybiera kodeka. Dobór jest
+czysto analityczny (wzór na długość nagrania i budżet, bez próbnego
+enkodowania); rdzeń liczący jest wspólny z biblioteką arkszept-js
+1.1.0 (`vos.js` bajtowo identyczny w obu klientach):
 
 ```
-budżet(L) = L×2335 − 30          (pkt. 16.1)
+budżet(L) = L×2335 − 30          (pkt. 16.1, tier N→L z pkt. 16.3 V1)
 budżet_audio = budżet(L) − caption_len
-mieści_się(kodek) ⟺ ceil(duration_ms / frame_ms) · bytes_per_frame ≤ budżet_audio
-  (dla Opus-diet: 2 + ramki·(bitrate/400 + 2) ≤ budżet_audio — CBR daje
-   deterministyczny rozmiar, dieta liczy się dla każdej długości)
 
-Opus-diet (codec 6) — CBR per tier, ramka 20 ms = bitrate/400 B:
-  N = 1 → 12 000 bps (30 B/ramkę)
-  N = 2 →  8 000 bps (20 B/ramkę)
-  N = 3 →  6 400 bps (16 B/ramek)
-  N ≥ 4 → brak diety — fizyka budżetu (podłoga 5 s nie wchodzi
-          do 2 305 B); sam Codec2
-cap_ms(N) = 20 · floor((budżet − caption_len − 2) / (bitrate/400 + 2))
-  z podłogą 5 000 ms — poniżej dieta odpada (null → Codec2).
-  Przy caption pustym: solo 8 720 ms (436 ramek, 13 954 B ≤ 13 978 B),
-  duo 6 320 ms (316 ramek, 6 954 B ≤ 6 975 B), trio 5 140 ms
-  (257 ramek, 4 628 B ≤ 4 640 B).
+rozmiar_opus(bps, ms) = ceil(ms/20) · (bps/400 + 2) + 2
+  (CBR: ramka 20 ms = bps/400 B, kontener 2 B nagłówek + 2 B/pakiet)
+rozmiar_c2(id, ms) — ramki z pkt. 16.2 (0: 8 B/20 ms, 1: 6 B/20 ms,
+  2: 7 B/40 ms)
 
-tiery (N = liczba odbiorców, twardy floor — pkt. 16.3 V1):
-  N = 1 → L = 6, budżet 13 980 B, cap czasu 8 720 ms (Opus 12k CBR)
-  N = 2 → L = 3, budżet  6 975 B, cap czasu 6 320 ms (Opus 8k CBR)
-  N = 3 → L = 2, budżet  4 640 B, cap czasu 5 140 ms (Opus 6,4k CBR)
-  N ≥ 4 → L = 1, budżet  2 305 B, cap czasu 10 000 ms (V5; Codec2,
-          drabinka jak w v1.8)
+SCHODKI (w kolejności doboru):
+  1. Opus CBR 12 000 bps  } wymagany caps bit5 (0x20) — bez bit5
+  2. Opus CBR  8 000 bps  } drabinka zaczyna się od Codec2 (góra 16.9)
+  3. Opus CBR  6 000 bps  }
+  4. Codec2 3200 (id 0)
+  5. Codec2 2400 (id 1)
+  6. Codec2 1300 (id 2)
 
-  zasada multicastu bez zmian: 10 s w najgorszym tierze (L = 1,
-  1300C ≈ 1760 B ≤ 2305 B) mieści się zawsze; skip zostaje wyłącznie
-  dla peerów bez caps bit0 (16.4).
+DOBÓR: najwyższy schodek, dla którego rozmiar(duration_ms) ≤ budżet_audio.
+  Brak mieszczącego się schodka = brak wariantu (skip z powodem
+  per odbiorca, 16.6 pkt 6), nigdy schodek spoza listy.
 
-wyjątki bez diety (cap i drabinka jak v1.8 — Codec2):
-  - N ≥ 4 (budżet 2 305 B — dieta fizycznie nie wchodzi),
-  - solo-telepatia: budżet 2 linie = 4 640 B — nawet 5 s @12k
-    (= 9 602 B) nie wchodzi; schody Codec2 3200/2400/1300 zostają.
-wyjątek per odbiorca: kontakt z caps bit5 = 0 (nie dekoduje diet) →
-  szczebel Opus pomijany, drabinka zaczyna się od Codec2 3200 (góra
-  16.9); przy multicaście drabinka liczona per odbiorca
-  (16.6 pkt 6, decyzja 26). Zero interopu wstecznego: peer bez bit5
-  dostaje wariant Codec2 — parowanie działa, głosówki nie.
+CAP NAGRYWANIA: cap_ms = min(twardy_stop_trybu, worst-rung cap)
+  twardy stop trybu: solo 30 000 ms, multicast 10 000 ms
+  worst-rung cap = cap najniższego schodka (Codec2 1300):
+    floor(budżet_audio / 7 B) · 40 ms
+  Przy caption pustym:
+    N = 1 (6 linii, 13 980 B): worst cap 79 880 → cap 30 000 ms
+    N = 2 (3 linie,  6 975 B): worst cap 39 840 → cap 10 000 ms
+    N = 3 (2 linie,  4 640 B): worst cap 26 480 → cap 10 000 ms
+    solo-telepatia (2 linie, 4 640 B): worst cap 26 480 → cap 26 480 ms
+  Poniżej capu drabinka zawsze znajduje schodek (konstrukcyjnie:
+  1300C mieści się do worst-rung cap włącznie). Caption skraca
+  budżet, więc skraca też cap — kolejność: trim → caption → dobór.
+
+CAP per schodek Opus (caption 0, całe ramki 20 ms, −2 B kontenera):
+  solo (13 980 B): 12k 8 720 ms · 8k 12 700 ms · 6k 16 440 ms
+  duo ( 6 975 B): 12k 4 360 ms · 8k 6 340 ms · 6k 8 220 ms
+  trio ( 4 640 B): 12k 2 900 ms · 8k 4 220 ms · 6k 5 460 ms
+  solo-telepatia (4 640 B): jak trio przy budżecie 2 linii.
 ```
 
-- **Jakość z budżetu (4.0.19)**: plik dekodowany jest w ORYGINALNEJ
-  próbkowaniu (`decodeAudioFile` nie resampluje); ścieżka Opus
-  resampluje windowed-sinc do 48 kHz (FIR Blackman, cutoff 90 %
-  Nyquista strony wejścia, antyaliasing w obie strony — zero-stuff
-  z ≤ 4.0.18 zostawiał obrazy widma przy wielokrotnościach 8 kHz)
-  i enkoduje CBR z bitrate'u tieru — pełne pasmo w diecie. Ścieżka
-  Codec2 resampluje do 8 kHz tym samym filtrem. Nagrywanie:
-  MediaRecorder z `audioBitsPerSecond` = bitrate tieru. Przed
-  4.0.19: sztywne 6 kbps na nagrywaniu, resample do 8 kHz przed
-  Opusem i próg ~2,6 s odcinający dłuższe pliki od Opusa — pełne
-  pasmo było niedostępne i pliki > 2,6 s spadały na Codec2.
+- **Jakość z budżetu (4.0.19, bez zmian w 4.4.0)**: plik dekodowany
+  jest w ORYGINALNEJ próbkowaniu (`decodeAudioFile` nie resampluje);
+  ścieżka Opus resampluje windowed-sinc do 48 kHz (FIR Blackman,
+  cutoff 90 % Nyquista strony wejścia, antyaliasing w obie strony) i
+  enkoduje CBR z bitrate'u wybranego rungu — pełne pasmo. Ścieżka
+  Codec2 resampluje do 8 kHz tym samym filtrem. Od 4.4.0 nagrywanie
+  enkoduje z `capped.pcm` po trimie (enkoder WASM), a nie z webm
+  MediaRecorder — dobór rungu jest analityczny i deterministyczny.
+- **Dobór analityczny, bez próbnego enkodowania** (4.4.0/1.9.0):
+  `pickCodec` liczy schodek ze wzoru na `duration_ms` i budżet —
+  nawet gdy enkodowanie okaże się niemożliwe. Tor plikowy enkoduje
+  od razu na wybranym rungu; przy nagrywaniu enkod następuje po
+  stopniu (z `capped.pcm`), gdy choć jeden obecny odbiorca ma
+  caps 0x20. Przy wysyłce budżet liczony jest na nowo (caption
+  wpisany po nagraniu zmniejsza budżet): jeżeli zakodowany rung
+  nie mieści się, enkodowanie powtarza się na najlepszym rungu
+  mieszczącym się w budżecie; brak takiego rungu = odmowa wysyłki
+  z komunikatem o za krótkim/niekompletnym nagraniu (V3).
+- **Awaria enkodera przerywa wysyłkę** (4.4.0/1.9.0): rzut enkodera
+  przy zaplanowanym analitycznie rungu Opus (plan bez cichej
+  alternatywy) kończy całą operację statusem „Błąd przetwarzania
+  nagrania" — nagranie nie spada po cichu na Codec2. Użytkownik
+  decyduje o ponowieniu (16.6 pkt 7, zero auto-retry).
 - **Opus na szczycie zawsze, gdy wchodzi do budżetu** (4.0.19):
   CBR daje deterministyczny rozmiar ramki, więc próg 2,5–2,7 s
-  z <= 4.0.18 (VBR ~6 kbps) znika — dieta liczy się dla każdej
-  długości do cap_ms z budżetu. VBR 6 kbps zostaje na wektorze
-  złotym enkodera (kompatybilność toolchainu, pkt. 18).
+  z ≤ 4.0.18 (VBR ~6 kbps) znika — drabinka liczy się dla każdej
+  długości do capu. VBR 6 kbps zostaje na wektorze złotym enkodera
+  (kompatybilność toolchainu, pkt. 18).
 - **Codec2 700C — odbiór bez nadawczego auto-doboru.**
   Odbiorca akceptuje i dekoduje Codec2 700C (`codec_id 3`), ale nadawcza drabinka nigdy go nie wybiera.
   ID 3 jest znanym identyfikatorem
@@ -962,27 +984,24 @@ wyjątek per odbiorca: kontakt z caps bit5 = 0 (nie dekoduje diet) →
    b. **Plik audio** („z pliku" przy Szeptofonie): dowolny format,
       który strawi `decodeAudioData` (mp3/wav/ogg/flac/m4a itd.) →
       PCM w oryginalnej próbkowaniu (4.0.19) → ten sam pipeline
-      co nagranie: trim, cap per tier diety (16.5; cutVoiceCap z
-      jawny capMs — solo 8,72 s, duo 6,32 s, trio 5,14 s; N ≥ 4 i
-      solo-tele: 30 s/10 s jak v1.8), drabinka, podgląd. Ścieżka
-      Codec2: resample 8 kHz (FIR) do WASM identycznie jak PCM
-      z mikrofonu. Ścieżka Opus: czysto z WASM
+      co nagranie: trim, cap z pkt. 16.5 (cutVoiceCap z jawny
+      capMs — min(twardy stop trybu, worst-rung cap)), drabinka,
+      podgląd. Ścieżka Codec2: resample 8 kHz (FIR) do WASM
+      identycznie jak PCM z mikrofonu. Ścieżka Opus: czysto z WASM
       (`encodeOpusWebm`: resampling windowed-sinc do 48 kHz +
-      enkoder CBR bitrate'em tieru + mux WebM, deterministycznie,
-      bez real-time — spike 11 + decyzja 23), liczona zawsze gdy
-      istnieje plan diety (przed 4.0.19 próg ~2,6 s).
+      enkoder CBR bitrate'em rungu + mux WebM, deterministycznie,
+      bez real-time — spike 11 + decyzja 23), liczona analitycznie
+      dla każdego odbiorcy z caps 0x20 (przed 4.0.19 próg ~2,6 s).
 2. **Trim ciszy**: energy-gate na początku i końcu nagrania, próg
    konserwatywny z hiszterzą czasową ~150 ms (nie wolno uciąć
    szeptanego początku słowa). Trim może podnieść jakość o szczebel
    drabinki.
-3. **Enkodowanie**: wg drabinki 16.5 — Opus przez natywny
-   MediaRecorder (`audio/webm;codecs=opus`,
-   audioBitsPerSecond = bitrate tieru: 12k/8k/6,4k dla N = 1/2/3,
-   6000 domyślnie gdy planu diety nie ma; nagranie idzie
-   jednocześnie do toru PCM dla trimu i do MediaRecorder jako
-   kandydat Opus; wybór po trimie), Codec2 przez WASM (Emscripten)
-   dla wariantów bez diety; tor plikowy enkoduje Opus czysto z
-   WASM (pkt 1b) z CBR tieru.
+3. **Enkodowanie**: wg drabinki 16.5 — Opus z `capped.pcm` po
+   trimie przez enkoder WASM (`encodeOpusWebm`, CBR bitrate'em
+   rungu wybranego analitycznie; od 4.4.0 nagranie nie idzie już
+   przez MediaRecorder — dobór po trimie z PCM), Codec2 przez WASM
+   (Emscripten) dla wariantów bez Opusa; tor plikowy enkoduje Opus
+   czysto z WASM (pkt 1b) z CBR rungu.
 4. **Podgląd obowiązkowy**: lokalny odsłuch zdekodowanej głosówki
    (słyszysz dokładnie to, co usłyszy odbiorca — dekodowany bitstream,
    nie surowe nagranie), pole caption, wskazanie jakości, lista
