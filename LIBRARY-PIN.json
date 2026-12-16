@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "library": {
     "repo": "Isithunzi000/arkszept-js",
-    "tag": "v1.0.0",
-    "commit": "28f7f1dd1d282a4bf0fb507f6f5a17e1500532a1",
-    "tarball": "https://codeload.github.com/Isithunzi000/arkszept-js/tar.gz/refs/tags/v1.0.0"
+    "tag": "v1.1.0",
+    "commit": "af33c04c26e8de288d87aa94fd91ad51933c3c52",
+    "tarball": "https://codeload.github.com/Isithunzi000/arkszept-js/tar.gz/refs/tags/v1.1.0"
   },
   "files": {
     "wire.js": {
@@ -25,7 +25,7 @@
     },
     "vos.js": {
       "package": "arkszept-js",
-      "sha256": "af5ef556f34cd076b3ee2139ff10f27a6c97eb8539773d764f2771f9be1325d7"
+      "sha256": "54b1d60808f6ffa4cc59d8e69025a32b3efb98645f95428e2953eea167174301"
     },
     "emoji.js": {
       "package": "arkszept-js",

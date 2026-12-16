@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { VOICE_DIET_BITRATE_BPS, voiceDietCapMs, voiceTierLines } from "../vos.js";
+import { VOICE_OPUS_RUNGS, opusDietBytes, voiceCapMs, voiceTierLines } from "../vos.js";
 import { voiceBudgetBytes } from "../wire.js";
 
 const source = readFileSync(new URL("../index.ts", import.meta.url), "utf8");
@@ -46,12 +46,14 @@ function fakeTimers() {
 }
 
 function compileHarness(vos, timers = null) {
-  const dietPlan = functionSource("vosDietPlan", "startVosRecording")
-    .replace("function vosDietPlan(n: number, budgetBytes: number): { bitrateBps: number; capMs: number } | null", "function vosDietPlan(n, budgetBytes)")
-    .replace("function vosDietLines(n: number, targets: Contact[]): number", "function vosDietLines(n, targets)");
+  const dietPlan = functionSource("vosLadderPlan", "startVosRecording")
+    .replace('function vosLadderPlan(budgetBytes: number, mode: "solo" | "multi"): { capMs: number }', "function vosLadderPlan(budgetBytes, mode)")
+    .replace("function vosBudgetLines(n: number, targets: Contact[]): number", "function vosBudgetLines(n, targets)")
+    .replace("function bestOpusRung(budgetBytes: number, durationMs: number): number | null", "function bestOpusRung(budgetBytes, durationMs)");
   const start = functionSource("startVosRecording", "finishVosRecording")
     .replace("async function startVosRecording(): Promise<void>", "async function startVosRecording()")
-    .replace('const mode: "solo" | "multi" =', "const mode =");
+    .replace('const mode: "solo" | "multi" =', "const mode =")
+    .replace('const startMode: "solo" | "multi" =', "const startMode =");
   const abort = functionSource("vosAbort", "normalizeEmojiRecent")
     .replace("function vosAbort(): void", "function vosAbort()");
   const destroyAt = source.indexOf("export async function destroy()");
@@ -108,10 +110,11 @@ function compileHarness(vos, timers = null) {
     mcMode: "current",
     mcPicked: new Set(),
     mcAutoNote: null,
-    voiceDietCapMs,
+    voiceCapMs,
+    opusDietBytes,
+    VOICE_OPUS_RUNGS,
     voiceBudgetBytes,
     voiceTierLines,
-    VOICE_DIET_BITRATE_BPS,
     bearerOf: (c) => c.bearer || "szept",
     TELEPATHY_MAX_LINES: 2,
     singlePaneView: "conversation",
@@ -137,7 +140,7 @@ function compileHarness(vos, timers = null) {
       spareKeyPair, mcMode, mcPicked, mcAutoNote, singlePaneView, helpOpen,
       sasViewOpen, bindCapturing, rootResizeObserver, onOutsideClick,
       resetTransientOverlays, ios, ambiguousPendingSends, TAG,
-      voiceDietCapMs, voiceBudgetBytes, voiceTierLines, VOICE_DIET_BITRATE_BPS,
+      voiceCapMs, opusDietBytes, VOICE_OPUS_RUNGS, voiceBudgetBytes, voiceTierLines,
       bearerOf, TELEPATHY_MAX_LINES,
     } = deps;
     let pluginLifecycleGeneration = 1;

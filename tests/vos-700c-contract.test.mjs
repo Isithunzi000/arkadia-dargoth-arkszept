@@ -67,8 +67,8 @@ describe("Codec2 700C: ograniczenia wylacznie nadawcze", () => {
         assert.equal(codec2Bytes(2, 20000), 3500);
         assert.equal(codec2Bytes(3, 20000), 2000);
         for (const peerCaps of [0x01, 0x09, 0x21]) {
-            assert.equal(pickCodec({ durationMs: 20000, captionLen: 0, dietBytes: null, peerCaps }), null);
-            assert.equal(pickCodec({ durationMs: 10000, captionLen: 0, dietBytes: null, peerCaps }), 2);
+            assert.equal(pickCodec({ durationMs: 20000, captionLen: 0, peerCaps }), null);
+            assert.equal(pickCodec({ durationMs: 10000, captionLen: 0, peerCaps }), 2);
         }
     });
 });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { VOICE_DIET_BITRATE_BPS, cutVoiceCap, voiceDietCapMs, voiceTierLines } from "../vos.js";
+import { VOICE_OPUS_RUNGS, cutVoiceCap, opusDietBytes, voiceCapMs, voiceTierLines } from "../vos.js";
 import { voiceBudgetBytes } from "../wire.js";
 
 const source = readFileSync(new URL("../index.ts", import.meta.url), "utf8");
@@ -27,9 +27,10 @@ function compileUi(vos, trim = null) {
   const snippet = [
     functionSource("onVoiceBindKeyup", "voiceBindPolicyError"),
     functionSource("onWindowBlur", "imageUrlFor"),
-    functionSource("vosDietPlan", "startVosRecording")
-      .replace("function vosDietPlan(n: number, budgetBytes: number): { bitrateBps: number; capMs: number } | null", "function vosDietPlan(n, budgetBytes)")
-      .replace("function vosDietLines(n: number, targets: Contact[]): number", "function vosDietLines(n, targets)"),
+    functionSource("vosLadderPlan", "startVosRecording")
+      .replace('function vosLadderPlan(budgetBytes: number, mode: "solo" | "multi"): { capMs: number }', "function vosLadderPlan(budgetBytes, mode)")
+      .replace("function vosBudgetLines(n: number, targets: Contact[]): number", "function vosBudgetLines(n, targets)")
+      .replace("function bestOpusRung(budgetBytes: number, durationMs: number): number | null", "function bestOpusRung(budgetBytes, durationMs)"),
     functionSource("startVosRecording", "finishVosRecording"),
     functionSource("finishVosRecording", "renderVosRecIndicator"),
     functionSource("vosAbort", "normalizeEmojiRecent"),
@@ -37,6 +38,7 @@ function compileUi(vos, trim = null) {
     .replaceAll("async function startVosRecording(): Promise<void>", "async function startVosRecording()")
     .replaceAll("async function finishVosRecording(): Promise<void>", "async function finishVosRecording()")
     .replace('const mode: "solo" | "multi" =', "const mode =")
+    .replace('const startMode: "solo" | "multi" =', "const startMode =")
     .replace("let res: VosStopResult;", "let res;")
     .replace("let micDiet: Uint8Array | null = null;", "let micDiet = null;")
     .replace("function vosAbort(): void", "function vosAbort()")
@@ -67,12 +69,13 @@ function compileUi(vos, trim = null) {
     isWindowOpen: () => true,
     trimSilence: trim || ((pcm) => ({ pcm, durationMs: 1000 })),
     dietFromWebm: () => null,
-    voiceDietCapMs,
+    voiceCapMs,
+    opusDietBytes,
+    VOICE_OPUS_RUNGS,
     cutVoiceCap,
     voiceMinimumSamples: (sampleRate, codecId = 6) => Math.ceil(sampleRate * (codecId === 2 ? 40 : 20) / 1000),
     voiceBudgetBytes,
     voiceTierLines,
-    VOICE_DIET_BITRATE_BPS,
     bearerOf: (c) => c.bearer || "szept",
     TELEPATHY_MAX_LINES: 2,
   };
@@ -82,7 +85,7 @@ function compileUi(vos, trim = null) {
       EMOJI_ALL, vos, statuses, apiRef, ui, activeContact, setStatus, window, mcVoiceTargets,
       VOICE_HARD_STOP_MS, VOICE_HARD_STOP_SOLO_MS, VOICE_SHORT_OR_INCOMPLETE, loadVoicePtt,
       loadVoiceBind, isWindowOpen, trimSilence, dietFromWebm,
-      voiceDietCapMs, cutVoiceCap, voiceMinimumSamples, voiceBudgetBytes, voiceTierLines, VOICE_DIET_BITRATE_BPS,
+      voiceCapMs, opusDietBytes, VOICE_OPUS_RUNGS, cutVoiceCap, voiceMinimumSamples, voiceBudgetBytes, voiceTierLines,
       bearerOf, TELEPATHY_MAX_LINES,
     } = deps;
     let vosRecording = null;

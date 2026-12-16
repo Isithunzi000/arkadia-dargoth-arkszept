@@ -1,26 +1,24 @@
-// FALA 3 (glos, pkt 2): dieta mikrofonu z deterministycznego enkodera.
-// Dotychczas: micDiet = dietFromWebm(res.webm) — webm z MediaRecorder,
-// nondeterministyczny i niedostepny w WebKit (isTypeSupported opus = false
-// -> webm null -> brak diety mimo planu). Po zmianie: micDiet =
-// dietFromWebm(await vos.encodeOpusWebm(capped.pcm, res.sampleRate,
-// bitrate z planu diety zapisanego przy starcie nagrania). MediaRecorder
-// wykreslony z adaptera (www i dg 1:1). Kontrakt:
+// Drabinka 1.1.0: dieta mikrofonu z deterministycznego enkodera, rung
+// best-fit PO trimie. Kontrakt:
 //   * stop() bez webm w wyniku (WebKit-safe) — dieta NIE zalezy od
 //     MediaRecorder
-//   * enkoder dostaje bitrate tieru planu (solo 12000 / duo 8000 /
-//     trio 6400), nie domyslne 6000
-//   * awaria enkodera = diet null i spadek drabinki na Codec2, NIGDY
-//     blad "za krotkie lub niekompletne"
+//   * enkoder dostaje bitrate najlepszego rungu mieszczacego nagranie
+//     w budzecie linii (solo 5 s -> 12k, solo 9 s -> 8k, duo 4 s -> 12k),
+//     ustalany po trimie, nie przy starcie
+//   * enkodowanie tylko gdy odbiorca ma caps 0x20; awaria enkodera =
+//     diet null i spadek drabinki na Codec2, NIGDY blad "niekompletne"
 //   * webm z MediaRecorder (gdyby byl) jest ignorowany — zrodlem diety
 //     jest wylacznie deterministyczny enkoder z capped.pcm
+//   * solo-tele: krotka wiadomosc dostaje Opus 6k (koniec epoki forced-C2)
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
-    VOICE_DIET_BITRATE_BPS,
+    VOICE_OPUS_RUNGS,
     cutVoiceCap,
+    opusDietBytes,
     trimSilence,
-    voiceDietCapMs,
+    voiceCapMs,
     voiceMinimumSamples,
     voiceTierLines,
 } from "../vos.js";
@@ -40,13 +38,15 @@ function functionSource(name, nextName) {
     return source.slice(actual, Math.min(...candidates));
 }
 
-const PLAN_SNIPPET = functionSource("vosDietPlan", "startVosRecording")
-    .replace("function vosDietPlan(n: number, budgetBytes: number): { bitrateBps: number; capMs: number } | null", "function vosDietPlan(n, budgetBytes)")
-    .replace("function vosDietLines(n: number, targets: Contact[]): number", "function vosDietLines(n, targets)");
+const PLAN_SNIPPET = functionSource("vosLadderPlan", "startVosRecording")
+    .replace('function vosLadderPlan(budgetBytes: number, mode: "solo" | "multi"): { capMs: number }', "function vosLadderPlan(budgetBytes, mode)")
+    .replace("function vosBudgetLines(n: number, targets: Contact[]): number", "function vosBudgetLines(n, targets)")
+    .replace("function bestOpusRung(budgetBytes: number, durationMs: number): number | null", "function bestOpusRung(budgetBytes, durationMs)");
 
 const START_SNIPPET = functionSource("startVosRecording", "finishVosRecording")
     .replace("async function startVosRecording(): Promise<void>", "async function startVosRecording()")
-    .replace('const mode: "solo" | "multi" =', "const mode =");
+    .replace('const mode: "solo" | "multi" =', "const mode =")
+    .replace('const startMode: "solo" | "multi" =', "const startMode =");
 
 const FINISH_SNIPPET = functionSource("finishVosRecording", "renderVosRecIndicator")
     .replace("async function finishVosRecording(): Promise<void>", "async function finishVosRecording()")
@@ -54,12 +54,13 @@ const FINISH_SNIPPET = functionSource("finishVosRecording", "renderVosRecIndicat
     .replace("let micDiet: Uint8Array | null = null;", "let micDiet = null;");
 
 const REAL_PLAN = {
-    voiceDietCapMs,
+    voiceCapMs,
     cutVoiceCap,
+    opusDietBytes,
+    VOICE_OPUS_RUNGS,
     voiceBudgetBytes,
     voiceMinimumSamples,
     voiceTierLines,
-    VOICE_DIET_BITRATE_BPS,
     VOICE_SHORT_OR_INCOMPLETE: "Nagranie jest za krótkie lub niekompletne — spróbuj ponownie",
 };
 
@@ -84,7 +85,7 @@ function makeEncoderVos(opts = {}) {
             const sr = 8000;
             const n = Math.round((opts.durationMs ?? 1500) * sr / 1000);
             const pcm = new Int16Array(n);
-            for (let i = 0; i < n; i++) pcm[i] = 1000;
+            for (let i = 0; i < n; i += 1) pcm[i] = 1000;
             // webm z MediaRecorder: albo brak (WebKit), albo obcy payload
             let webm = null;
             if (opts.mrByte !== undefined) {
@@ -139,8 +140,8 @@ function compileMic(targets, vos) {
     };
     const factory = new Function("deps", `
     const {
-      voiceDietCapMs, cutVoiceCap, voiceBudgetBytes, voiceMinimumSamples, voiceTierLines,
-      VOICE_DIET_BITRATE_BPS, VOICE_SHORT_OR_INCOMPLETE,
+      voiceCapMs, cutVoiceCap, opusDietBytes, VOICE_OPUS_RUNGS, voiceBudgetBytes,
+      voiceMinimumSamples, voiceTierLines, VOICE_SHORT_OR_INCOMPLETE,
       bearerOf, TELEPATHY_MAX_LINES,
       vos, statuses, apiRef, ui, activeContact, setStatus, window, mcVoiceTargets,
       VOICE_HARD_STOP_MS, VOICE_HARD_STOP_SOLO_MS, loadVoicePtt,
@@ -177,9 +178,10 @@ function firstDietByte(diet) {
     return unpacked.packets[0][0];
 }
 
-const contact = () => ({ encryptOut: true });
+const contact = (over = {}) => ({ encryptOut: true, machine: { peerCaps: 0x21 }, ...over });
+const teleContact = () => contact({ bearer: "telepatia" });
 
-test("RED fala 3: WebKit (webm=null) — dieta z deterministycznego enkodera, nie z MediaRecorder", async () => {
+test("WebKit (webm=null) — dieta z deterministycznego enkodera, nie z MediaRecorder", async () => {
     const vos = makeEncoderVos(); // stop() -> webm: null (brak MediaRecorder)
     const h = compileMic([contact()], vos);
     await h.startVosRecording();
@@ -192,25 +194,34 @@ test("RED fala 3: WebKit (webm=null) — dieta z deterministycznego enkodera, ni
     assert.equal(enc[0].encode.fromRate, 8000, "enkoder dostaje probkowanie nagrania");
 });
 
-test("RED fala 3: bitrate enkodera = tier planu (solo 12000, duo 8000), nie domyslny 6000", async () => {
-    const vosSolo = makeEncoderVos();
-    const hSolo = compileMic([contact()], vosSolo);
-    await hSolo.startVosRecording();
-    await hSolo.finishVosRecording();
-    const encSolo = vosSolo.calls.filter((c) => c.encode);
-    assert.equal(encSolo.length, 1, "enkoder wywolany przy mic solo");
-    assert.equal(encSolo[0].encode.bitrateBps, 12000, "solo: bitrate z planu diety");
 
-    const vosDuo = makeEncoderVos();
-    const hDuo = compileMic([contact(), contact()], vosDuo);
-    await hDuo.startVosRecording();
-    await hDuo.finishVosRecording();
-    const encDuo = vosDuo.calls.filter((c) => c.encode);
-    assert.equal(encDuo.length, 1, "enkoder wywolany przy mic duo");
-    assert.equal(encDuo[0].encode.bitrateBps, 8000, "duo: bitrate z planu diety");
+test("bitrate enkodera = rung best-fit po trimie (solo 5 s -> 12k, solo 9 s -> 8k, duo 4 s -> 12k)", async () => {
+    const vosSolo5 = makeEncoderVos({ durationMs: 5000 });
+    const hSolo5 = compileMic([contact()], vosSolo5);
+    await hSolo5.startVosRecording();
+    await hSolo5.finishVosRecording();
+    const encSolo5 = vosSolo5.calls.filter((c) => c.encode);
+    assert.equal(encSolo5.length, 1, "enkoder wywolany przy mic solo 5 s");
+    assert.equal(encSolo5[0].encode.bitrateBps, 12000, "5 s w 13 980 B: rung 12k (8002 B)");
+
+    const vosSolo9 = makeEncoderVos({ durationMs: 9000 });
+    const hSolo9 = compileMic([contact()], vosSolo9);
+    await hSolo9.startVosRecording();
+    await hSolo9.finishVosRecording();
+    const encSolo9 = vosSolo9.calls.filter((c) => c.encode);
+    assert.equal(encSolo9.length, 1, "enkoder wywolany przy mic solo 9 s");
+    assert.equal(encSolo9[0].encode.bitrateBps, 8000, "9 s: 12k = 14 402 B za duzo -> rung 8k");
+
+    const vosDuo4 = makeEncoderVos({ durationMs: 4000 });
+    const hDuo4 = compileMic([contact(), contact()], vosDuo4);
+    await hDuo4.startVosRecording();
+    await hDuo4.finishVosRecording();
+    const encDuo4 = vosDuo4.calls.filter((c) => c.encode);
+    assert.equal(encDuo4.length, 1, "enkoder wywolany przy mic duo 4 s");
+    assert.equal(encDuo4[0].encode.bitrateBps, 12000, "4 s w 6975 B: rung 12k (6402 B)");
 });
 
-test("fala 3: awaria enkodera = diet null, podglad ok, bez bledu niekompletnosci (spadek na Codec2)", async () => {
+test("awaria enkodera = diet null, podglad ok, bez bledu niekompletnosci (spadek na Codec2)", async () => {
     const vos = makeEncoderVos({ throwEncode: true });
     const h = compileMic([contact()], vos);
     await h.startVosRecording();
@@ -222,7 +233,7 @@ test("fala 3: awaria enkodera = diet null, podglad ok, bez bledu niekompletnosci
     assert.equal(err.length, 0, "awaria enkodera nie jest bledem niekompletnosci");
 });
 
-test("RED fala 3: webm z MediaRecorder (gdyby byl) ignorowany — zrodlem diety wylacznie enkoder", async () => {
+test("webm z MediaRecorder (gdyby byl) ignorowany — zrodlem diety wylacznie enkoder", async () => {
     // WebKit-safe nie znaczy "preferuj stary tor": nawet gdy MediaRecorder
     // cos nagra (payload 0x11), dieta ma pochodzic z enkodera (0xa5)
     const vos = makeEncoderVos({ mrByte: 0x11 });
@@ -234,16 +245,41 @@ test("RED fala 3: webm z MediaRecorder (gdyby byl) ignorowany — zrodlem diety 
     assert.equal(firstDietByte(preview.diet), 0xa5, "dieta z enkodera, nie z webm MediaRecorder (0x11)");
 });
 
-test("fala 3: enkoder NIE wywolywany gdy dieta nie wchodzi w budzet (solo-tele, cap null)", async () => {
+test("odbiorca bez caps 0x20 — enkoder NIE wywolywany (Opus nie przeszedlby pickera)", async () => {
     const vos = makeEncoderVos();
-    const h = compileMic([{ encryptOut: true, bearer: "telepatia" }], vos);
+    const noOpus = contact({ machine: { peerCaps: 0x01 } });
+    const h = compileMic([noOpus], vos);
     await h.startVosRecording();
     await h.finishVosRecording();
     const enc = vos.calls.filter((c) => c.encode);
-    assert.equal(enc.length, 0, "brak planu diety = brak enkodera (sam Codec2)");
+    assert.equal(enc.length, 0, "bez 0x20 brak enkodera");
     const preview = h.state().vosPreview;
     assert.ok(preview);
     assert.equal(preview.diet, null);
+});
+
+test("solo-tele krotka: rung 6k — telepatia DOSTAJE Opus (koniec forced-C2)", async () => {
+    const vos = makeEncoderVos({ durationMs: 5000 });
+    const h = compileMic([teleContact()], vos);
+    await h.startVosRecording();
+    await h.finishVosRecording();
+    const enc = vos.calls.filter((c) => c.encode);
+    assert.equal(enc.length, 1, "5 s w 4640 B ma rung 6k (4252 B)");
+    assert.equal(enc[0].encode.bitrateBps, 6000);
+    assert.equal(firstDietByte(h.state().vosPreview.diet), 0xa5);
+});
+
+test("solo-tele 20 s: za dlugie na kazdy rung — bez enkodera, diet null (Codec2 do 26,48 s)", async () => {
+    const vos = makeEncoderVos({ durationMs: 20000 });
+    const h = compileMic([teleContact()], vos);
+    await h.startVosRecording();
+    await h.finishVosRecording();
+    const enc = vos.calls.filter((c) => c.encode);
+    assert.equal(enc.length, 0, "20 s nie ma rungu w 4640 B");
+    const preview = h.state().vosPreview;
+    assert.ok(preview);
+    assert.equal(preview.diet, null);
+    assert.equal(preview.durationMs, 20000, "cap 26 480 nie przecina 20 s");
 });
 
 // ---------- straznicy zrodla ----------
@@ -254,6 +290,13 @@ test("straznik: finishVosRecording nie czyta res.webm; wynik stop() bez webm", (
     const typeMatch = source.match(/type VosStopResult = \{[^}]*\}/);
     assert.ok(typeMatch, "znaleziono VosStopResult");
     assert.ok(!typeMatch[0].includes("webm"), "VosStopResult bez webm");
+});
+
+test("straznik: stan nagrania trzyma opusRungBps (null przy starcie)", () => {
+    const typeMatch = source.match(/let vosRecording: \{[^}]*\} \| null = null;/);
+    assert.ok(typeMatch, "znaleziono typ stanu nagrania");
+    assert.ok(typeMatch[0].includes("opusRungBps"), "stan nagrania ma pole opusRungBps");
+    assert.ok(!typeMatch[0].includes("dietBitrateBps"), "stan nagrania bez dietBitrateBps");
 });
 
 test("straznik: adapter arkszept_audio.js wykreslony z MediaRecorder", () => {

@@ -27,9 +27,12 @@ function compile(vos, hooks = {}) {
     VOICE_HARD_STOP_MS: 10000,
     VOICE_HARD_STOP_SOLO_MS: 30000,
     VOICE_SHORT_OR_INCOMPLETE: "Nagranie jest za krótkie lub niekompletne — spróbuj ponownie",
-    vosDietPlan: () => ({ bitrateBps: 12000, capMs: 8720 }),
+    vosLadderPlan: (budgetBytes, mode) => ({ capMs: mode === "multi" ? 10000 : 30000 }),
     voiceBudgetBytes: () => 13980,
-    vosDietLines: () => 6,
+    vosBudgetLines: () => 6,
+    bestOpusRung: (budgetBytes, durationMs) => (durationMs <= 8720 ? 12000 : null),
+    VOICE_OPUS_RUNGS: [12000, 8000, 6000],
+    opusDietBytes: () => 0,
     trimSilence: (pcm) => ({ pcm, durationMs: 1000 }),
     cutVoiceCap: (pcm) => ({ pcm, cut: false }),
     voiceMinimumSamples: (sampleRate, codecId = 6) => Math.ceil(sampleRate * (codecId === 2 ? 40 : 20) / 1000),
@@ -189,7 +192,7 @@ test("pusty wynik Opus dla pliku nie tworzy podgladu ani kandydata do wysylki", 
   const h = compile({
     decodeAudioFile: async () => ({ pcm: new Int16Array(320).fill(1000), sampleRate: 8000 }),
     encodeOpusWebm: async () => new Uint8Array(0),
-  }, { targets: [{ name: "Odbiorca" }], dietFromWebm: () => null });
+  }, { targets: [{ name: "Odbiorca", machine: { peerCaps: 0x21 } }], dietFromWebm: () => null });
   await h.vosProcessAudioFile(new Uint8Array([1]), "pusty.webm");
   assert.equal(h.state().vosPreview, null);
   assert.equal(h.state().vosProcessingFile, false);

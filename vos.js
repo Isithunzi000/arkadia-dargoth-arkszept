@@ -19,36 +19,63 @@ export function voiceTierLines(n) {
     return n >= 4 ? 1 : VOICE_TIER_LINES[n];
 }
 
-// wave 4.0.19 (quality from budget): Opus CBR per tier, diet time cap
-// computed from the budget instead of a fixed 30 s. A 20 ms frame = bitrate/400 B
-// (CBR, bitrate divisible by 400 -> whole frame bytes); the diet container
-// = 2 B header + 2 B/packet (tests/vos-diet.test.mjs). Below
-// the 5 s floor the diet does not apply (N >= 4 always gets Codec2 1300).
-export const VOICE_DIET_BITRATE_BPS = { 1: 12000, 2: 8000, 3: 6400 };
-export const VOICE_DIET_FLOOR_MS = 5000;
+// Unified best-fit codec ladder (spec 16.5, library 1.1.0): one ladder
+// for every carrier. Opus CBR rungs (peer caps bit5 required), best
+// first, then Codec2 3200 -> 2400 -> 1300. Best fit is computed
+// analytically from the actual duration after silence trim
+// (opusDietBytes / codec2Bytes) - no trial encoding. A 20 ms Opus frame
+// = bitrate/400 B (CBR, bitrate divisible by 400 -> whole frame bytes);
+// the Opus container = 2 B header + 2 B/packet (tests/vos-diet.test.mjs).
+export const VOICE_OPUS_RUNGS = [12000, 8000, 6000];
 
-/** Diet container size for CBR: ceil(d/20) frames x (bytes+2) + 2. */
+/** Opus container size for CBR: ceil(d/20) frames x (bytes+2) + 2. */
 export function opusDietBytes(bitrateBps, durationMs) {
     const frame = bitrateBps / 400;
     const frames = Math.ceil(durationMs / 20);
     return frames * (frame + 2) + 2;
 }
 
+// Longest duration fitting the budget at one Opus rung (whole 20 ms frames,
+// 2 B container header subtracted before the division).
+function opusRungCapMs(bitrateBps, budget) {
+    const frame = bitrateBps / 400;
+    const frames = Math.floor((budget - 2) / (frame + 2));
+    return frames * 20;
+}
+
+// Longest duration fitting the budget at one Codec2 rung (whole frames).
+function c2RungCapMs(codecId, budget) {
+    const [frameMs, bpf] = C2_FRAME[codecId];
+    return Math.floor(budget / bpf) * frameMs;
+}
+
 /**
- * The longest recording that fits the budget as a CBR diet
- * (container header + caption subtracted before the division).
- * @param {number} n recipient count (tier)
+ * Rung caps of the ladder for a voice budget: how long a recording may
+ * be to still fit each rung. Caption bytes shrink the budget first.
  * @param {number} budgetBytes voice budget of the tier (voiceBudgetBytes)
  * @param {number} [captionLen] caption bytes (default 0)
- * @returns {number|null} cap in ms or null (a tier without diet)
+ * @returns {{opus: {bps: number, capMs: number}[],
+ *   c2: {codecId: number, capMs: number}[], worstCapMs: number}}
  */
-export function voiceDietCapMs(n, budgetBytes, captionLen = 0) {
-    const br = n >= 4 ? undefined : VOICE_DIET_BITRATE_BPS[n];
-    if (!br) return null;
-    const frame = br / 400;
-    const frames = Math.floor((budgetBytes - captionLen - 2) / (frame + 2));
-    const capMs = frames * 20;
-    return capMs >= VOICE_DIET_FLOOR_MS ? capMs : null;
+export function voiceLadderCaps(budgetBytes, captionLen = 0) {
+    const budget = budgetBytes - captionLen;
+    const opus = VOICE_OPUS_RUNGS.map((bps) => ({ bps, capMs: opusRungCapMs(bps, budget) }));
+    const c2 = [0, 1, 2].map((codecId) => ({ codecId, capMs: c2RungCapMs(codecId, budget) }));
+    return { opus, c2, worstCapMs: c2[c2.length - 1].capMs };
+}
+
+/**
+ * Recording cap for a carrier mode: the hard stop of the mode
+ * (multicast 10 s / solo 30 s) or the worst-rung cap, whichever binds
+ * first. Below the cap the ladder always finds a rung.
+ * @param {number} budgetBytes voice budget of the tier (voiceBudgetBytes)
+ * @param {"solo"|"multi"} mode carrier mode
+ * @param {number} [captionLen] caption bytes (default 0)
+ * @returns {number} cap in ms
+ */
+export function voiceCapMs(budgetBytes, mode, captionLen = 0) {
+    const stop = mode === "solo" ? VOICE_HARD_STOP_SOLO_MS : VOICE_HARD_STOP_MS;
+    return Math.min(stop, voiceLadderCaps(budgetBytes, captionLen).worstCapMs);
 }
 
 // quality labels for the preview (16.5: "quality: good radio" etc.)
@@ -139,28 +166,32 @@ export function codec2Bytes(codecId, durationMs) {
 }
 
 /**
- * Auto-selection ladder (16.5 v1.8): the best codec that fits.
- * audio_budget = budgetBytes - caption_len; budgetBytes per tier L
- * (voiceBudgetBytes(L), sec. 16.1) - default VOICE_MAX_BODY = tier
- * of 1 line (call compatibility with v1.7). Opus diet (codec 6) when
- * the peer has bit5 (0x20) and a diet bitstream exists and fits the budget;
- * then Codec2 3200 -> 2400 -> 1300. Over 30 s -> null (V2 v1.8);
- * multicast enforces the 10 s cap above (VOICE_HARD_STOP_MS, guard V5).
- * 700C (id 3) stays outside the sender ladder, while the receiver
- * accepts and decodes it. Even with the 10 s multicast cap, 1300
- * always suffices (10 s ~ 1760 B <= 2305 B); when 0/1/2 does not fit
- * the budget, the result is null instead of the 700C variant.
+ * Auto-selection ladder (16.5, best-fit v1.1.0): the best rung that
+ * fits the actual duration. audio_budget = budgetBytes - caption_len;
+ * budgetBytes per tier L (voiceBudgetBytes(L), sec. 16.1) - default
+ * VOICE_MAX_BODY = tier of 1 line (call compatibility with v1.7).
+ * Opus rungs 12k/8k/6k (codec 6) when the peer has bit5 (0x20), best
+ * bitrate first; then Codec2 3200 -> 2400 -> 1300. Over 30 s -> null
+ * (V2 v1.8); multicast enforces the 10 s cap above (VOICE_HARD_STOP_MS,
+ * guard V5). 700C (id 3) stays outside the sender ladder, while the
+ * receiver accepts and decodes it. Even with the 10 s multicast cap,
+ * 1300 always suffices (10 s ~ 1760 B <= 2305 B); when 0/1/2 does not
+ * fit the budget, the result is null instead of the 700C variant.
  * W7 (3.8.0): legacy Opus/WebM (codec 4, caps bit3) removed - zero
  * backward compatibility (owner decision 2026-09-27, no users);
  * a peer with the old caps 0x08 simply gets Codec2.
  * @param {{budgetBytes?: number, durationMs: number, captionLen: number,
- *   dietBytes?: number|null, peerCaps: number}} arg
+ *   peerCaps: number}} arg
  * @returns {number|null} codec_id or null (does not fit)
  */
-export function pickCodec({ budgetBytes = VOICE_MAX_BODY, durationMs, captionLen = 0, dietBytes = null, peerCaps }) {
+export function pickCodec({ budgetBytes = VOICE_MAX_BODY, durationMs, captionLen = 0, peerCaps }) {
     if (durationMs > VOICE_HARD_STOP_SOLO_MS) return null;
     const budget = budgetBytes - captionLen;
-    if ((peerCaps & 0x20) !== 0 && dietBytes !== null && dietBytes <= budget) return 6;
+    if ((peerCaps & 0x20) !== 0) {
+        for (const bps of VOICE_OPUS_RUNGS) {
+            if (opusDietBytes(bps, durationMs) <= budget) return 6;
+        }
+    }
     for (const id of [0, 1, 2]) {
         if (codec2Bytes(id, durationMs) <= budget) return id;
     }
@@ -346,13 +377,12 @@ export function cutVoiceCap(pcm, sampleRate, mode = "multi", capMs = null) {
  * version, no voice) are skipped with a reason (spec 16.4). Budget per tier
  * v1.8: N = number of recipients in the plan -> voiceTierLines(N) lines ->
  * voiceBudgetBytes(L) B (sec. 16.3 V1/V3, decision 29).
- * @param {{durationMs: number, captionLen: number,
- *   dietBytes?: number|null, budgetBytes?: number,
+ * @param {{durationMs: number, captionLen: number, budgetBytes?: number,
  *   recipients: {name: string, caps: number}[]}} arg
  * @returns {{variants: {codecId: number, names: string[]}[],
  *   skipped: {name: string, reason: string}[]}}
  */
-export function planMulticastVariants({ durationMs, captionLen, dietBytes = null, recipients,
+export function planMulticastVariants({ durationMs, captionLen, recipients,
         budgetBytes = voiceBudgetBytes(voiceTierLines(recipients.length)), pickCodecFn = pickCodec,
         profile = arkadiaProfile }) {
     const skipped = [];
@@ -362,7 +392,7 @@ export function planMulticastVariants({ durationMs, captionLen, dietBytes = null
             skipped.push({ name: r.name, reason: profile.voice.skipNoVoice });
             continue;
         }
-        const codecId = pickCodecFn({ budgetBytes, durationMs, captionLen, dietBytes, peerCaps: r.caps });
+        const codecId = pickCodecFn({ budgetBytes, durationMs, captionLen, peerCaps: r.caps });
         if (codecId === null) {
             skipped.push({ name: r.name, reason: profile.voice.skipOverBudget });
             continue;
