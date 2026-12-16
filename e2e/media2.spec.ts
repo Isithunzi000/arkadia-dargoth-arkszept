@@ -6,7 +6,8 @@
  * - glos z pliku WAV: realny decodeAudioData przegladarki; na webkit
  *   (brak MediaRecorder w buildzie PW) to PRAWDZIWA sciezka Safari z
  *   decyzji 23 (libopus-WASM + mux webm.js)
- * - szczeble codec2 2400/1300 na zywym torze (wymuszenie braku webm)
+ * - szczeble codec2 2400 (i cap nagrania telepatii) na zywym torze
+ *   (wymuszenie braku webm)
  * - drabinka AVIF na zywym WASM (zaszumiony PNG -> zjazd po szczeblach)
  *   i twardy odrzut obrazu za ciezkiego na wszystkie szczeble
  * - caption (glos+obraz), limit 100 B
@@ -41,8 +42,9 @@ import {
 
 const COOLDOWN_KEY = 'arkszept.v3.ios.cooldown';
 
-// v1.8: nosnik telepatii (cap 2 linie = 4640 B) — jedyny tor, na ktorym
-// solo schodki 2400/1300 sa osiagalne (wzorzec z telepatia.spec)
+// nosnik telepatii (cap 2 linie = 4640 B) — jedyny tor, na ktorym solo
+// schodek 2400 jest osiagalny (wzorzec z telepatia.spec). Od 4.5.0
+// drabinka nadawcza konczy sie na 2400 — 1300 zostal odbiorem tylko.
 async function setBearerMedia2(page: Player['page'], bearer: 'Szept' | 'Telepatia'): Promise<void> {
     await page.locator(`${POPUP} .arkszept-bearer-chip`).click({timeout: 15000});
     await page.locator(`${POPUP} .arkszept-bearer-menu .arkszept-menu-item:has-text("${bearer}")`).click({timeout: 15000});
@@ -227,7 +229,7 @@ test.describe.serial('arkszept e2e: media zaawansowane (E7)', () => {
     test('01c wysylka glosowki: przycisk Wyślij pokazuje zajętość podczas enkodu', async () => {
         // fala 4.0.21: po kliku Wyślij enkod Codec2 per wariant trwa, a
         // przycisk wygladal na zywy. Kontrakt: .arkszept-busy + disabled na
-        // czas enkodu. 14 s WAV = enkodowany cap ~8,7 s — busy widoczny.
+        // czas enkodu. 14 s WAV = enkod Opus 6k pelnego klipu — busy widoczny.
         await clearVosCooldown(P.A.page); // V6: cooldown z testu 01
         const wav = tmpFile('arkszept-nuta-busy.wav', makeWav(14));
         await P.A.page.locator(`${POPUP} .arkszept-tool-file`).click({timeout: 20000});
@@ -327,19 +329,19 @@ test.describe.serial('arkszept e2e: media zaawansowane (E7)', () => {
         expect(await sentWhisperCount(P.A.page), 'zero wysylek').toBe(sent0);
     });
 
-    test('04 plik 14 s: solo przyciety do 8,7 s (fala 4.0.19), notka + jakosc komunikatorowa', async () => {
-        // fala 4.0.19: cap solo = 8720 ms (tier diety 12 kbps z budzetu
-        // 6 linii), diet-Opus liczony zawsze (przed fala prog ~2,6 s) —
-        // plik 14 s jest przycinany z notka, jakosc "komunikatorowa";
-        // asercja przeciw regresji do v1.8 (cap 30 s bez ciecia)
+    test('04 plik 20 s: solo przyciety do 16,4 s (rung 6k), notka + jakosc komunikatorowa', async () => {
+        // 4.5.0: cap pliku solo = cap ostatniego rungu Opus (6k) z budzetu
+        // 6 linii = 16 440 ms — plik 20 s przycinany z notka, jakosc
+        // "komunikatorowa"; asercja przeciw regresji do v1.8 (cap 30 s
+        // bez ciecia) i do starego capu 8,7 s (tier diety 12k)
         await clearVosCooldown(P.A.page); // V6: cooldown z testu 01
-        const wav = tmpFile('arkszept-dlugie.wav', makeWav(14));
+        const wav = tmpFile('arkszept-dlugie.wav', makeWav(20));
         await P.A.page.locator(`${POPUP} .arkszept-tool-file`).click({timeout: 20000});
         await P.A.page.setInputFiles(`${POPUP} input.arkszept-audio-input`, wav);
         const prev = P.A.page.locator(`${POPUP} .arkszept-vos-preview`);
         await prev.waitFor({state: 'visible', timeout: 90000});
-        await expect(prev).toContainText('8,7 s');
-        await expect(prev).toContainText('przycięte do 9 s');
+        await expect(prev).toContainText('16,4 s');
+        await expect(prev).toContainText('przycięte do 16 s');
         await expect(prev).toContainText('komunikatorowa');
         await prev.locator('button:has-text("Anuluj")').click();
     });
@@ -377,25 +379,36 @@ test.describe.serial('arkszept e2e: media zaawansowane (E7)', () => {
         await setBearerMedia2(P.A.page, 'Szept');
     });
 
-    test('06 codec2 1300 na solo-tele: nagranie ~16 s spada na "radiowa taktyczna", B dekoduje', async () => {
+    test('06 cap nagrania telepatii (15,5 s) tnie ~17 s: "radiowa" (2400), B dekoduje', async () => {
         test.skip(arkszeptEngine() === 'webkit', 'PW-webkit: brak fake mic (sonda E0)');
-        // v1.8: 1300 solo-szept nieosiagalne (jak 05); na telepatii odpada
-        // tez 2400 dla t > 15.5 s (300 B/s x 16 s = 4800 B > 4640 B)
+        // 4.5.0: drabinka nadawcza konczy sie na 2400 (1300 wypadl — odbior
+        // tylko). Cap nagrania tele = cap najgorszego rungu budzetu 4640 B
+        // = 15 460 ms. Nagranie ~17 s: twardy stop przycina do 15,5 s;
+        // 2400 = 773 x 6 = 4638 B <= 4640 wchodzi na styk.
         await setBearerMedia2(P.A.page, 'Telepatia');
         await clearVosCooldown(P.A.page); // V6
+        // wymuszenie toru codec2: MediaRecorder.isTypeSupported -> false
+        await P.A.page.evaluate(() => {
+            const w = window as any;
+            if (w.MediaRecorder) w.MediaRecorder.isTypeSupported = () => false;
+        });
         await P.A.page.locator(`${POPUP} .arkszept-tool-mic`).click({timeout: 15000});
         await expect(P.A.page.locator(`${POPUP} .arkszept-status`)).toContainText('Nagrywanie', {timeout: 15000});
-        await P.A.page.waitForTimeout(16000);
-        await P.A.page.locator(`${POPUP} .arkszept-tool-mic`).click();
+        // twardy stop 15 460 ms zamyka nagranie sam — drugi klik mic
+        // zaczalby NOWE nagranie, wiec tylko czekamy na podglad
+        await P.A.page.waitForTimeout(17000);
         const prev = P.A.page.locator(`${POPUP} .arkszept-vos-preview`);
         await prev.waitFor({state: 'visible', timeout: 60000});
-        await expect(prev).toContainText('radiowa taktyczna'); // 1300
+        await expect(prev).toContainText('radiowa'); // 2400 = "radiowa"
+        await expect(prev).not.toContainText('dobra radiowa'); // 3200 byloby "dobra radiowa"
+        await expect(prev).not.toContainText('radiowa taktyczna'); // 1300 poza drabinka
         const played0 = (await P.B.page.evaluate(() => (window as any).__playedAudio.length)) as number;
         await prev.locator('button:has-text("Wyślij")').click();
         await expect.poll(async () => {
             await pumpAll(P.A, P.B);
             const played: Array<{sampleRate: number; length: number}> =
                 await P.B.page.evaluate(() => (window as any).__playedAudio);
+            // 15 460 ms @8k = 123 680 probek po przycieciu
             return played.slice(played0).some((p) => p.sampleRate === 8000 && p.length > 120000);
         }, {timeout: 45000}).toBe(true);
         await setBearerMedia2(P.A.page, 'Szept');
