@@ -377,5 +377,46 @@ class TestConsciousTransportDocumentation(unittest.TestCase):
                 self.assertIn(needle, text)
 
 
+class TestReadmeCarrierAndLibraryParagraph(unittest.TestCase):
+    """IoS leci szeptem lub telepatia (z nota o pojemnosci); akapit o
+    bibliotece protokolu bez naglowka sekcji — wspolny lead z wersja www."""
+
+    @staticmethod
+    def prose(text):
+        return re.sub(r"\s+", " ", text)
+
+    def test_ios_carrier_and_telepathy_capacity_note(self):
+        text = self.prose(read("README.md"))
+        self.assertIsNotNone(
+            re.search(r"\*\*IoS\*\* \(Image over Szept\).{0,260}nośnikiem jest szept lub telepatia", text),
+            "README: IoS nie wspomina nośnika szept/telepatia",
+        )
+        self.assertIsNone(
+            re.search(r"nośnikiem jest tylko szept", text),
+            "README: stary zwrot „nośnikiem jest tylko szept\"",
+        )
+        self.assertIn(
+            "Telepatia jako nośnik opcjonalny ma „mniejszą pojemność” niż szept, "
+            "więc przesłane obrazki lub dźwięk muszą być mniejsze/krótsze",
+            text,
+        )
+
+    def test_library_paragraph_without_section_header(self):
+        raw = read("README.md")
+        self.assertIsNone(
+            re.search(r"## Rdzeń protokołu", raw),
+            "README: nagłówek sekcji zamiast zwykłego akapitu",
+        )
+        self.assertIsNotNone(
+            re.search(
+                r"Moduły protokołu \(wire, ios, vos, webm, emoji, storage, "
+                r"character_context, kodeki WASM i adapter audio\) są wydzielone "
+                r"do biblioteki \[arkszept-js\]\(https://github\.com/Isithunzi000/arkszept-js\)",
+                self.prose(raw),
+            ),
+            "README: brak wspólnego akapitu o bibliotece arkszept-js",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

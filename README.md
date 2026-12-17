@@ -16,7 +16,7 @@ pewności porównaj z rozmówcą kod bezpieczeństwa (4×4 cyfry) poza grą.
   liter, emoji, innych alfabetów. Na łączu i tak leci wyłącznie zaszyfrowany
   zapis ASCII, więc ograniczenia gry nie dotyczą treści ArkSzeptu.
 - **IoS** (Image over Szept) — obrazy w kolorze lub odcieniach szarości;
-  wysyłka tylko do jednej osoby w danym momencie; nośnikiem jest tylko szept
+  wysyłka tylko do jednej osoby w danym momencie; nośnikiem jest szept lub telepatia
 - **VoS** (Voice over Szept) — nagrania z mikrofonu lub pliki dźwiękowe;
   możliwość wysyłania do więcej niż jednej osoby na raz; nośnikiem jest
   szept lub telepatia (w przypadku telepatii tylko do jednej osoby
@@ -24,9 +24,8 @@ pewności porównaj z rozmówcą kod bezpieczeństwa (4×4 cyfry) poza grą.
 
 Domyślnym nośnikiem jest szept. Telepatię wybiera się ręcznie i świadomie
 dla danej rozmowy/kontaktu; odbiór działa zawsze, niezależnie od wybranego
-nośnika.
-
-## Rdzeń protokołu = biblioteka arkszept-js
+nośnika. Telepatia jako nośnik opcjonalny ma „mniejszą pojemność” niż szept,
+więc przesłane obrazki lub dźwięk muszą być mniejsze/krótsze.
 
 Moduły protokołu (wire, ios, vos, webm, emoji, storage, character_context,
 kodeki WASM i adapter audio) są wydzielone do biblioteki
