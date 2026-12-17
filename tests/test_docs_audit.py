@@ -423,6 +423,23 @@ class TestReadmeCarrierAndLibraryParagraph(unittest.TestCase):
             "README: akapit o bibliotece ma byc wyłącznie zdaniem z linkiem",
         )
 
+    def test_vos_player_language_without_dev_jargon(self):
+        # VoS opisany jezykiem gracza — bez „drutu”, „cap”, „rungi” i
+        # trybow enkodera (VOIP/AUDIO); dyrektywa wlasciciela 2026-12-17.
+        raw = read("README.md")
+        for pattern in (r"\bdrut", r"\bcap\b", r"rungi", r"\bVOIP\b", r"\bAUDIO\b"):
+            self.assertIsNone(
+                re.search(pattern, raw),
+                f"README: zargon techniczny w opisie VoS: {pattern}",
+            )
+        self.assertIsNotNone(
+            re.search(
+                r"nagrania z mikrofonu i pliki są kodowane z ustawieniami dobranymi do źródła",
+                self.prose(raw),
+            ),
+            "README: brak opisu kodowania dopasowanego do zrodla",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

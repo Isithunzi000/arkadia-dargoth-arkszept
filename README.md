@@ -13,7 +13,7 @@ pewności porównaj z rozmówcą kod bezpieczeństwa (4×4 cyfry) poza grą.
 - **ToS** (Text over Szept) — teksty, emoji-reakcje, wiadomości czasowe;
   możliwość wysyłania do więcej niż jednej osoby na raz; nośnikiem jest
   szept lub telepatia. W treści możesz używać dowolnych znaków — polskich
-  liter, emoji, innych alfabetów. Na łączu i tak leci wyłącznie zaszyfrowany
+  liter, emoji, innych alfabetów. Do gry i tak trafia wyłącznie zaszyfrowany
   zapis ASCII, więc ograniczenia gry nie dotyczą treści ArkSzeptu.
 - **IoS** (Image over Szept) — obrazy w kolorze lub odcieniach szarości;
   wysyłka tylko do jednej osoby w danym momencie; nośnikiem jest szept lub telepatia
@@ -39,8 +39,8 @@ i musi być sparowany. Działa dla tekstu i głosu.
 
 ## Możliwości IoS
 
-- wejście AVIF/WebP/JPEG/PNG; na łączu obraz zawsze rekompresowany
-  (AVIF albo WebP — dobór automatyczny)
+- wejście AVIF/WebP/JPEG/PNG; przed wysłaniem obraz zawsze jest
+  rekompresowany (AVIF albo WebP — dobór automatyczny)
 - do 1024×1024 px, do 6 linii szeptu na obraz (~14 KB)
 - 2 minuty przerwy między obrazami (ochrona antyspam)
 - przełącznik kolor / odcienie szarości przy wysyłce i podglądzie
@@ -49,15 +49,16 @@ i musi być sparowany. Działa dla tekstu i głosu.
 
 - nagrywanie z mikrofonu: do 30 s (solo), do 10 s (multicast)
 - dołączanie plików: MP3/WAV/OGG/FLAC/M4A i inne obsługiwane
-  przez przeglądarkę; plik dłuższy niż cap jest przycinany
-  (solo do ok. 8,7 s) i wysyłany najlepszą jakością z drabinki
-  (cztery rungi Opus 24k/12k/8k/6k, potem Codec2)
-- nagrania i pliki enkodowane profilem dopasowanym do źródła
-  (mikrofon: VOIP, pliki: AUDIO) — bez zmian na drucie
+  przez przeglądarkę; plik dłuższy niż limit jest przycinany
+  (solo do ok. 8,7 s) i wysyłany najlepszą jakością, jaką pozwala
+  jego długość (cztery stopnie Opus 24k/12k/8k/6k, potem Codec2)
+- nagrania z mikrofonu i pliki są kodowane z ustawieniami dobranymi
+  do źródła
 - odsłuch przed wysłaniem
 - kodeki Opus i Codec2 dobierane automatycznie do długości i liczby odbiorców
-- telepatia: głos tylko 1:1 — do ok. 5,4 s w jakości komunikatorowej,
-  sufit nagrania 15,5 s (telepatia ma mniej linii na łączu niż szept)
+- telepatia: głos tylko 1:1 — do ok. 5,4 s w jakości komunikatorowej;
+  dłuższe nagranie: maksymalnie 15,5 s (przez telepatię przechodzi
+  mniej linii niż przez szept)
 
 ## Użycie w skrócie
 
