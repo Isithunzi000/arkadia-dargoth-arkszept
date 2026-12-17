@@ -329,19 +329,19 @@ test.describe.serial('arkszept e2e: media zaawansowane (E7)', () => {
         expect(await sentWhisperCount(P.A.page), 'zero wysylek').toBe(sent0);
     });
 
-    test('04 plik 20 s: solo przyciety do 16,4 s (rung 6k), notka + jakosc komunikatorowa', async () => {
-        // 4.5.0: cap pliku solo = cap ostatniego rungu Opus (6k) z budzetu
-        // 6 linii = 16 440 ms — plik 20 s przycinany z notka, jakosc
-        // "komunikatorowa"; asercja przeciw regresji do v1.8 (cap 30 s
-        // bez ciecia) i do starego capu 8,7 s (tier diety 12k)
+    test('04 plik 20 s: solo przyciety do 8,7 s (podloga 12k), notka + jakosc komunikatorowa', async () => {
+        // 4.6.0: cap pliku solo = cap podlogi plikowej (rung 12k) z budzetu
+        // 6 linii = 8 720 ms — plik 20 s przycinany z notka, jakosc
+        // "komunikatorowa" (12k, profil AUDIO); asercja przeciw regresji
+        // do v1.8 (cap 30 s bez ciecia) i do capu 16,4 s (rung 6k, 4.5.0)
         await clearVosCooldown(P.A.page); // V6: cooldown z testu 01
         const wav = tmpFile('arkszept-dlugie.wav', makeWav(20));
         await P.A.page.locator(`${POPUP} .arkszept-tool-file`).click({timeout: 20000});
         await P.A.page.setInputFiles(`${POPUP} input.arkszept-audio-input`, wav);
         const prev = P.A.page.locator(`${POPUP} .arkszept-vos-preview`);
         await prev.waitFor({state: 'visible', timeout: 90000});
-        await expect(prev).toContainText('16,4 s');
-        await expect(prev).toContainText('przycięte do 16 s');
+        await expect(prev).toContainText('8,7 s');
+        await expect(prev).toContainText('przycięte do 9 s');
         await expect(prev).toContainText('komunikatorowa');
         await prev.locator('button:has-text("Anuluj")').click();
     });

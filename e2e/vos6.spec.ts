@@ -107,14 +107,15 @@ test.describe.serial('arkszept e2e: VoS-6linie (fala W, spec v1.8)', () => {
         await installPlaybackProbe(P.B.page);
     }, {timeout: 600000});
 
-    test('01 cap per tier (4.5.0): 20 s przy dwoch odbiorcach = przyciecie do 16,4 s, zero odmowy', async () => {
-        // v1.8: guard V5 odmawial > 10 s do wielu odbiorcow. 4.5.0
-        // wypiera odmowe capami per tier (pkt 16.5): plik 20 s laduje
-        // w tierze solo (cap 16 440 ms = rung 6k z notka), a po dobraniu
-        // 2 odbiorcow plan wysylki trzyma Opus 6k tego samego PCM w
-        // budzecie duoa (6 972 B <= 6 975 B — rung na styk) — odbiorca
-        // slyszy dokladnie to, co podglad (spec 16.6 pkt 4).
-        // Guard V5 zostaje ZYLY wylacznie na sciezce bez rungu Opus
+    test('01 cap per tier (4.6.0): 20 s przy dwoch odbiorcach = przyciecie do 8,7 s, wysylka schodzi na Codec2', async () => {
+        // v1.8: guard V5 odmawial > 10 s do wielu odbiorcow. 4.6.0:
+        // cap pliku = podloga plikowa 12k (pkt 16.6): plik 20 s laduje
+        // w tierze solo przyciety do 8 720 ms (rung 12k = 13 954 B
+        // <= 13 980 B — rung na styk), a po dobraniu 2 odbiorcow
+        // zaden rung Opus nie miesci 8,68 s w budzecie duoa (nawet 6k
+        // = 7 380 B > 6 975 B) — plan wysylki schodzi na Codec2 3200
+        // tego samego PCM; odbiorca slyszy te same 8,7 s w 8 kHz.
+        // Guard V5 zostaje ZYLY wylacznie na sciezce bez zadnego rungu
         // (solo-tele: cap 30 s przy > 2 odbiorcach — vos6 nie rusza).
         await P.A.page.evaluate((k) => localStorage.removeItem(k), VOS_COOLDOWN_KEY);
         await P.A.page.locator('.arkszept-tool-file').click();
@@ -123,9 +124,9 @@ test.describe.serial('arkszept e2e: VoS-6linie (fala W, spec v1.8)', () => {
             await tmpFile('arkszept-w-v5.wav', makeWav(20)));
         await pumpAll(P.A, P.B);
         const pv = P.A.page.locator('.arkszept-vos-preview');
-        // tier solo w momencie obrobki pliku: twardy cap 16,44 s z notka
-        await expect(pv).toContainText('przycięte do 16 s');
-        await expect(pv).toContainText('16,4 s');
+        // tier solo w momencie obrobki pliku: twardy cap 8,72 s z notka
+        await expect(pv).toContainText('przycięte do 9 s');
+        await expect(pv).toContainText('8,7 s');
         const before = await sentWhisperCount(P.A.page);
         // snapshot PRZED wysylka: autoplay u B odpala w ~sekunde po
         // pumpAll za kliknieciem — odebrany wczesniej wpis zniknalby
@@ -136,26 +137,26 @@ test.describe.serial('arkszept e2e: VoS-6linie (fala W, spec v1.8)', () => {
         await pumpAll(P.A, P.B);
         await pv.locator('.arkszept-vos-send').click();
         await pumpAll(P.A, P.B);
-        // zero odmowy — wysylka przechodzi w budzecie tieru duoa
+        // zero odmowy — wysylka przechodzi lancuchem na Codec2 3200
         await expect(P.A.page.locator('.arkszept-status')).not.toContainText(
             'może iść tylko do jednego odbiorcy');
         expect(await sentWhisperCount(P.A.page)).toBeGreaterThan(before);
-        // B dostaje Opus 48 kHz tego samego 16,4 s PCM (6k = 6 972 B
-        // wchodzi do 6 975 B): nowy wpis w probe 48 kHz ~789k probek
+        // B dostaje te same 8,7 s PCM w torze Codec2 8 kHz (~69k probek)
         await expect.poll(async () => {
             await pumpAll(P.A, P.B);
             const played: Array<{sampleRate: number; length: number}> =
                 await P.B.page.evaluate(() => (window as any).__playedAudio);
-            return played.slice(played0).some((p) => p.sampleRate === 48000 && p.length > 600000);
+            return played.slice(played0).some((p) => p.sampleRate === 8000 && p.length > 60000);
         }, {timeout: 45000}).toBe(true);
     });
 
-    test('02 glosowka 20 s do jednego odbiorcy: przycieta do 16,4 s (rung 6k), zlozona i odtworzona', async () => {
+    test('02 glosowka 20 s do jednego odbiorcy: przycieta do 8,7 s (podloga 12k), zlozona i odtworzona', async () => {
         await P.A.page.evaluate((k) => localStorage.removeItem(k), VOS_COOLDOWN_KEY);
         // zaznaczenie z testu 01 (Bartek + Czeslaw) przezywa — zostaje
         // sam Bartek: tier solo w momencie obrobki pliku, cap pliku
-        // 16 440 ms z notka (4.5.0: cap = rung 6k; przed 4.0.19 cap
-        // diety 8,72 s; w v1.8 cap 30 s)
+        // 8 720 ms z notka (4.6.0: cap = podloga plikowa 12k; 4.5.0:
+        // cap rungu 6k 16 440 ms; przed 4.0.19 cap diety 8,72 s; w v1.8
+        // cap 30 s)
         await pickRecipients(P.A.page, ['Bartek'], ['Czeslaw']);
         await pumpAll(P.A, P.B);
         await P.A.page.locator('.arkszept-tool-file').click();
@@ -164,15 +165,15 @@ test.describe.serial('arkszept e2e: VoS-6linie (fala W, spec v1.8)', () => {
             await tmpFile('arkszept-w-long.wav', makeWav(20)));
         await pumpAll(P.A, P.B);
         const pv = P.A.page.locator('.arkszept-vos-preview');
-        await expect(pv).toContainText('przycięte do 16 s');
-        await expect(pv).toContainText('16,4 s');
+        await expect(pv).toContainText('przycięte do 9 s');
+        await expect(pv).toContainText('8,7 s');
         const before = await sentWhisperCount(P.A.page);
         await pv.locator('.arkszept-vos-send').click();
         await pumpAll(P.A, P.B);
         expect(await sentWhisperCount(P.A.page)).toBeGreaterThan(before);
         const hist = await popupHistoryText(P.B.page);
         await expect(hist).not.toContain('wiadomość nie dotarła poprawnie');
-        expect(hist).toMatch(/wiadomość głosowa \(16,4 s\)/);
+        expect(hist).toMatch(/wiadomość głosowa \(8,7 s\)/);
         await expect.poll(async () => {
             await pumpAll(P.A, P.B);
             const played = await playedAudio(P.B.page);
