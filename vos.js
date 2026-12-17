@@ -19,16 +19,25 @@ export function voiceTierLines(n) {
     return n >= 4 ? 1 : VOICE_TIER_LINES[n];
 }
 
-// Unified best-fit codec ladder (spec 16.5, library 1.2.0): one ladder
+// Unified best-fit codec ladder (spec 16.5, library 1.3.0): one ladder
 // for every carrier. Opus CBR rungs (peer caps bit5 required), best
 // first, then Codec2 3200 -> 2400. Since 1.2.0 the ladder stops at 2400:
 // 1300 is receive-only (accepted and decoded from legacy senders, never
-// selected) - the same clause as 700C (id 3). Best fit is computed
+// selected) - the same clause as 700C (id 3). Since 1.3.0 a 24k rung
+// tops the ladder: short audio fits a high-quality rung inside the same
+// budget (24k frame = 62 B incl. container). Best fit is computed
 // analytically from the actual duration after silence trim
 // (opusDietBytes / codec2Bytes) - no trial encoding. A 20 ms Opus frame
 // = bitrate/400 B (CBR, bitrate divisible by 400 -> whole frame bytes);
 // the Opus container = 2 B header + 2 B/packet (tests/vos-diet.test.mjs).
-export const VOICE_OPUS_RUNGS = [12000, 8000, 6000];
+export const VOICE_OPUS_RUNGS = [24000, 12000, 8000, 6000];
+
+// File-path Opus rungs (16.6, library 1.3.0): files never plan a rung
+// below 12k - quality floor for file sends. The sender ladder for a file
+// is [24k, 12k] plus the terminal Codec2 3200 at send time. The encoder
+// application mode is a host choice: file -> OPUS_APPLICATION_AUDIO,
+// microphone -> OPUS_APPLICATION_VOIP (module vos_opus, arg app).
+export const VOICE_OPUS_FILE_RUNGS = [24000, 12000];
 
 // Sender-side Codec2 rungs of the ladder (16.5, library 1.2.0): 3200 and
 // 2400 only. 1300 (id 2) and 700C (id 3) keep full receive/decode support
@@ -241,16 +250,25 @@ export function rungChain(budgetBytes, durationMs, peerCaps, floorCodecId, capti
 }
 
 /**
- * File cap (16.6 item 1b, library 1.2.0): the longest audio file the
- * sender accepts = the cap of the last Opus rung (6k) for the budget.
- * Longer files are cut to this cap; Codec2 is never the planned result
- * of a file send. Caption bytes shrink the budget first.
+ * Cap of the last Opus rung (6k) for a budget - the longest audio any
+ * Opus rung of the full ladder accepts. Kept for the microphone path;
+ * file sends use voiceFileCapMs (12k floor, library 1.3.0).
+ */
+export function voiceOpusFloorCapMs(budgetBytes, captionLen = 0) {
+    return opusRungCapMs(VOICE_OPUS_RUNGS[VOICE_OPUS_RUNGS.length - 1], budgetBytes - captionLen);
+}
+
+/**
+ * File cap (16.6 item 1b, library 1.3.0): the longest audio file the
+ * sender accepts = the cap of the file floor rung (12k) for the budget.
+ * Longer files are cut to this cap; a file never plans a rung below 12k
+ * nor Codec2. Caption bytes shrink the budget first.
  * @param {number} budgetBytes voice budget of the tier (voiceBudgetBytes)
  * @param {number} [captionLen] caption bytes (default 0)
  * @returns {number} cap in ms
  */
-export function voiceOpusFloorCapMs(budgetBytes, captionLen = 0) {
-    return opusRungCapMs(VOICE_OPUS_RUNGS[VOICE_OPUS_RUNGS.length - 1], budgetBytes - captionLen);
+export function voiceFileCapMs(budgetBytes, captionLen = 0) {
+    return opusRungCapMs(VOICE_OPUS_FILE_RUNGS[VOICE_OPUS_FILE_RUNGS.length - 1], budgetBytes - captionLen);
 }
 
 // ---------------------------------------------------------------------------

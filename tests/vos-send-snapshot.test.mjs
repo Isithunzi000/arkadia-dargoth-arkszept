@@ -250,25 +250,25 @@ test("uszkodzony kontener Opus z podgladu jest kodowany ponownie przed transport
     encodeOpusWebm: async (pcm, rate, bps) => { opusCalls.push(bps); return new Uint8Array([8]); },
   });
   await x.h.sendVosPreview();
-  // dieta [0,0] nie przechodzi walidacji -> lancuch koduje ponownie (12k)
+  // dieta [0,0] nie przechodzi walidacji -> lancuch koduje ponownie (24k)
   assert.equal(x.sent.length, 1);
-  assert.deepEqual(opusCalls, [12000]);
+  assert.deepEqual(opusCalls, [24000]);
   assert.deepEqual(Array.from(unpackOpusDiet(x.inners[0].bits).packets[0]), [3, 4]);
 });
 
-test("awaria enkodera 12k schodzi na 8k i wysyla (lancuch bezpieczenstwa 1.2.0)", async () => {
+test("awaria enkodera 24k schodzi na 12k i wysyla (lancuch bezpieczenstwa 1.3.1)", async () => {
   const opusCalls = [];
   const p = preview({ diet: null });
   const x = compile(p, {
     codecId: 6,
     encodeOpusWebm: async (pcm, rate, bps) => {
       opusCalls.push(bps);
-      if (bps === 12000) throw new Error("awaria rungu 12k");
+      if (bps === 24000) throw new Error("awaria rungu 24k");
       return new Uint8Array([8]);
     },
   });
   await x.h.sendVosPreview();
-  assert.deepEqual(opusCalls, [12000, 8000]);
+  assert.deepEqual(opusCalls, [24000, 12000]);
   assert.equal(x.sent.length, 1);
   assert.equal(x.inners[0].codecId, 6);
 });

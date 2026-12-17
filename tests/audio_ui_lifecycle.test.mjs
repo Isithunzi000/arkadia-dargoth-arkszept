@@ -30,7 +30,8 @@ function compileUi(vos, trim = null) {
     functionSource("vosLadderPlan", "startVosRecording")
       .replace('function vosLadderPlan(budgetBytes: number, mode: "solo" | "multi"): { capMs: number }', "function vosLadderPlan(budgetBytes, mode)")
       .replace("function vosBudgetLines(n: number, targets: Contact[]): number", "function vosBudgetLines(n, targets)")
-      .replace("function bestOpusRung(budgetBytes: number, durationMs: number): number | null", "function bestOpusRung(budgetBytes, durationMs)"),
+      .replace("function bestOpusRung(budgetBytes: number, durationMs: number): number | null", "function bestOpusRung(budgetBytes, durationMs)")
+      .replace("function bestFileOpusRung(budgetBytes: number, durationMs: number): number | null", "function bestFileOpusRung(budgetBytes, durationMs)"),
     functionSource("startVosRecording", "finishVosRecording"),
     functionSource("finishVosRecording", "renderVosRecIndicator"),
     functionSource("vosAbort", "normalizeEmojiRecent"),

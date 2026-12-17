@@ -5,7 +5,10 @@
  * Fala 4.0.19: bitrate i VBR jako parametry vos_enc_create — CBR
  * (vbr=0) daje deterministyczny rozmiar ramki (bitrate/400 B), VBR
  * zachowuje złoty wektor bajt-w-bajt (opus-golden.test.mjs).
- * Link: emcc vos_opus.c libopus.a (patrz README.md, receptura).
+ * Biblioteka 1.3.0: trzeci parametr vos_enc_create — application:
+ * 0 = OPUS_APPLICATION_VOIP (mikrofon), 1 = OPUS_APPLICATION_AUDIO
+ * (tor plikowy, muzyka). Dekoder nie zmieniony.
+ * Link: emcc vos_opus.c libopus.a (receptura: README.md).
  */
 #include <stdlib.h>
 #include <opus.h>
@@ -28,11 +31,13 @@ void __stack_chk_fail(void) { abort(); }
 #define VOS_CH 1
 #define VOS_FRAME 960 /* 20 ms @ 48 kHz */
 
+/* app: 0 = voip (mowa), 1 = audio (muzyka/tor plikowy) */
 EMSCRIPTEN_KEEPALIVE
-OpusEncoder *vos_enc_create(int bitrate_bps, int vbr) {
+OpusEncoder *vos_enc_create(int bitrate_bps, int vbr, int app) {
     int err = OPUS_OK;
+    int application = app == 1 ? OPUS_APPLICATION_AUDIO : OPUS_APPLICATION_VOIP;
     OpusEncoder *enc = opus_encoder_create(VOS_RATE, VOS_CH,
-                                           OPUS_APPLICATION_VOIP, &err);
+                                           application, &err);
     if (!enc || err != OPUS_OK) return NULL;
     if (bitrate_bps > 0) {
         opus_encoder_ctl(enc, OPUS_SET_BITRATE(bitrate_bps));

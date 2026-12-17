@@ -467,12 +467,14 @@ export function createWebVosAdapter(options = {}) {
     // Pure-WASM Opus candidate for a file: windowed-sinc resampling to 48 kHz
     // (full band from the original file), CBR vos_enc at the tier bitrate,
     // WebM mux (webm.js) - deterministic, no MediaRecorder, no real-time.
-    async encodeOpusWebm(pcm, fromRate = 8000, bitrateBps = 6000) {
+    // app: 0 = VOIP (microphone path, default keeps legacy callers unchanged),
+    // 1 = AUDIO (file path, better fidelity for music-like material).
+    async encodeOpusWebm(pcm, fromRate = 8000, bitrateBps = 6000, app = 0) {
       const M = await opus();
       const f32 = new Float32Array(pcm.length);
       for (let i = 0; i < pcm.length; i++) f32[i] = pcm[i] / 32768;
       const up = resampleTo48k(f32, fromRate);
-      const enc = M._vos_enc_create(bitrateBps, 0);
+      const enc = M._vos_enc_create(bitrateBps, 0, app);
       const pcmPtr = M._malloc(960 * 2);
       const outPtr = M._malloc(4000);
       const packets = [];

@@ -175,7 +175,7 @@ class TestVersion262(unittest.TestCase):
         self.assertIn('"version": "4.5.0"', read("plugin.json"))
 
     def test_index_ts_version(self):
-        self.assertIn('PLUGIN_VERSION = "4.5.0"', read("index.ts"))
+        self.assertIn('PLUGIN_VERSION = "4.6.0"', read("index.ts"))
 
 
 class TestCodec700CDocumentation(unittest.TestCase):

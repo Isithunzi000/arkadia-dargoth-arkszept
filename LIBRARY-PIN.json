@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "library": {
     "repo": "Isithunzi000/arkszept-js",
-    "tag": "v1.2.0",
-    "commit": "16f0dec5ea67a2223f5f3d35cf618b8d8dcee33f",
-    "tarball": "https://codeload.github.com/Isithunzi000/arkszept-js/tar.gz/refs/tags/v1.2.0"
+    "tag": "v1.3.3",
+    "commit": "2871037a5992a32fdac25ea891af3698ec972113",
+    "tarball": "https://codeload.github.com/Isithunzi000/arkszept-js/tar.gz/refs/tags/v1.3.3"
   },
   "files": {
     "wire.js": {
@@ -25,7 +25,7 @@
     },
     "vos.js": {
       "package": "arkszept-js",
-      "sha256": "01b9a9b79ba4ec37a57bc9940eb2634ac316463977e7354a7b65b16b2ce414d6"
+      "sha256": "b38b4cbda3ee0b17096df47b60ff688b69c87acdc01a468c8a5cc156505f559d"
     },
     "emoji.js": {
       "package": "arkszept-js",
@@ -41,7 +41,7 @@
     },
     "arkszept_audio.js": {
       "package": "arkszept-js-media",
-      "sha256": "d80cc77e51f54304b80cb156b8282270b2f7d5341f378d6c413c2e3ba3ad0164"
+      "sha256": "5f7cd43304b16867489719b3d5ddd0f33c5c32ba4ac2a1023529a9a9527947d2"
     },
     "arkszept_audio_worklet.js": {
       "package": "arkszept-js-media",
@@ -49,7 +49,7 @@
     },
     "vos_wasm.js": {
       "package": "arkszept-js-media",
-      "sha256": "51ccb6d197a39abced23533ab90a1630a9c5ae773252b38d24044fb6523c8bea"
+      "sha256": "789d6050d3653b856f1f75ad046ab34f2b5afb134531c7acce8d33e857bcd501"
     },
     "avif_wasm.js": {
       "package": "arkszept-js-media",
@@ -61,7 +61,7 @@
     },
     "arkszept_opus.js": {
       "package": "arkszept-js-media",
-      "sha256": "11a8507d4036952526bf866e0ea109e5fbd2bebca072266d8bff1586020541bb"
+      "sha256": "6300b70006d20b2e889eb0e93f7be34eb966cd84bf12102045e0f87402e6e6bc"
     },
     "arkszept_codec2.js": {
       "package": "arkszept-js-media",

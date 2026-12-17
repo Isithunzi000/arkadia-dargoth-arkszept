@@ -24,10 +24,10 @@ OUT_AVIF = ROOT / "avif_wasm.js"
 
 def emit(consts, out, header):
     parts = [
-        "// GENEROWANE przez scripts/build_wasm_b64.py - nie edytowac recznie.",
+        "// GENERATED - do not edit manually.",
         header,
-        "// Zrodla i receptura: docs/arkszept-wasm/README.md.",
-        "// Licencje: THIRD-PARTY-NOTICES.md.",
+        "// Sources, recipe and licenses: origin repository",
+        "// Isithunzi000/arkadia-dargoth-arkszept (docs/arkszept-wasm/, THIRD-PARTY-NOTICES.md).",
     ]
     for name, path in consts.items():
         if not path.is_file():
@@ -40,5 +40,5 @@ def emit(consts, out, header):
     print(f"OK  {out.name}  {out.stat().st_size} B")
 
 
-emit(SRC, OUT, "// Binaria kodekow VoS (Codec2 + Opus) jako base64.")
-emit(SRC_AVIF, OUT_AVIF, "// Enkoder AVIF (IoS) jako base64.")
+emit(SRC, OUT, "// VoS codec binaries (Codec2 + Opus) as base64.")
+emit(SRC_AVIF, OUT_AVIF, "// AVIF encoder (IoS) binary as base64.")

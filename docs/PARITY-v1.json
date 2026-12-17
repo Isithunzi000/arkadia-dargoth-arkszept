@@ -62,12 +62,12 @@
     {
       "dargoth": "vos.js",
       "www": "src/arkadia_arkszept/vos.js",
-      "sha256": "01b9a9b79ba4ec37a57bc9940eb2634ac316463977e7354a7b65b16b2ce414d6"
+      "sha256": "b38b4cbda3ee0b17096df47b60ff688b69c87acdc01a468c8a5cc156505f559d"
     },
     {
       "dargoth": "vos_wasm.js",
       "www": "src/arkadia_arkszept/vos_wasm.js",
-      "sha256": "51ccb6d197a39abced23533ab90a1630a9c5ae773252b38d24044fb6523c8bea"
+      "sha256": "789d6050d3653b856f1f75ad046ab34f2b5afb134531c7acce8d33e857bcd501"
     },
     {
       "dargoth": "webm.js",

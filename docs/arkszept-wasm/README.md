@@ -60,10 +60,10 @@ testowa, plugin używa wyłącznie modułu kanonicznego.
 2. `cmake -S . -B build-native -DOPUS_BUILD_PROGRAMS=ON` (programy domyślnie OFF) → `opus_demo`
 3. `mkdir build-wasm && cd build-wasm && emcmake cmake .. -DOPUS_BUILD_PROGRAMS=ON -DCMAKE_EXE_LINKER_FLAGS="-sNODERAWFS=1"` → `libopus.a`, `opus_demo.wasm/.js`
 
-### Moduł `arkszept_opus` (docelowy dla plugina) — ZBUDOWANY 2026-09-19
-`opus-modul/vos_opus.c`: `opus_encoder_create(48000,1,OPUS_APPLICATION_VOIP)` + `OPUS_SET_BITRATE(6000)` + `OPUS_SET_VBR(1)` + `opus_encode` po 960 próbek (20 ms); dekoder `opus_decode24` + konwersja s16 identyczna jak w opus_demo (clamp ±0x7fff00, +128>>8). Rozmiar: **344 854 B wasm + 9 776 B glue** (ponizej szacunku 500–700 KB — linkuje tylko uzywane obiekty z libopus.a).
+### Moduł `arkszept_opus` (docelowy dla plugina) — ZBUDOWANY 2026-09-19, przebudowany 2026-12-17 (biblioteka 1.3.x)
+`opus-modul/vos_opus.c`: `opus_encoder_create(48000,1,application)` + `OPUS_SET_BITRATE(bitrate_bps)` + `OPUS_SET_VBR(vbr)` + `opus_encode` po 960 próbek (20 ms); dekoder `opus_decode24` + konwersja s16 identyczna jak w opus_demo (clamp ±0x7fff00, +128>>8). Od przebudowy 2026-12-17 enkoder przyjmuje tryb aplikacji jako parametr: `vos_enc_create(bitrate_bps, vbr, app)` — `app` 0 = VOIP (mikrofon), 1 = AUDIO (pliki). Rozmiar po przebudowie: **348 781 B wasm + glue ESM** (linkuje tylko uzywane obiekty z libopus.a master; `opus_decode24` nie istnieje w stabilnych wydaniach libopus).
 
-Budowa (emsdk 6.0.9, aktywowane):
+Budowa (emsdk, aktywowane; przebudowa 2026-12-17 na emscripten 3.1.61 + libopus master):
 ```
 emcc -O2 vos_opus.c libopus.a -I<opus>/include -o arkszept_opus.js \
   -sMODULARIZE=1 -sEXPORT_ES6=1 -sEXPORT_NAME=createArkszeptOpus \
@@ -71,6 +71,12 @@ emcc -O2 vos_opus.c libopus.a -I<opus>/include -o arkszept_opus.js \
   "-sEXPORTED_RUNTIME_METHODS=HEAPU8,HEAP16" \
   -sALLOW_MEMORY_GROWTH=1 -sENVIRONMENT=web,worker,node -sFILESYSTEM=0
 ```
+**Post-processing glue (OBOWIAZKOWY, dwie zamiany):** świeży emcc emituje wzorce, które bundler edytora Dargoth (esbuild po vfs) traktuje jak pakiety npm i bundle pluginu pada:
+1. literalny `await import("module")` → wzorzec pośredni (zmienna nierozwazywalna statycznie), dokładnie jak w sprawdzonym glue codec2:
+   `const{createRequire:createRequire}=await import("module");` → `var nodeModuleName="node:module";const{createRequire:createRequire}=await import(nodeModuleName);`
+2. gołe require builtinów → prefix `node:` (stary build je mial):
+   `require("fs")` → `require("node:fs")`, `require("path")` → `require("node:path")`, `require("url")` → `require("node:url")`.
+Strzeże: `tests/opus-glue-editor-compat.test.mjs`.
 API (po `await createArkszeptOpus()`): `_vos_enc_create()` → enc; `_vos_enc_encode(enc, pcmPtr, outPtr, cap)` → len pakietu (pcmPtr = 960 probek s16); `_vos_dec_create()` → dec; `_vos_dec_decode(dec, pktPtr, len, outPtr, 5760)` → probki s16 (cap 5760 — pakiety z MediaRecordera maja po 60–70 ms); `_vos_enc_lookahead(enc)` = 312 (pre-skip do WebM); `_malloc/_free` po stronie JS, pamiec przez `M.HEAPU8/HEAP16` (uwaga: kopiowac bajty od razu, widoki na HEAP sa nadpisywane).
 
 `webm.js`: `muxOpusWebM(packets: Uint8Array[]) → Uint8Array` (OpusHead pre-skip 312, CodecDelay 6,5 ms, SeekPreRoll 80 ms, timestampy 20 ms/ramka); `demuxOpusWebM(bytes) → {packets, timestampsMs, preSkip}` (obsluguje unknown-size Segmenty z MediaRecordera, odrzuca lace'owanie).
