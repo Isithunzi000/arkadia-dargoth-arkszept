@@ -60,6 +60,14 @@ class TestReleaseVersion(unittest.TestCase):
     def test_version_is_release(self):
         self.assertEqual(self.pj["metadata"]["version"], "4.6.0")
 
+    def test_top_level_version_matches_metadata(self):
+        # 2026-12-18: guard katalogu (publish.py) wymaga zgodnosci top-level
+        # plugin.json z wersja wydania — rozjazd przepuszczalby CI, a publikacja
+        # padlaby w przebiegu.
+        self.assertIn("version", self.pj, "plugin.json: brak top-level version")
+        self.assertEqual(self.pj["version"], self.pj["metadata"]["version"],
+                         "plugin.json top-level version != metadata.version")
+
 
 
 class TestPublicationBuildsToTmp(unittest.TestCase):
