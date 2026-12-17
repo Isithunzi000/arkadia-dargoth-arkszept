@@ -1,8 +1,21 @@
 # ArkSzept v1 — protokół szyfrowanych rozmów w Arkadii (ToS + VoS + IoS)
 
-Wersja dokumentu: 1.11 (2026-12-17)
+Wersja dokumentu: 1.12 (2026-12-17)
 Status: zacommitowany i zamrożony — repo `arkadia-dargoth-arkszept`,
-plik `docs/ARKSZEPT-v1.md`. Zmiany v1.11 (2026-12-17, fala 4.5.0/1.10.0 —
+plik `docs/ARKSZEPT-v1.md`. Zmiany v1.12 (2026-12-17, fala
+1.3.x/4.6.0/1.11.0 — VoS drabinka 4-rungowa Opus + per-source app
+mode): nadawcza drabinka Opus rozszerzona do czterech rungów —
+24k/12k/8k/6k — z profilem enkodera per źródło: mikrofon VOIP (app 0),
+pliki AUDIO (app 1); tryb nie występuje w bitstreamie (kompatybilność
+wsteczna ze starymi odbiorcami). Tor plikowy enkoduje wyłącznie
+rungami [24k, 12k]; cap pliku = cap podłogi plikowej (rung 12k):
+solo 8 720 ms, duo 4 340 ms, trio/telepatia 2 880 ms, N≥4 1 420 ms.
+Plik dowolnej długości jest obcinany do capu i enkodowany best-fit —
+bez odmowy z powodu długości pliku (terminalny Codec2 3200 na
+wysyłce zostaje jako łańcuch bezpieczeństwa). Cap nagrywania bez
+zmian (min(twardy stop trybu, worst-rung cap 2400)). Rdzeń drabinki
+wspólny z biblioteką arkszept-js 1.3.x (`vos.js` bajtowo identyczny
+w obu klientach). Zmiany v1.11 (2026-12-17, fala 4.5.0/1.10.0 —
 VoS zunifikowany łańcuch bezpieczeństwa, pliki tylko Opus): nadawcza
 drabinka skrócona do 5 szczebli — Opus CBR 12k/8k/6k (gated na caps
 bit5), potem Codec2 3200/2400; Codec2 1300 (`codec_id 2`) WYPADA z
@@ -843,7 +856,7 @@ codec_id:
 | 3 | Codec2 700C | 28 b / 40 ms | ~102 (odbiór i dekodowanie; nadawca poza drabinką — pkt. 16.5) |
 | 4 | (wycięty w v1.7 — legacy Opus w WebM, plugin ≤ 3.7.0) | — | — |
 | 5 | zarezerwowane (MELP — przyszłe porty cross-client) | — | — |
-| 6 | Opus SILK voip CBR w drabinie best-fit (rungs 12k/8k/6k, pkt. 16.5) w kontenerze diet | strumień | ramka 20 ms = bitrate/400 B (30/22/17 B) + narzut diet 2 B/pakiet |
+| 6 | Opus CBR w drabinie best-fit (rungs 24k/12k/8k/6k, pkt. 16.5; profil VOIP mikrofon / AUDIO plik) w kontenerze diet | strumień | ramka 20 ms = bitrate/400 B (62/32/22/17 B) + narzut diet 2 B/pakiet |
 | 128+ | zarezerwowane | — | — |
 
 (Bitraty zmierzone na próbkach referencyjnych 2026-09-18/19, nie
@@ -890,7 +903,7 @@ wyszarzona, tooltip „Rozmówca ma starszą wersję pluginu bez głosu —
 sparujcie się ponownie po aktualizacji". Multicast pomija takie
 kontakty z notką w statusie.
 
-### 16.5. Drabinka best-fit kodeka (normatywna; zunifikowany łańcuch bezpieczeństwa 1.2.0/4.5.0/1.10.0, 2026-12-17; zastępuje drabinkę 6-szczeblową v1.10)
+### 16.5. Drabinka best-fit kodeka (normatywna; drabinka 4-rungowa Opus z per-source app mode — 1.3.x/4.6.0/1.11.0, 2026-12-17; zastępuje drabinkę 3-rungową v1.11)
 
 Jedna drabinka dla wszystkich nośników i wszystkich tierów budżetu.
 Po nagraniu i trimie ciszy (16.6) plugin wybiera **najwyższy schodek,
@@ -908,11 +921,12 @@ rozmiar_opus(bps, ms) = ceil(ms/20) · (bps/400 + 2) + 2
 rozmiar_c2(id, ms) — ramki z pkt. 16.2 (0: 8 B/20 ms, 1: 6 B/20 ms)
 
 SCHODKI NADAWCZE (w kolejności doboru):
-  1. Opus CBR 12 000 bps  } wymagany caps bit5 (0x20) — bez bit5
-  2. Opus CBR  8 000 bps  } drabinka zaczyna się od Codec2 (góra 16.9)
-  3. Opus CBR  6 000 bps  }
-  4. Codec2 3200 (id 0)
-  5. Codec2 2400 (id 1)   } podłoga łańcucha nadawczego
+  1. Opus CBR 24 000 bps  } wymagany caps bit5 (0x20) — bez bit5
+  2. Opus CBR 12 000 bps  } drabinka zaczyna się od Codec2 (góra 16.9);
+  3. Opus CBR  8 000 bps  } rungi Opus enkodują profilem per źródło:
+  4. Opus CBR  6 000 bps  } mikrofon VOIP (app 0), plik AUDIO (app 1)
+  5. Codec2 3200 (id 0)      (tryb nie występuje w bitstreamie)
+  6. Codec2 2400 (id 1)   } podłoga łańcucha nadawczego
 
 DOBÓR: najwyższy schodek, dla którego rozmiar(duration_ms) ≤ budżet_audio.
   Brak mieszczącego się schodka = brak wariantu (skip z powodem
@@ -943,10 +957,14 @@ CAP NAGRYWANIA: cap_ms = min(twardy_stop_trybu, worst-rung cap)
   budżet, więc skraca też cap — kolejność: trim → caption → dobór.
 
 CAP per schodek Opus (caption 0, całe ramki 20 ms, −2 B kontenera):
-  solo (13 980 B): 12k 8 720 ms · 8k 12 700 ms · 6k 16 440 ms
-  duo ( 6 975 B): 12k 4 360 ms · 8k 6 340 ms · 6k 8 220 ms
-  trio ( 4 640 B): 12k 2 900 ms · 8k 4 220 ms · 6k 5 460 ms
+  solo (13 980 B): 24k 4 500 ms · 12k 8 720 ms · 8k 12 700 ms · 6k 16 440 ms
+  duo ( 6 975 B): 24k 2 240 ms · 12k 4 340 ms · 8k 6 340 ms · 6k 8 220 ms
+  trio ( 4 640 B): 24k 1 480 ms · 12k 2 880 ms · 8k 4 220 ms · 6k 5 460 ms
   solo-telepatia (4 640 B): jak trio przy budżecie 2 linii.
+
+CAP PODŁOGI PLIKOWEJ (rung 12k — cap pliku, pkt. 16.6 pkt 1b):
+  solo 8 720 ms · duo 4 340 ms · trio/telepatia 2 880 ms · N≥4 1 420 ms
+  Tor plikowy używa wyłącznie rungów [24k, 12k] (profil AUDIO, app 1).
 ```
 
 - **Jakość z budżetu (4.0.19, bez zmian w 4.5.0)**: plik dekodowany
@@ -967,7 +985,7 @@ CAP per schodek Opus (caption 0, całe ramki 20 ms, −2 B kontenera):
   best-fit dla nowego budżetu — dieta z podglądu pasująca do budżetu
   (`voiceBitstreamComplete`) jest używana bez redundowanego re-enkodu;
   wyczerpany łańcuch = odmowa wysyłki (V3).
-- **Zunifikowany łańcuch bezpieczeństwa** (1.2.0/4.5.0/1.10.0): jeden
+- **Zunifikowany łańcuch bezpieczeństwa** (1.3.x/4.6.0/1.11.0): jeden
   mechanizm fallbacku dla mikrofonu i plików — zawsze najlepszy możliwy
   schodek; awaria enkodera rungu schodzi o szczebel w dół (16.5,
   łańcuch). Awaria wszystkich rungów na wysyłce = odmowa z komunikatem
@@ -1022,16 +1040,17 @@ CAP per schodek Opus (caption 0, całe ramki 20 ms, −2 B kontenera):
       który strawi `decodeAudioData` (mp3/wav/ogg/flac/m4a itd.) →
       PCM w oryginalnej próbkowaniu (4.0.19) → ten sam pipeline
       co nagranie: trim, cap z pkt. 16.5, drabinka, podgląd.
-      **Cap pliku (1.2.0) = cap ostatniego rungu Opus (6k)** dla
-      budżetu linii — solo 16 440 ms, duo 8 200 ms, trio/telepatia
-      5 440 ms, N≥4 2 700 ms (cutVoiceCap z jawny capMs); dłuższy
+      **Cap pliku (1.11.0) = cap podłogi plikowej (rung Opus 12k)**
+      dla budżetu linii — solo 8 720 ms, duo 4 340 ms, trio/telepatia
+      2 880 ms, N≥4 1 420 ms (cutVoiceCap z jawny capMs); dłuższy
       plik jest przycinany do tego capu. Plik idzie **wyłącznie
-      Opusem** (C2 nigdy nie jest planowanym wynikiem pliku):
-      enkod próbuje rungi Opus od best-fit w dół — awaria rungu =
-      zejście o szczebel; awaria wszystkich rungów Opus = diet null,
-      podgląd żyje, a terminalny Codec2 3200 próbuje wysyłka łańcuchem
-      (pkt 3). Poniżej 3200 plik nie schodzi — wyczerpany łańcuch =
-      odmowa wysyłki. Ścieżka Codec2 na wysyłce: resample 8 kHz (FIR)
+      Opusem** rungów [24k, 12k] profilem AUDIO (app 1; mikrofon
+      VOIP app 0 — pkt. 16.5) — C2 nigdy nie jest planowanym wynikiem
+      pliku: enkod próbuje rungi od best-fit w dół — awaria rungu =
+      zejście o szczebel; awaria obu rungów na wysyłce = diet null,
+      podgląd żyje, a terminalny Codec2 3200 próbuje wysyłka
+      łańcuchem (pkt 3). Plik dowolnej długości jest obcinany i
+      enkodowany best-fit — brak odmowy z powodu długości pliku. Ścieżka Codec2 na wysyłce: resample 8 kHz (FIR)
       do WASM identycznie jak PCM z mikrofonu. Ścieżka Opus: czysto
       z WASM (`encodeOpusWebm`: resampling windowed-sinc do 48 kHz +
       enkoder CBR bitrate'em rungu + mux WebM, deterministycznie,

@@ -56,7 +56,11 @@ i musi być sparowany. Działa dla tekstu i głosu.
 
 - nagrywanie z mikrofonu: do 30 s (solo), do 10 s (multicast)
 - dołączanie plików: MP3/WAV/OGG/FLAC/M4A i inne obsługiwane
-  przez przeglądarkę
+  przez przeglądarkę; plik dłuższy niż cap jest przycinany
+  (solo do ok. 8,7 s) i wysyłany najlepszą jakością z drabinki
+  (cztery rungi Opus 24k/12k/8k/6k, potem Codec2)
+- nagrania i pliki enkodowane profilem dopasowanym do źródła
+  (mikrofon: VOIP, pliki: AUDIO) — bez zmian na drucie
 - odsłuch przed wysłaniem
 - kodeki Opus i Codec2 dobierane automatycznie do długości i liczby odbiorców
 - telepatia: głos tylko 1:1 — do ok. 5,4 s w jakości komunikatorowej,
