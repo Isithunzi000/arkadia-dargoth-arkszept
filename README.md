@@ -29,13 +29,7 @@ więc przesłane obrazki lub dźwięk muszą być mniejsze/krótsze.
 
 Moduły protokołu (wire, ios, vos, webm, emoji, storage, character_context,
 kodeki WASM i adapter audio) są wydzielone do biblioteki
-[arkszept-js](https://github.com/Isithunzi000/arkszept-js) i wpinane tutaj
-vendoringiem: `LIBRARY-PIN.json` pineguje tag i sha256 każdego pliku,
-`scripts/vendor_library.py` pobiera tarball, weryfikuje hasze i dopiero
-podmienia pliki (nic nie zapisze przy rozjazdzie), a
-`tests/library_vendor.test.mjs` pilnuje zgodności w każdym przebiegu CI.
-Ręczne poprawki vendrowanych plików są zabronione — zmiany wchodzą wyłącznie
-przez nowy tag biblioteki i przełożenie pinu.
+[arkszept-js](https://github.com/Isithunzi000/arkszept-js).
 
 Wiadomości czasowe (znikają po zadanym czasie): ToS i IoS.
 

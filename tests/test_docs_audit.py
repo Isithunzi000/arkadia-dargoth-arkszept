@@ -407,14 +407,20 @@ class TestReadmeCarrierAndLibraryParagraph(unittest.TestCase):
             re.search(r"## Rdzeń protokołu", raw),
             "README: nagłówek sekcji zamiast zwykłego akapitu",
         )
+        # Akapit to WYLACZNIE zdanie wlasciciela z linkiem — zadnych
+        # dopiskow technicznych (vendoring, piny, hasze); dyrektywa 2026-12-17.
+        self.assertIsNone(
+            re.search(r"vendoring|LIBRARY-PIN|PARITY-v1", raw),
+            "README: dopiski techniczne w akapicie o bibliotece",
+        )
         self.assertIsNotNone(
             re.search(
                 r"Moduły protokołu \(wire, ios, vos, webm, emoji, storage, "
                 r"character_context, kodeki WASM i adapter audio\) są wydzielone "
-                r"do biblioteki \[arkszept-js\]\(https://github\.com/Isithunzi000/arkszept-js\)",
+                r"do biblioteki \[arkszept-js\]\(https://github\.com/Isithunzi000/arkszept-js\)\.",
                 self.prose(raw),
             ),
-            "README: brak wspólnego akapitu o bibliotece arkszept-js",
+            "README: akapit o bibliotece ma byc wyłącznie zdaniem z linkiem",
         )
 
 
