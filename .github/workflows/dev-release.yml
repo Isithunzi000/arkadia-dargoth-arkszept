@@ -1,0 +1,45 @@
+# Prerelease deweloperski z brancha dev: zip Dargoth z drzewa roboczego.
+# Nie dotyka Pages ani katalogu (pages.yml patrzy wylacznie na main +
+# releases/*.zip). Gracze nie dostaja tej wersji — wylacznie reczne testy.
+name: Dev prerelease
+
+on:
+  push:
+    branches: ["dev/*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dev-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Wersja dev z plugin.json
+        id: meta
+        run: |
+          VERSION=$(python3 -c "import json;print(json.load(open('plugin.json'))['version'])")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Build zip z drzewa roboczego
+        run: python3 scripts/build_zip.py
+
+      - name: Prerelease z zip Dargoth
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="dev-${{ steps.meta.outputs.version }}-${{ github.sha }}"
+          gh release create "$TAG" --prerelease \
+            --title "Dev ${{ steps.meta.outputs.version }} (${{ github.sha }})" \
+            --notes "Paczka deweloperska z brancha ${{ github.ref_name }}. NIE trafia na Pages ani do katalogu — wylacznie do recznych testow." \
+            dist/arkszept.zip

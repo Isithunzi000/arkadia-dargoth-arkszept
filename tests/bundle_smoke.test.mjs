@@ -61,6 +61,15 @@ test("wersja bundla == plugin.json == najnowszy zip w releases/", () => {
     assert.ok(m, "brak PLUGIN_VERSION w index.ts");
     const pj = JSON.parse(fs.readFileSync(path.join(ROOT, "plugin.json"), "utf8"));
     assert.equal(pj.metadata.version, m[1], "plugin.json vs index.ts");
+    if (/-dev\.\d+$/.test(m[1])) {
+        // 4.7.0-dev.1: wersje deweloperskie celowo nie maja zipa w releases/
+        // (wydanie dev idzie wylacznie jako prerelease z brancha dev — zip w
+        // releases/ na main odpalilby pages.yml). Spojnosc wersji pilnuje
+        // powyzsza para asercji. Dist przy tym POMIJa sie: scripts/build.js
+        // buduje z index.ts wewnatrz najnowszego zipa releases/, wiec na
+        // branchu dev dist zawsze nosi wersje stabilna, nie robocza.
+        return;
+    }
     assert.equal(latestZipVersion(), m[1], "nazwa zipa vs PLUGIN_VERSION");
     const dist = fs.readFileSync(DIST_JS, "utf8");
     assert.ok(dist.includes('"' + m[1] + '"') || dist.includes("v" + m[1]), "bundle nie nosi wersji");

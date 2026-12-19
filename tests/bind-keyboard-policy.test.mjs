@@ -44,6 +44,9 @@ function compile({ capturing = false, bind = { code: "KeyV", ctrl: false, alt: f
     let reactPickerFor = null;
     let delConfirmEntry = null;
     let iosOverlayUrl = null;
+    // 4.7.0-dev.1: dziennik ramek — modalna warstwa nad zoomem (z-62)
+    let sentLogViewOpen = false;
+    const closeSentLogView = () => { sentLogViewOpen = false; };
     let vosRecording = null;
     let vosStartPending = null;
     let vosStopPending = null;

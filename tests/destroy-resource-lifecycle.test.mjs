@@ -80,6 +80,8 @@ function lifecycleHarness({ popupGate = null } = {}) {
     pluginDestroyPromise: null,
     contacts: new Map(),
     sendErrors: { clear() {} },
+    sentLog: { clear() {}, append() {} },
+    sentLogViewOpen: false,
     characterContext: { capture: () => context, isCurrent: (token) => token === context },
     popup: null, menuHandle: null, footerHandle: null, aliasId: null,
     enterSends: false,
@@ -131,7 +133,7 @@ function lifecycleHarness({ popupGate = null } = {}) {
   const body = `
     let {
       apiRef, pluginLifecycleGeneration, pluginLifecycleActive, pluginDestroyPromise,
-      contacts, sendErrors, characterContext, popup, menuHandle, footerHandle, aliasId, enterSends,
+      contacts, sendErrors, sentLog, sentLogViewOpen, characterContext, popup, menuHandle, footerHandle, aliasId, enterSends,
       loadEnterSends, syncCharacterContext, resetCharacterRuntime, loadContacts,
       buildContent, POPUP_ID, PLUGIN_VERSION, ALIAS_REGEX, TAG,
       INCOMING_RE, ECHO_RE, TELEPATHY_ECHO_RE, TELEPATHY_REMOTE_RE, TELEPATHY_LOCAL_RE,
@@ -230,6 +232,8 @@ function operationHarness() {
     pluginLifecycleActive: true,
     contacts: new Map(),
     sendErrors: { clear() {} },
+    sentLog: { clear() {}, append() {} },
+    sentLogViewOpen: false,
     characterContext: { capture: () => context, isCurrent: (token) => token === context },
   };
   const body = `
@@ -344,6 +348,8 @@ function vosHarness() {
     reassembly: { clear() {} }, pendingSends: new Map(),
     ambiguousPendingSends: { clear() {} }, controlEcho: { clear() {} }, noticedEchoes: { clear() {} },
     sendErrors: { clear() {} },
+    sentLog: { clear() {}, append() {} },
+    sentLogViewOpen: false,
     window: { clearTimeout() {}, clearInterval() {} },
     iosCooldownTimer: null, vosCooldownTimer: null,
     vosAbort: () => undefined, iosAbort: () => undefined,
@@ -361,7 +367,7 @@ function vosHarness() {
     let {
       vosQueue, vosPlaying, vosPlaybackGeneration, ui, vos, playDietBits, setStatus,
       captureCharacterOperation, characterOperationCurrent,
-      reassembly, pendingSends, ambiguousPendingSends, controlEcho, noticedEchoes, sendErrors, window,
+      reassembly, pendingSends, ambiguousPendingSends, controlEcho, noticedEchoes, sendErrors, sentLog, sentLogViewOpen, window,
       iosCooldownTimer, vosCooldownTimer, vosAbort, iosAbort, resetTransientOverlays,
       contacts, activeContactName, draftContactName, draftVersion, claimedDrafts,
       inlineMode, inlineDirty, inlineSubmit, inlineGuardAction, lastSentAt, lastSentRef,

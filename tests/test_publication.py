@@ -58,7 +58,7 @@ class TestReleaseVersion(unittest.TestCase):
                          "PLUGIN_VERSION != plugin.json metadata.version")
 
     def test_version_is_release(self):
-        self.assertEqual(self.pj["metadata"]["version"], "4.6.0")
+        self.assertEqual(self.pj["metadata"]["version"], "4.7.0-dev.1")
 
     def test_top_level_version_matches_metadata(self):
         # 2026-12-18: guard katalogu (publish.py) wymaga zgodnosci top-level
@@ -124,7 +124,7 @@ class TestThirdPartyNotices(unittest.TestCase):
         import zipfile
         with tempfile.TemporaryDirectory() as tmp:
             tmp_root = Path(tmp)
-            for name in ("index.ts", "wire.js", "plugin.json", "profile.js",
+            for name in ("index.ts", "wire.js", "sentlog.js", "plugin.json", "profile.js",
                          "THIRD-PARTY-NOTICES.md", "emoji.js", "ios.js",
                          "ios_state.js", "storage.js", "character_context.js",
                          "vos.js", "vos_wasm.js", "webm.js",

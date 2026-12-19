@@ -147,6 +147,9 @@ function compileHarness(vos, timers = null) {
     let pluginLifecycleGeneration = 1;
     let pluginLifecycleActive = true;
     let pluginDestroyPromise = null;
+    // 4.7.0-dev.1: bufor dziennika ramek — destroy zeruje RAM
+    const sentLog = { clear() {}, append() {} };
+    let sentLogViewOpen = false;
     let vosRecording = null;
     let vosPreview = null;
     let vosStartPending = null;
