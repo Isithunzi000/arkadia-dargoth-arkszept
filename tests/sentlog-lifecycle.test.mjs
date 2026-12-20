@@ -195,3 +195,12 @@ test("widok dziennika: tylko RAM, kopiowanie i czyszczenie bez wplywu na histori
     assert.notEqual(d, "", "brak renderSentLogView");
     assert.ok(!d.includes("localStorage"), "dziennik nie moze zapisywac do localStorage (RAM-only)");
 });
+
+test("dg: overlay dziennika osadzony w ui.root (nosnik zmiennych)", OPTS, () => {
+    // Parity z www (bug 1.12.0.1): overlay musi trafic do elementu, na
+    // ktorym zyja zmienne --arkszept-*; w dg jest to ui.root. Staticke
+    // asserty — ui.root jest mockiem w harnessach behawioralnych.
+    const d = fnBody("renderSentLogView");
+    assert.notEqual(d, "", "brak renderSentLogView");
+    assert.ok(d.includes("ui.root.appendChild(ov)"), "overlay nie dokladany do ui.root");
+});
