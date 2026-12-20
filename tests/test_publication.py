@@ -58,7 +58,7 @@ class TestReleaseVersion(unittest.TestCase):
                          "PLUGIN_VERSION != plugin.json metadata.version")
 
     def test_version_is_release(self):
-        self.assertEqual(self.pj["metadata"]["version"], "4.7.0-dev.1")
+        self.assertEqual(self.pj["metadata"]["version"], "4.7.0")
 
     def test_top_level_version_matches_metadata(self):
         # 2026-12-18: guard katalogu (publish.py) wymaga zgodnosci top-level
