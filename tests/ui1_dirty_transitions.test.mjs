@@ -52,6 +52,9 @@ function compile({ twoPane = false, hasContact = true, dirty = true } = {}) {
     let menuOpen = false;
     let pendingConfirm = null;
     let vosRecording = null;
+    // 4.7.0-dev.1: dziennik ramek — modalna warstwa nad zoomem (z-62)
+    let sentLogViewOpen = false;
+    const closeSentLogView = () => { sentLogViewOpen = false; };
     const isWindowOpen = () => true;
     const isImeKeyboardEvent = () => false;
     const handleVoiceBindKeydown = () => false;

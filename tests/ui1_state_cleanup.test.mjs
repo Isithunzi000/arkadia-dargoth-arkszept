@@ -128,6 +128,10 @@ test("UI1 destroy resetuje caly stan transient i widokow", async () => {
     let lastSentAt = 0;
     let lastSentRef = {};
     const sendErrors = { clear() {} };
+    // 4.7.0-dev.1: bufor dziennika ramek — destroy musi go zerowac
+    let sentLogClearCount = 0;
+    const sentLog = { clear() { sentLogClearCount += 1; } };
+    let sentLogViewOpen = false;
     let busy = true;
     let entropyPool = {};
     let keygenAsync = {};
@@ -183,12 +187,13 @@ test("UI1 destroy resetuje caly stan transient i widokow", async () => {
     const onCharacterGmcp = () => undefined;
     const resetCharacterRuntime = () => undefined;
     ${fn}
-    return { destroy, state: () => ({
+    return { destroy, sentLogClearCount: () => sentLogClearCount, state: () => ({
       ui, activeContactName, inlineMode, inlineDirty, inlineGuardAction,
       singlePaneView, settingsOpen, helpOpen, ttlMenuOpen, sasViewOpen,
       bearerMenuOpen, menuOpen, pickerOpen, emojiOpen, pendingConfirm,
       reactPickerFor, delConfirmEntry, iosOverlayUrl, iosPreview, vosPreview,
       vosRecording, bindCapturing, mcMode, mcPicked, mcAutoNote, footerRemoved: footerRemovedCount,
+      sentLogViewOpen,
     }) };
   `);
   const h = factory(fn);
@@ -203,4 +208,7 @@ test("UI1 destroy resetuje caly stan transient i widokow", async () => {
   assert.equal(s.mcPicked.size, 0);
   // v4.0.18: teardown footer buttona w destroy()
   assert.equal(s.footerRemoved, 1, "destroy() zdejmuje footer button dokladnie raz");
+  // 4.7.0-dev.1: dziennik ramek zamkniety i wyczyszczony po destroy()
+  assert.equal(s.sentLogViewOpen, false, "destroy() zamyka widok dziennika");
+  assert.equal(h.sentLogClearCount(), 1, "destroy() czysci bufor dziennika dokladnie raz");
 });

@@ -34,6 +34,9 @@ function compile({ processing = null, guard = false, ime = false, pendingStart =
     let reactPickerFor = null;
     let delConfirmEntry = null;
     let iosOverlayUrl = null;
+    // 4.7.0-dev.1: dziennik ramek — modalna warstwa nad zoomem (z-62)
+    let sentLogViewOpen = false;
+    const closeSentLogView = () => { sentLogViewOpen = false; };
     let iosEncoding = processing === "ios";
     let vosProcessingFile = processing === "vos";
     let vosRecording = null;

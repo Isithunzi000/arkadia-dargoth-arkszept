@@ -85,6 +85,8 @@ function transportHarness(lines) {
       apiRef, captureCharacterOperation, sendConsciousCommand,
     } = deps;
     const bearerOf = (c) => c.bearer;
+    // 4.7.0-dev.1: dziennik ramek — w harnessie transportu tylko sygnatura
+    const recordSentFrame = () => undefined;
     const armorPayload = () => ${JSON.stringify(lines)};
     const bearerCommandFor = (_bearer, _c, line) => "szepnij test " + line;
     const TELEPATHY_MAX_LINES = 2;

@@ -39,6 +39,7 @@ import {
     VOICE_TIER_MAX_LINES,
     voiceBudgetBytes,
 } from "./wire.js";
+import { createSentLog, SENTLOG_TYPE_LABELS } from "./sentlog.js";
 import {
     IMAGE_FORMAT_AVIF,
     IMAGE_FORMAT_WEBP,
@@ -94,7 +95,7 @@ import { createCharacterContext } from "./character_context.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "4.6.0";
+const PLUGIN_VERSION = "4.7.0";
 const PLUGIN_BUILD_DATE = "17-12-2026";
 
 const TAG = "arkszept";
@@ -299,6 +300,7 @@ type UiRefs = {
     convName: HTMLElement;
     bearerChip: HTMLButtonElement;
     ttlChip: HTMLButtonElement;
+    logChip: HTMLButtonElement;
     shieldBtn: HTMLButtonElement;
     menuBtn: HTMLButtonElement;
     contactInlineHost: HTMLElement;
@@ -913,6 +915,14 @@ const sendErrors = new SendErrorTracker({
     now: () => Date.now(),
 });
 
+// 4.7.0-dev.1: surowy dziennik wyslanych ramek — globalny bufor RAM-only
+// (cap 1 MB, parzystosc z www; czysty modul sentlog.js, testy
+// tests/sentlog-lifecycle.test.mjs). Rejestruje WYLACZNIE ramki, ktorych
+// co najmniej jedna linia fizycznie poszla na drut.
+const sentLog = createSentLog();
+let sentLogViewOpen = false;
+let sentLogFilterAll = false;
+
 // ---------------------------------------------------------------------------
 // Small utilities
 // ---------------------------------------------------------------------------
@@ -1239,6 +1249,36 @@ type FrameSendResult = {
     reason?: string;
 };
 
+// 4.7.0-dev.1: rejestracja fizycznie wyslanej ramki w surowym dzienniku.
+// Guard sentLines > 0 = werdykt "nie-wyslano" (0 linii, np. odrzut za dlugiej
+// telepatii) nigdy nie trafia do dziennika — na drut nie poszlo nic.
+function recordSentFrame(
+    c: Contact,
+    bearer: Bearer,
+    msgId: string,
+    frame: Uint8Array,
+    lines: string[],
+    sentLines: number,
+    totalLines: number
+): void {
+    if (sentLines <= 0) return;
+    let frameType = "unknown";
+    try {
+        const parsedFrame = parseFrame2(frame);
+        if (parsedFrame) frameType = parsedFrame.type;
+    } catch {
+        // dziennik ma dzialac nawet przy ramce, ktorej sie nie da sparsowac
+    }
+    sentLog.append({
+        contact: c.name,
+        frameType: frameType,
+        bearer: bearer,
+        msgId: msgId,
+        lines: lines.slice(0, sentLines),
+        partial: sentLines < totalLines,
+    });
+}
+
 async function sendFrameLines(
     c: Contact,
     frame: Uint8Array,
@@ -1282,6 +1322,7 @@ async function sendFrameLines(
     for (const line of lines) {
         const sent = await sendConsciousCommand(operation, bearerCommandFor(bearer, c, line), sentRef);
         if (sentRef && sentRef.failed) {
+            recordSentFrame(c, bearer, msgId, frame, lines, sentLines, totalLines);
             return {
                 ok: false,
                 status: sentLines > 0 ? "wyslano-czesciowo" : "nie-wyslano",
@@ -1291,6 +1332,7 @@ async function sendFrameLines(
             };
         }
         if (!sent) {
+            recordSentFrame(c, bearer, msgId, frame, lines, sentLines, totalLines);
             return {
                 ok: false,
                 status: sentLines > 0 ? "wyslano-czesciowo" : "nie-wyslano",
@@ -1302,6 +1344,7 @@ async function sendFrameLines(
         sentLines += 1;
         if (sentRef) sentRef.sentLines = sentLines;
     }
+    recordSentFrame(c, bearer, msgId, frame, lines, sentLines, totalLines);
     if (sentRef) sentRef.transportComplete = true;
     return { ok: true, status: "wyslano", sentLines: sentLines, totalLines: totalLines };
 }
@@ -2432,6 +2475,7 @@ function handleVoiceBindKeydown(ev: KeyboardEvent): boolean {
     // zawsze moze domknac juz trwajace nagranie.
     if (
         iosOverlayUrl ||
+        sentLogViewOpen ||
         inlineGuardAction ||
         pendingConfirm ||
         reactPickerFor ||
@@ -2464,6 +2508,14 @@ function onRootKeydown(ev: KeyboardEvent): void {
     // ignoruje defaultPrevented przy niepietym popupie, dlatego obsluzony
     // klawisz musi tez zatrzymac propagacje.
     if (ev.code === "Escape" && !bindCapturing) {
+        // 4.7.0-dev.1: dziennik (z-62) siedzi NAD zoomem obrazu (z-60),
+        // wiec zamyka sie jako najwyzsza warstwa.
+        if (sentLogViewOpen) {
+            closeSentLogView();
+            ev.preventDefault();
+            ev.stopPropagation();
+            return;
+        }
         if (typeof iosOverlayUrl !== "undefined" && iosOverlayUrl) {
             iosCloseOverlay();
             ev.preventDefault();
@@ -2997,6 +3049,20 @@ const STYLE_CSS =
     ".arkszept-img-overlay{position:absolute;inset:0;background:rgba(0,0,0,0.85);display:flex;align-items:center;justify-content:center;cursor:zoom-out;z-index:60;}" +
     ".arkszept-img-overlay img{max-width:96%;max-height:96%;border-radius:0.4rem;}" +
     ".arkszept-img-cd{font-size:calc(9px * var(--window-font-scale, 1));color:var(--arkszept-danger);position:absolute;bottom:0;right:0;}" +
+    // 4.7.0-dev.1: surowy dziennik ramek — modal nad zoomem obrazu (z-62 > z-60)
+    ".arkszept-log-overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;cursor:default;z-index:62;}" +
+    ".arkszept-log-panel{background:var(--arkszept-bg);border:calc(1px * var(--window-font-scale, 1)) solid var(--arkszept-border);border-radius:0.5rem;width:min(42rem,94%);max-height:88%;display:flex;flex-direction:column;overflow:hidden;}" +
+    ".arkszept-log-head{display:flex;gap:0.4rem;align-items:center;flex-wrap:wrap;padding:0.45rem 0.6rem;border-bottom:calc(1px * var(--window-font-scale, 1)) solid var(--arkszept-surface-2);}" +
+    ".arkszept-log-head b{flex:1;font-size:calc(12px * var(--window-font-scale, 1));color:var(--arkszept-text);}" +
+    ".arkszept-log-btn{background:var(--arkszept-surface);border:calc(1px * var(--window-font-scale, 1)) solid var(--arkszept-surface-2);border-radius:0.4rem;cursor:pointer;font-size:calc(12px * var(--window-font-scale, 1));padding:0.15rem 0.5rem;min-height:1.6rem;color:var(--arkszept-text);}" +
+    ".arkszept-log-btn:hover{background:var(--arkszept-surface-2);}" +
+    ".arkszept-log-list{overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:0.35rem;padding:0.5rem 0.6rem;}" +
+    ".arkszept-log-entry{border:calc(1px * var(--window-font-scale, 1)) solid var(--arkszept-surface-2);border-radius:0.35rem;padding:0.3rem 0.45rem;}" +
+    ".arkszept-log-meta{font-size:calc(11px * var(--window-font-scale, 1));color:var(--arkszept-text-dim);display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;}" +
+    ".arkszept-log-copy{background:none;border:none;color:var(--arkszept-accent);cursor:pointer;font-size:calc(11px * var(--window-font-scale, 1));padding:0 0.2rem;min-height:1.25rem;}" +
+    ".arkszept-log-copy:hover{color:var(--arkszept-text);}" +
+    ".arkszept-log-payload{margin:0.3rem 0 0;font-family:monospace;font-size:calc(11px * var(--window-font-scale, 1));white-space:pre-wrap;word-break:break-all;color:var(--arkszept-text);max-height:9rem;overflow-y:auto;}" +
+    ".arkszept-log-empty{color:var(--arkszept-text-dim);font-style:italic;padding:0.5rem;}" +
     // U6c: reakcje emoji
     ".arkszept-react-btn{background:none;border:none;color:var(--arkszept-text-dim);cursor:pointer;font-size:calc(11px * var(--window-font-scale, 1));padding:0 0.15rem;min-height:1.25rem;}" +
     ".arkszept-react-btn:hover{color:var(--arkszept-text);}" +
@@ -5533,6 +5599,8 @@ function renderBearerChip(): void {
     const eff = c ? bearerOf(c) : "szept";
     // W3a: chip chowany przy braku kontaktu (nie martwy disabled)
     ui.bearerChip.classList.toggle("arkszept-hidden", !c);
+    // 4.7.0-dev.1: chip dziennika zyje w tym samym rytmie co chip nosnika
+    ui.logChip.classList.toggle("arkszept-hidden", !c);
     ui.bearerChip.textContent = (eff === "telepatia" ? "Telepatia" : "Szept") + " ▾";
     ui.bearerChip.title = "Nośnik wychodzący — kliknij, aby zmienić";
     ui.bearerChip.disabled = false;
@@ -9491,6 +9559,191 @@ function iosOpenOverlay(e: HistoryEntry): void {
 }
 
 // ---------------------------------------------------------------------------
+// 4.7.0-dev.1: surowy dziennik wyslanych ramek — widok modalny
+// (wzorzec iosOpenOverlay; z-62 nad zoomem obrazu z-60). RAM-only: zero
+// zapisow do localStorage, "Wyczysc" rusza wyłącznie bufor dziennika.
+// ---------------------------------------------------------------------------
+
+// Ksztalt wpisu dziennika (struktura z sentlog.js).
+type SentLogEntryView = {
+    ts: number;
+    contact: string;
+    frameType: string;
+    bearer: string;
+    msgId: string;
+    lines: readonly string[];
+    partial: boolean;
+};
+
+function sentLogTypeLabel(frameType: string): string {
+    const labels = SENTLOG_TYPE_LABELS as Record<string, string>;
+    return labels[frameType] || frameType;
+}
+
+function formatSentLogEntry(e: SentLogEntryView): string {
+    return [
+        "# " + formatTs(e.ts) +
+            " | " + sentLogTypeLabel(e.frameType) +
+            " | " + e.contact +
+            " | " + (e.bearer === "telepatia" ? "Telepatia" : "Szept") +
+            " | " + e.msgId +
+            (e.partial ? " | wysłano częściowo" : ""),
+        ...e.lines,
+    ].join("\n");
+}
+
+function formatSentLogText(list: SentLogEntryView[]): string {
+    return list.map(formatSentLogEntry).join("\n\n");
+}
+
+async function copySentLogText(text: string): Promise<void> {
+    try {
+        if (typeof navigator !== "undefined" && navigator.clipboard &&
+            typeof navigator.clipboard.writeText === "function") {
+            await navigator.clipboard.writeText(text);
+            return;
+        }
+    } catch {
+        // clipboard API wymaga uprawnien/focusu — fallback ponizej
+    }
+    try {
+        const ta = document.createElement("textarea");
+        ta.className = "popup-input popup-input--control";
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+    } catch {
+        // ignore — kopiowanie jest udogodnieniem, nie warunkiem dzialania
+    }
+}
+
+function flashLogButton(btn: HTMLButtonElement, text: string): void {
+    const old = btn.textContent;
+    btn.textContent = text;
+    setTimeout(() => {
+        if (btn.isConnected) btn.textContent = old;
+    }, 1200);
+}
+
+function closeSentLogView(): void {
+    sentLogViewOpen = false;
+    if (!ui) return;
+    const ov = ui.root.querySelector(".arkszept-log-overlay");
+    if (ov) ov.remove();
+}
+
+function openSentLogView(): void {
+    if (!ui || !isWindowOpen()) return;
+    if (ui.root.querySelector(".arkszept-log-overlay")) return;
+    sentLogViewOpen = true;
+    sentLogFilterAll = false;
+    renderSentLogView();
+}
+
+function renderSentLogView(): void {
+    if (!ui) return;
+    const old = ui.root.querySelector(".arkszept-log-overlay");
+    if (old) old.remove();
+    const c = activeContact();
+    // Bez kontaktu zakres globalny jest jedynym sensownym — toggle wylaczony.
+    const filterName = sentLogFilterAll || !c ? null : c.name;
+    const list = (filterName === null ? sentLog.entries() : sentLog.entries(filterName)) as SentLogEntryView[];
+
+    const ov = document.createElement("div");
+    // backdrop: celowo REUZYWA scrim zoomu obrazu (klasa ponizej) —
+    // audyt rgba dopuszcza dokladnie 4 ciemne scrimy, bez nowych.
+    ov.className = "arkszept-img-overlay arkszept-log-overlay";
+    ov.setAttribute("role", "dialog");
+    ov.setAttribute("aria-modal", "true");
+    ov.setAttribute("aria-label", "Surowy dziennik wysłanych ramek");
+    ov.tabIndex = 0;
+    ov.addEventListener("click", (ev) => {
+        if (ev.target === ov) closeSentLogView();
+    });
+
+    const panel = document.createElement("div");
+    panel.className = "arkszept-log-panel";
+
+    const head = document.createElement("div");
+    head.className = "arkszept-log-head";
+    const title = document.createElement("b");
+    title.textContent = "Surowy dziennik ramek — " + (filterName === null ? "wszystkie kontakty" : filterName);
+    head.appendChild(title);
+
+    const filterBtn = makeButton("popup-btn popup-btn--control popup-btn--sm arkszept-log-btn", sentLogFilterAll && c ? "Tylko " + c.name : "Wszystkie kontakty", "Przełącz zakres dziennika");
+    filterBtn.disabled = !c;
+    filterBtn.addEventListener("click", () => {
+        sentLogFilterAll = !sentLogFilterAll;
+        renderSentLogView();
+    });
+    head.appendChild(filterBtn);
+
+    const copyAllBtn = makeButton("popup-btn popup-btn--control popup-btn--sm arkszept-log-btn", "Kopiuj całość", "Kopiuj widoczne wpisy do schowka");
+    copyAllBtn.addEventListener("click", () => {
+        void copySentLogText(formatSentLogText(list));
+        flashLogButton(copyAllBtn, "Skopiowano");
+    });
+    head.appendChild(copyAllBtn);
+
+    const clearBtn = makeButton("popup-btn popup-btn--control popup-btn--sm arkszept-log-btn", "Wyczyść dziennik", "Usuwa wpisy dziennika z pamięci — rozmowy i historia pozostają nietknięte");
+    clearBtn.addEventListener("click", () => {
+        sentLog.clear();
+        renderSentLogView();
+    });
+    head.appendChild(clearBtn);
+
+    const closeBtn = makeButton("popup-btn popup-btn--control popup-btn--sm arkszept-log-btn", "Zamknij", "Zamknij dziennik (Escape)");
+    closeBtn.addEventListener("click", () => {
+        closeSentLogView();
+    });
+    head.appendChild(closeBtn);
+
+    panel.appendChild(head);
+
+    const bodyEl = document.createElement("div");
+    bodyEl.className = "arkszept-log-list";
+    if (list.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "arkszept-log-empty";
+        empty.textContent = "Brak wysłanych ramek" + (filterName !== null ? " dla " + filterName : "") + " w tej sesji.";
+        bodyEl.appendChild(empty);
+    }
+    for (const e of list) {
+        const entry = document.createElement("div");
+        entry.className = "arkszept-log-entry";
+        const meta = document.createElement("div");
+        meta.className = "arkszept-log-meta";
+        meta.textContent =
+            formatTs(e.ts) +
+            " | " + sentLogTypeLabel(e.frameType) +
+            " | " + e.contact +
+            " | " + (e.bearer === "telepatia" ? "Telepatia" : "Szept") +
+            " | " + e.msgId +
+            " | " + e.lines.length + (e.partial ? " linii (częściowo)" : " linii");
+        const copyBtn = makeButton("popup-btn popup-btn--control popup-btn--sm popup-btn--ghost arkszept-log-copy", "Kopiuj", "Kopiuj ten wpis do schowka");
+        copyBtn.addEventListener("click", () => {
+            void copySentLogText(formatSentLogEntry(e));
+            flashLogButton(copyBtn, "Skopiowano");
+        });
+        meta.appendChild(copyBtn);
+        entry.appendChild(meta);
+        const pre = document.createElement("pre");
+        pre.className = "arkszept-log-payload";
+        pre.textContent = e.lines.join("\n");
+        entry.appendChild(pre);
+        bodyEl.appendChild(entry);
+    }
+    panel.appendChild(bodyEl);
+    ov.appendChild(panel);
+    ui.root.appendChild(ov);
+    ov.focus();
+}
+
+// ---------------------------------------------------------------------------
 // U6c: reakcje emoji (ramka REACTION 0x07, caps bit4)
 // ---------------------------------------------------------------------------
 
@@ -9860,6 +10113,14 @@ function buildContent(): HTMLElement {
         }
     });
 
+    // 4.7.0-dev.1: chip dziennika ramek — otwiera surowy dziennik
+    // wyslanych ramek z timestampem i liniami armor (RAM-only).
+    const logChip = makeButton("arkszept-chip arkszept-log-chip", "Dziennik", "Surowy dziennik wysłanych ramek — kliknij, aby zobaczyć");
+    logChip.setAttribute("aria-label", "Surowy dziennik ramek");
+    logChip.addEventListener("click", () => {
+        openSentLogView();
+    });
+
     // tarcza stanu szyfrowania (UI-v2 par. 3): klikalna ikona, 4 stany
     const shieldBtn = makeButton("arkszept-shield arkszept-shield-dim", "", "Stan szyfrowania");
     shieldBtn.addEventListener("click", () => {
@@ -9880,6 +10141,7 @@ function buildContent(): HTMLElement {
     contactRow.appendChild(convName);
     contactRow.appendChild(bearerChip);
     contactRow.appendChild(ttlChip);
+    contactRow.appendChild(logChip);
     contactRow.appendChild(shieldBtn);
     contactRow.appendChild(menuBtn);
 
@@ -10137,6 +10399,7 @@ function buildContent(): HTMLElement {
         convName: convName,
         bearerChip: bearerChip,
         ttlChip: ttlChip,
+        logChip: logChip,
         shieldBtn: shieldBtn,
         menuBtn: menuBtn,
         contactInlineHost: contactInlineHost,
@@ -10609,6 +10872,10 @@ export async function destroy(): Promise<void> {
     lastSentAt = -1e15;
     lastSentRef = null;
     sendErrors.clear();
+    // 4.7.0-dev.1: dziennik zyje w RAM — destroy musi go zerowac razem
+    // z reszta zasobow (po przeladowaniu /reload-plugin zaczyna od pustego)
+    sentLog.clear();
+    sentLogViewOpen = false;
     busy = false;
     apiRef = null;
     // A5: stan wyboru odbiorcow multicastu nie moze przetrwac destroy() -

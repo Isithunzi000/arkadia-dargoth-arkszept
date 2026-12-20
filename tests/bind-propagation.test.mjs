@@ -46,6 +46,9 @@ function compile({ ptt = false, layer = "none" } = {}) {
     let reactPickerFor = layer === "reaction" ? {} : null;
     let delConfirmEntry = layer === "delete" ? {} : null;
     let iosOverlayUrl = layer === "zoom" ? "blob:zoom" : null;
+    // 4.7.0-dev.1: dziennik ramek — modalna warstwa nad zoomem (z-62)
+    let sentLogViewOpen = false;
+    const closeSentLogView = () => { sentLogViewOpen = false; };
     let vosRecording = null;
     let vosStartPending = null;
     let vosStopPending = null;

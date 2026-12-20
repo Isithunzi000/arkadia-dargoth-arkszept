@@ -39,6 +39,7 @@ FILES = [
     "vos_wasm.js",
     "webm.js",
     "wire.js",
+    "sentlog.js",
 ]
 FIXED_DATE = (2026, 8, 21, 12, 0, 0)
 OUT_DIR = ROOT / "dist"

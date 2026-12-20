@@ -46,6 +46,8 @@ function transportHarness({ lines = ["A", "B", "C"], failAt = null, armorError =
         .replace("    let lines: string[];", "    let lines;");
     const factory = new Function("deps", `
         const { apiRef, captureCharacterOperation, sendConsciousCommand, armorPayload, bearerCommandFor, TELEPATHY_MAX_LINES } = deps;
+        // 4.7.0-dev.1: dziennik ramek — w harnessie transportu tylko sygnatura
+        const recordSentFrame = () => undefined;
         const bearerOf = (c) => c.bearer;
         ${fn}
         return sendFrameLines;
