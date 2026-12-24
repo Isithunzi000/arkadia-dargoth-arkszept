@@ -8,6 +8,8 @@ wiadomości w AES-256-GCM), bez haseł do przepisywania. Serwer gry widzi
 wyłącznie zaszyfrowane ramki — treści nie zna nikt poza rozmówcami. Dla
 pewności porównaj z rozmówcą kod bezpieczeństwa (4×4 cyfry) poza grą.
 
+> E2E szyfrowany komunikator: teksty, obrazki i wiadomości głosowe między sparowanymi graczami. Serwer gry widzi wyłącznie zaszyfrowane ramki (alias /arkszept).
+
 ## Moduły
 
 - **ToS** (Text over Szept) — teksty, emoji-reakcje, wiadomości czasowe;
@@ -48,8 +50,8 @@ i musi być sparowany. Działa dla tekstu i głosu.
 ## Możliwości VoS
 
 - nagrywanie z mikrofonu: do 30 s (solo), do 10 s (multicast)
-- dołączanie plików: MP3/WAV/OGG/FLAC/M4A i inne obsługiwane
-  przez przeglądarkę; plik dłuższy niż limit jest przycinany
+- dołączanie plików: MP3/WAV/OGG/FLAC/M4A i inne formaty obsługiwane
+  przez wtyczkę; plik dłuższy niż limit jest przycinany
   (solo do ok. 8,7 s) i wysyłany najlepszą jakością, jaką pozwala
   jego długość (cztery stopnie Opus 24k/12k/8k/6k, potem Codec2)
 - nagrania z mikrofonu i pliki są kodowane z ustawieniami dobranymi
@@ -62,14 +64,14 @@ i musi być sparowany. Działa dla tekstu i głosu.
 
 ## Użycie w skrócie
 
-- Okno: alias `/arkszept` (wpis w menu klienta albo klawisz w dolnym pasku).
+- Okno: alias `/arkszept`.
 - Kontakt: imię + dopełniacz + celownik (odmiana imienia jest istotna
   dla poprawnych komend szeptu i telepatii; odmianę poprawisz później
   bez utraty parowania).
 - **Sparuj** → rozmówca klika **Akceptuj** → porównajcie kod bezpieczeństwa
   poza grą i kliknijcie **Zweryfikuj**.
-- Klient nie ma znaczenia, może być oficjalny WWW lub Dargoth. Każdy gracz
-  może używać dowolnego klienta. W przyszłości również Mudlet.
+- Klient nie ma znaczenia — może być oficjalny WWW, Dargoth lub Mudlet.
+  Każdy gracz może używać dowolnego z tych klientów.
 
 ## Instalacja
 
@@ -86,6 +88,11 @@ i musi być sparowany. Działa dla tekstu i głosu.
    → wklej: [https://isithunzi000.github.io/arkadia-dargoth-arkszept/arkszept.js](https://isithunzi000.github.io/arkadia-dargoth-arkszept/arkszept.js)
 2. Zrestartuj klienta.
 
+## Komendy
+
+- `/arkszept` — otwiera okno wtyczki, a gdy okno jest otwarte, zamyka je.
+- Okno można też otworzyć wpisem w menu klienta lub klawiszem na dolnym pasku.
+
 ## Aktualizacja
 
 - Zainstalowano z **adresu URL** — aktualizacja automatyczna: klient
@@ -95,8 +102,14 @@ i musi być sparowany. Działa dla tekstu i głosu.
   1. **Wtyczki** → zakładka **Zainstalowane** → usuń starą wersję.
   2. **Dodaj plugin** → **Importuj ZIP** z nowej paczki.
 
+## Wymagania
+
+- Klient Dargoth z obsługą pluginów JavaScript i WebAssembly.
+- Gra [Arkadia MUD](https://arkadia.rpg.pl/) (arkadia.rpg.pl).
+
 ## Licencje
 
-ArkSzept: **AGPL-3.0**. Komponenty: Codec2 (LGPL-2.1), libopus
-(BSD-3-Clause), enkoder AVIF — libavif (BSD-2-Clause) i @jsquash
-(Apache-2.0), glue Emscripten (MIT). Pełne teksty: `THIRD-PARTY-NOTICES.md`.
+ArkSzept: **AGPL-3.0** (plik `LICENSE`). W skład wchodzą m.in. Codec2 (LGPL-2.1),
+libopus (BSD-3-Clause), enkoder AVIF — libavif (BSD-2-Clause) i @jsquash
+(Apache-2.0) oraz glue Emscripten (MIT). Pełna lista komponentów i pełne teksty
+licencji: `THIRD-PARTY-NOTICES.md`.
