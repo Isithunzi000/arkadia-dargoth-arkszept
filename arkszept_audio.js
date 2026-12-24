@@ -24,12 +24,40 @@ function wasmFromB64(b64) {
 
 export function createWebVosAdapter(options = {}) {
   const flushTimeoutMs = options.flushTimeoutMs ?? 2000;
+  const resumeTimeoutMs = options.resumeTimeoutMs ?? 1500;
+  const setTimer = options.setTimeoutFn || ((cb, ms) => setTimeout(cb, ms));
+  const clearTimer = options.clearTimeoutFn || ((id) => clearTimeout(id));
   const profile = options.profile || arkadiaProfile;
   let session = null;
   let generation = 0;
   let startPromise = null;
   let stopPromise = null;
   let playCtx = null;
+
+  function autoplayBlockedError() {
+    const err = new Error("playback context is not running");
+    err.code = "ASK_AUDIO_AUTOPLAY_BLOCKED";
+    return err;
+  }
+
+  async function ensurePlayContext() {
+    if (playCtx && playCtx.state === "closed") playCtx = null;
+    if (!playCtx) playCtx = new AudioContext();
+    const ctx = playCtx;
+    if (ctx.state === "running") return ctx;
+    let timerId = null;
+    try {
+      const resumeCall = Promise.resolve().then(() => ctx.resume());
+      const limit = new Promise((_, reject) => {
+        timerId = setTimer(() => reject(autoplayBlockedError()), resumeTimeoutMs);
+      });
+      await Promise.race([resumeCall, limit]);
+    } finally {
+      if (timerId !== null) clearTimer(timerId);
+    }
+    if (ctx.state !== "running" || playCtx !== ctx) throw autoplayBlockedError();
+    return ctx;
+  }
 
   // One initializer per module. A failure releases the Promise for retry;
   // close() immediately rejects waiters and invalidates a late-loaded module.
@@ -389,28 +417,26 @@ export function createWebVosAdapter(options = {}) {
       return pcm;
     },
     async playPcm(pcm, sampleRate) {
-      if (!playCtx) playCtx = new AudioContext();
-      if (playCtx.state === "suspended") await playCtx.resume();
-      const buf = playCtx.createBuffer(1, pcm.length, sampleRate);
+      const ctx = await ensurePlayContext();
+      const buf = ctx.createBuffer(1, pcm.length, sampleRate);
       const ch = buf.getChannelData(0);
       for (let i = 0; i < pcm.length; i++) ch[i] = pcm[i] / 32768;
-      const srcNode = playCtx.createBufferSource();
+      const srcNode = ctx.createBufferSource();
       srcNode.buffer = buf;
-      srcNode.connect(playCtx.destination);
+      srcNode.connect(ctx.destination);
       await new Promise((r) => {
         srcNode.onended = () => r();
         srcNode.start();
       });
     },
     async playWebm(bytes) {
-      if (!playCtx) playCtx = new AudioContext();
-      if (playCtx.state === "suspended") await playCtx.resume();
+      const ctx = await ensurePlayContext();
       try {
         const copy = bytes.slice().buffer;
-        const buf = await playCtx.decodeAudioData(copy);
-        const srcNode = playCtx.createBufferSource();
+        const buf = await ctx.decodeAudioData(copy);
+        const srcNode = ctx.createBufferSource();
         srcNode.buffer = buf;
-        srcNode.connect(playCtx.destination);
+        srcNode.connect(ctx.destination);
         await new Promise((r) => {
           srcNode.onended = () => r();
           srcNode.start();

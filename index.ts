@@ -95,7 +95,7 @@ import { createCharacterContext } from "./character_context.js";
 // Constants
 // ---------------------------------------------------------------------------
 
-const PLUGIN_VERSION = "4.7.0";
+const PLUGIN_VERSION = "4.7.1";
 const PLUGIN_BUILD_DATE = "17-12-2026";
 
 const TAG = "arkszept";
@@ -8419,8 +8419,12 @@ async function vosPlayEntry(c: Contact, e: HistoryEntry, generation: number): Pr
         }
     } catch (err) {
         if (!characterOperationCurrent(operation) || generation !== vosPlaybackGeneration) return;
-        console.error("arkszept vos play error:", err);
-        setStatus("Błąd odtwarzania wiadomości głosowej", "error");
+        if (err && (err as { code?: unknown }).code === "ASK_AUDIO_AUTOPLAY_BLOCKED") {
+            setStatus("Dźwięk automatyczny wstrzymany — kliknij „Odtwórz ponownie” przy wiadomości głosowej", "info");
+        } else {
+            console.error("arkszept vos play error:", err);
+            setStatus("Błąd odtwarzania wiadomości głosowej", "error");
+        }
     }
 }
 
