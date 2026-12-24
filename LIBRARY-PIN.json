@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "library": {
     "repo": "Isithunzi000/arkszept-js",
-    "tag": "v1.3.3",
-    "commit": "2871037a5992a32fdac25ea891af3698ec972113",
-    "tarball": "https://codeload.github.com/Isithunzi000/arkszept-js/tar.gz/refs/tags/v1.3.3"
+    "tag": "v1.3.4",
+    "commit": "a8b77854721a86588f1fb31e4bce2ca85273ec0c",
+    "tarball": "https://codeload.github.com/Isithunzi000/arkszept-js/tar.gz/refs/tags/v1.3.4"
   },
   "files": {
     "wire.js": {
@@ -41,7 +41,7 @@
     },
     "arkszept_audio.js": {
       "package": "arkszept-js-media",
-      "sha256": "5f7cd43304b16867489719b3d5ddd0f33c5c32ba4ac2a1023529a9a9527947d2"
+      "sha256": "e129f28aa916a8d7f2f0dd36a719957812e648f56b8fa7a0902f2a2a364f8a84"
     },
     "arkszept_audio_worklet.js": {
       "package": "arkszept-js-media",
